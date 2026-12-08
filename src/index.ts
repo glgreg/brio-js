@@ -61,6 +61,7 @@ import {
 import { BrioAssetIdTable } from "./ecs/BrioAssetIdTable";
 import { BrioSerializer as Serializer } from "./storage/BrioSerializer";
 import { BrioStorage as Storage } from "./storage/BrioStorage";
+import { BrioStorageQuotaError as StorageQuotaError } from "./storage/BrioStorageErrors";
 import { BrioRenderer as Renderer } from "./rendering/BrioRenderer";
 import { Canvas2DBackend } from "./rendering/Canvas2DBackend";
 import { WebGL2Backend } from "./rendering/WebGL2Backend";
@@ -162,7 +163,24 @@ export type {
 export type { SnapshotInfo } from "./storage/BrioSerializer";
 // Types referenced by the public API (so the generated reference can link them); they are covered by the
 // public surface review planned before 1.0 (docs/ROADMAP.md)
-export type { AsyncDatabaseStorage, SyncStorageAdapter } from "./storage/BrioStorage";
+export type {
+    AsyncDatabaseStorage,
+    SyncStorageAdapter,
+    BrioStorageNamespace,
+} from "./storage/BrioStorage";
+export type {
+    BrioStorageWriteResult,
+    BrioStorageFailureReason,
+    BrioStorageQuotaPolicy,
+} from "./storage/BrioStorageErrors";
+export type { BrioOPFSStorage, BrioOPFSBackend, BrioFileData } from "./storage/BrioOPFSStorage";
+export type {
+    BrioFileStorage,
+    BrioFileExportMethod,
+    BrioFileExportOptions,
+    BrioFileImportOptions,
+    BrioFileHooks,
+} from "./storage/BrioFileStorage";
 export type { BrioAnimationOptions } from "./assets/BrioAnimation";
 export type { BrioSpriteAnimatorPlayOptions } from "./animation/BrioSpriteAnimator";
 export type { BrioTweenEase } from "./animation/BrioTween";
@@ -294,6 +312,7 @@ export {
     BrioAssetIdTable,
     Serializer as BrioSerializer,
     Storage as BrioStorage,
+    StorageQuotaError as BrioStorageQuotaError,
     Renderer as BrioRenderer,
     Canvas2DBackend,
     WebGL2Backend,
@@ -371,6 +390,7 @@ const Brio = {
     BrioAssetIdTable,
     Serializer,
     Storage,
+    StorageQuotaError,
     Renderer,
     Canvas2DBackend,
     WebGL2Backend,

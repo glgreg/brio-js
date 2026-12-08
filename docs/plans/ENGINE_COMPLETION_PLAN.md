@@ -631,7 +631,7 @@ should, S. Depends on WP-31, later WP-42 for shader wipes. Stones: `scenes`, `re
 
 Accept: input is blocked during a transition by option; time is measured with `game.step`.
 
-#### WP-33 Storage v2 `[ ]`
+#### WP-33 Storage v2 `[x]`
 
 must, M. Fixes D-15, D-16. Stone: `storage`.
 
