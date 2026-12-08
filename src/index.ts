@@ -81,6 +81,8 @@ export type { CanvasFPSPosition } from "./game/BrioSpriteRenderer";
 export type { UpdaterObjectParam } from "./game/BrioUpdater";
 export type { BrioAssets } from "./game/BrioAssetManager";
 export type { BrioAssetMap } from "./game/BrioAssetMap";
+export type { BrioSystem, BrioSystemPhase, BrioSystemScheduler } from "./game/BrioSystems";
+export type { ECSCommandBuffer } from "./ecs/ECSCommandBuffer";
 export type { SpriteType, SpriteProperties, SpriteSourceRect } from "./assets/BrioSprite";
 export type { Atlas as AtlasData } from "./assets/BrioAtlas";
 export type {

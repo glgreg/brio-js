@@ -208,7 +208,7 @@ must, M. Stones: `ecs`, `objects`.
 
 Accept: benchmark shows lower cost at 4,000 objects than recursive getters, measured in WP-02; existing transform tests pass.
 
-#### WP-09 Systems and deferred structural changes `[ ]`
+#### WP-09 Systems and deferred structural changes `[x]`
 
 should, S. Stones: `ecs`, `game`, `scenes`.
 

@@ -44,6 +44,14 @@ _Avoid_: Coordinates3D, Placement3D
 The small integer that `BrioAssetIdTable.shared` assigns to an asset name (sprite, mesh, material), stored in an entity's `visual` slot and used by the render path to find the asset without a string lookup. `0` means none.
 _Avoid_: Asset Handle, Asset Index
 
+**System (`BrioSystem`)**:
+Per-frame logic that the game runs in a named phase of every frame (`preFixed`, `fixed`, `update`, `postUpdate`, `preRender`) and in a fixed order; registered with `game.systems.add()`.
+_Avoid_: Job, Processor, Behaviour
+
+**Command Buffer (`ECSCommandBuffer`)**:
+The queue of structural changes (create, destroy, add and remove components) of an `ECSWorld`, recorded during iteration and applied at once by `playback()`.
+_Avoid_: Deferred Queue, Pending Changes
+
 **Snapshot**:
 A high-speed binary capture of a scene's complete entity and component state at a specific moment in time, used for instant checkpoints, scene restarts, or translation to persistent storage.
 _Avoid_: Cache, Dump, StringifiedState
