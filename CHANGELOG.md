@@ -8,6 +8,11 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- Positional audio (S-01): `game.audio.playAt(audio, position, options)` and `game.audio.playOn(object, audio,
+  options)` return a `BrioAudioEmitter`. 3D sounds use a Web Audio `PannerNode` (distance model, `refDistance`,
+  `maxDistance`, `rolloffFactor`, `"HRTF"` panning) whose cones follow the object's forward axis; 2D sounds pan by the
+  horizontal offset to the camera and fade with distance. `game.audio.listener` takes a camera or a pose and defaults
+  to the first camera of the active scene, then of the game. Without Web Audio, sounds fade by volume only.
 - `BrioSpriteAnimator` (T-06, D-13): plays a sprite clip on one object with its own frame, speed and pause, so
   objects sharing a `BrioAnimation` animate independently; register it with `game.systems.add(animator)`.
 - `BrioTween` and `game.tween(target, props, duration, ease)`: property animation on `game.timer` (stops while the
