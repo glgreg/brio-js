@@ -58,6 +58,10 @@ export interface CompositorDebugOptions {
     showRenderBounds: boolean;
     /** Draws collider outlines of world-space objects. */
     showCollisionBounds: boolean;
+    /** Draws every 3D mesh as edges in one flat color, whatever its material (defaults to `false`). */
+    wireframe3D?: boolean;
+    /** Outlines the local bounding box of every drawn 3D mesh (defaults to `false`). */
+    showBounds3D?: boolean;
 }
 
 /**
@@ -83,15 +87,28 @@ export interface CompositorStats {
     objects3DDrawn: number;
     /** `BrioObject3D` meshes skipped by per-object frustum culling in the last frame. */
     objects3DCulled: number;
+    /** Draw calls the 3D backend issued in the last frame (`0` when the backend does not report them). */
+    drawCalls3D: number;
+    /** Triangles the 3D backend submitted in the last frame (`0` when the backend does not report them). */
+    triangles3D: number;
 }
 
-/** Local bounding sphere of a mesh (center and radius in mesh space). */
+/** Local bounds of a mesh: sphere (center and radius) and box, in mesh space. */
 interface MeshBounds {
     x: number;
     y: number;
     z: number;
     radius: number;
+    minX: number;
+    minY: number;
+    minZ: number;
+    maxX: number;
+    maxY: number;
+    maxZ: number;
 }
+
+/** Corner indices (bit 0: x, bit 1: y, bit 2: z) joined by the 12 edges of a box. */
+const BOX_EDGES = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7];
 
 /** Cached raster of a `"static"` layer for one camera, valid while the camera state below is unchanged. */
 interface StaticLayerCache {
@@ -152,7 +169,18 @@ export class BrioCompositor {
         tileChunksDrawn: 0,
         objects3DDrawn: 0,
         objects3DCulled: 0,
+        drawCalls3D: 0,
+        triangles3D: 0,
     };
+    /** Material drawn in place of every 3D material by the `wireframe3D` debug view. */
+    #wireframeMaterial: BrioMaterial | undefined;
+    /** Objects drawn in the current 3D pass, kept for the `showBounds3D` debug view. */
+    readonly #boundsQueue: BrioObject3D[] = [];
+    #boundsCount = 0;
+    /** Clip-space corners of the box being outlined (x, y, w per corner). */
+    readonly #boxCorners = new Float64Array(24);
+    /** Debug options of the frame being rendered. */
+    #debug: CompositorDebugOptions | undefined;
     /** Bounding spheres of meshes, computed once per mesh (positions are treated as immutable). */
     readonly #meshBounds = new WeakMap<BrioMesh, MeshBounds>();
     /** World-space sphere center reused by the culling test. */
@@ -240,6 +268,9 @@ export class BrioCompositor {
         stats.tileChunksDrawn = 0;
         stats.objects3DDrawn = 0;
         stats.objects3DCulled = 0;
+        stats.drawCalls3D = 0;
+        stats.triangles3D = 0;
+        this.#debug = debug;
         this.#pixelRatio = pixelRatio > 0 ? pixelRatio : 1;
 
         for (let s = 0; s < sources.length; s++) {
@@ -261,7 +292,7 @@ export class BrioCompositor {
                 );
             }
 
-            this.#render3DPasses(source, width, height);
+            this.#render3DPasses(ctx, source, width, height);
         }
 
         // Screen-space "ui" layers of every source go on top of all world content (a game-level HUD stays
@@ -572,7 +603,7 @@ export class BrioCompositor {
         return canvas;
     }
 
-    #render3DPasses(source: CompositorSource, width: number, height: number): void {
+    #render3DPasses(ctx: Context2D, source: CompositorSource, width: number, height: number): void {
         const backend = this.#backend3D;
         // A camera without objects still clears its viewport to its clear color
         if (!backend || source.cameras3D.length === 0) return;
@@ -595,12 +626,73 @@ export class BrioCompositor {
             backend.beginFrame(viewport, camera.clearColor);
             if (backend.setPassParameters) backend.setPassParameters(this.#passParameters(camera));
             const viewProj = camera.viewProjectionMatrix;
+            this.#boundsCount = 0;
             for (let i = 0; i < source.objects3D.length; i++) {
                 const obj = source.objects3D[i];
                 if (!obj.parent) this.#renderObject3D(backend, obj, viewProj, camera);
             }
             backend.endFrame();
+            this.#stats.drawCalls3D += backend.drawCalls ?? 0;
+            this.#stats.triangles3D += backend.trianglesRendered ?? 0;
+            if (this.#boundsCount > 0) this.#drawBounds3D(ctx, viewport, viewProj);
         }
+        // Drops the references so removed objects are not kept alive
+        this.#boundsQueue.fill(undefined as unknown as BrioObject3D, 0, this.#boundsCount);
+        this.#boundsCount = 0;
+    }
+
+    /**
+     * Outlines the local box of every object queued in the pass (`showBounds3D`) on top of the composited 3D image.
+     * Edges with an end behind the camera are skipped rather than clipped.
+     */
+    #drawBounds3D(ctx: Context2D, viewport: BrioViewport, viewProj: Mat4): void {
+        const canvasWidth = ctx.canvas.width;
+        const canvasHeight = ctx.canvas.height;
+        const px = Math.round(viewport.x * canvasWidth);
+        const py = Math.round(viewport.y * canvasHeight);
+        const pw = Math.round(viewport.width * canvasWidth);
+        const ph = Math.round(viewport.height * canvasHeight);
+        if (pw <= 0 || ph <= 0) return;
+        const corners = this.#boxCorners;
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.beginPath();
+        ctx.rect(px, py, pw, ph);
+        ctx.clip();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = "#fbbf24";
+        ctx.lineWidth = Math.max(1, this.#pixelRatio);
+        ctx.beginPath();
+        for (let q = 0; q < this.#boundsCount; q++) {
+            const obj = this.#boundsQueue[q];
+            const mesh = this.#meshes.byId(obj.meshId);
+            const bounds = mesh ? this.#meshBounds.get(mesh) : undefined;
+            if (!bounds || bounds.radius < 0) continue;
+            const w = obj.transform.worldMatrix;
+            for (let c = 0; c < 8; c++) {
+                const lx = c & 1 ? bounds.maxX : bounds.minX;
+                const ly = c & 2 ? bounds.maxY : bounds.minY;
+                const lz = c & 4 ? bounds.maxZ : bounds.minZ;
+                const wx = w[0] * lx + w[4] * ly + w[8] * lz + w[12];
+                const wy = w[1] * lx + w[5] * ly + w[9] * lz + w[13];
+                const wz = w[2] * lx + w[6] * ly + w[10] * lz + w[14];
+                const cx = viewProj[0] * wx + viewProj[4] * wy + viewProj[8] * wz + viewProj[12];
+                const cy = viewProj[1] * wx + viewProj[5] * wy + viewProj[9] * wz + viewProj[13];
+                const cw = viewProj[3] * wx + viewProj[7] * wy + viewProj[11] * wz + viewProj[15];
+                corners[c * 3] = px + (cx / cw + 1) * 0.5 * pw;
+                corners[c * 3 + 1] = py + (1 - cy / cw) * 0.5 * ph;
+                corners[c * 3 + 2] = cw;
+            }
+            for (let e = 0; e < BOX_EDGES.length; e += 2) {
+                const a = BOX_EDGES[e] * 3;
+                const b = BOX_EDGES[e + 1] * 3;
+                if (corners[a + 2] <= 1e-6 || corners[b + 2] <= 1e-6) continue;
+                ctx.moveTo(corners[a], corners[a + 1]);
+                ctx.lineTo(corners[b], corners[b + 1]);
+            }
+        }
+        ctx.stroke();
+        ctx.restore();
     }
 
     #renderObject3D(
@@ -619,7 +711,19 @@ export class BrioCompositor {
             if (mesh) {
                 const world = obj.transform.worldMatrix;
                 if (this.#isMeshVisible(mesh, world, camera)) {
-                    const material = this.#materials.byId(obj.materialId) ?? this.#defaultMaterial;
+                    const debug = this.#debug;
+                    const material = debug?.wireframe3D
+                        ? (this.#wireframeMaterial ??= new BrioMaterial(
+                              "mat_brio_debug_wireframe",
+                              {
+                                  color: "#7dd3fc",
+                                  shading: "unlit",
+                                  wireframe: true,
+                                  doubleSided: true,
+                              },
+                          ))
+                        : (this.#materials.byId(obj.materialId) ?? this.#defaultMaterial);
+                    if (debug?.showBounds3D) this.#boundsQueue[this.#boundsCount++] = obj;
                     backend.renderMesh3D(
                         mesh,
                         material,
@@ -691,7 +795,20 @@ export class BrioCompositor {
     /** Bounding sphere around the box center of `mesh` (`radius < 0` for meshes without vertices: never culled). */
     static #computeMeshBounds(mesh: BrioMesh): MeshBounds {
         const p = mesh.positions;
-        if (p.length < 3) return { x: 0, y: 0, z: 0, radius: -1 };
+        if (p.length < 3) {
+            return {
+                x: 0,
+                y: 0,
+                z: 0,
+                radius: -1,
+                minX: 0,
+                minY: 0,
+                minZ: 0,
+                maxX: 0,
+                maxY: 0,
+                maxZ: 0,
+            };
+        }
         let minX = Infinity;
         let minY = Infinity;
         let minZ = Infinity;
@@ -717,6 +834,6 @@ export class BrioCompositor {
             const d2 = dx * dx + dy * dy + dz * dz;
             if (d2 > r2) r2 = d2;
         }
-        return { x, y, z, radius: Math.sqrt(r2) };
+        return { x, y, z, radius: Math.sqrt(r2), minX, minY, minZ, maxX, maxY, maxZ };
     }
 }

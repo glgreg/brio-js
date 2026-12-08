@@ -107,6 +107,27 @@ export interface RenderBackend {
      */
     endFrame(): void;
 
+    /** Optional: draw calls issued by the last `endFrame()` (read by the compositor after each 3D pass). */
+    readonly drawCalls?: number;
+
+    /** Optional: triangles submitted by the last `endFrame()`. */
+    readonly trianglesRendered?: number;
+
+    /**
+     * Optional: starts measuring the GPU time of the following passes (called by `BrioGame` before a frame while
+     * the profiler runs). Backends without a GPU timer omit it.
+     */
+    beginGpuTimer?(): void;
+
+    /** Optional: ends the measure started by `beginGpuTimer()`. */
+    endGpuTimer?(): void;
+
+    /**
+     * Optional: GPU milliseconds of the latest measured frame whose result has arrived (results arrive a few frames
+     * late), or `undefined` when none has.
+     */
+    readonly gpuTime?: number;
+
     /**
      * Optional: frees the GPU copy of `mesh` (called when the mesh is unloaded with `game.unloadAsset()`).
      */
