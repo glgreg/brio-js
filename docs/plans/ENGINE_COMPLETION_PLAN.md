@@ -188,7 +188,7 @@ Accept: each item has a regression test.
 
 ### M2 Render core
 
-#### WP-07 Asset ids in the visual buffer `[ ]`
+#### WP-07 Asset ids in the visual buffer `[x]`
 
 must, M. Stones: `ecs`, `objects`, `assets`, `rendering`.
 

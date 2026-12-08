@@ -58,7 +58,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-02 rig and benchmarks | Done (rig, 3D heap scenario, benchmark harness) | F-02, F-03 |
 | WP-03, WP-05 | Done (D-01, D-04, D-06, D-12, D-14, D-18, D-19, D-20) | None |
 | WP-04 glTF accessors | Open (D-02) | A-01 |
-| WP-07, WP-08, WP-09 ECS groundwork | Open | F-04 |
+| WP-07, WP-08, WP-09 ECS groundwork | WP-07 done; WP-08 and WP-09 open | F-04 |
 | WP-10 snapshot with name table | Format v3 exists; restore after reload open (D-17) | C-05 |
 | WP-11 contract v2 | Open | R-01 |
 | WP-12 culling | Sphere culling done; layer masks open | R-10 |
@@ -176,6 +176,8 @@ P1, L. Depends on F-03 (to measure). Design: WP-07, WP-08, WP-09. Stones: `ecs`,
 - One snapshot version bump for all three; older readers kept.
 
 Why: skinning, instancing, physics and scene documents all read these buffers. Accept: as written in WP-07 to WP-09.
+
+Progress on 2026-12-08: WP-07 done. Sprite, mesh and material ids, flip and shadow flags live in the `visual` slot; the render path reads `BrioAssetMap.byId`. Decision recorded here: one page-wide `BrioAssetIdTable.shared` instead of one table per game, because objects intern their names before they belong to any game or scene, and a single table keeps the ids of every world in agreement with the asset maps; snapshots that outlive the page carry names (WP-10). Measured with F-03 and a CPU microbenchmark of the compositor: no change outside the noise (the 3D compositor costs about 0.6 ms per frame for 3,500 objects with or without the change), so the value is the data layout for R-01 and WP-10, not speed.
 
 ### Track R: render core, materials, scale
 
