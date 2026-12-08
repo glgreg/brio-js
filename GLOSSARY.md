@@ -54,6 +54,10 @@ _Avoid_: Label, TextSprite, Caption (as class names)
 Custom GLSL hooks attached to a material (`surface()` per pixel, `vertex()` per vertex) that change what the built-in pipeline computes; lighting, shadows, fog and tone mapping still apply.
 _Avoid_: Program, Effect (for the asset)
 
+**Error Material**:
+The solid magenta material the WebGL2 backend draws in place of a built-in shader program that failed to compile or link, so a broken variant is visible instead of missing. A failed `BrioShader` falls back to the built-in shader instead.
+_Avoid_: Fallback Shader, Missing Material
+
 **Tone Mapping (`camera.toneMapping`)**:
 The curve that maps lit colors, which can exceed 1 in linear light, to displayable colors (`"aces"`, `"agx"`, `"neutral"`, `"reinhard"`), after `exposure`.
 _Avoid_: Color Grading, HDR (for the curve itself)

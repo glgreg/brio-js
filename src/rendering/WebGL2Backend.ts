@@ -120,6 +120,26 @@ precision mediump float;
 void main() {}`,
 };
 
+/**
+ * Program of the error material: a solid, unlit magenta drawn instead of a built-in program that failed to compile
+ * or link, so a broken variant is visible on screen instead of silently missing (D-07). @internal
+ */
+export const ERROR_MATERIAL_SHADERS = {
+    vertex: `#version 300 es
+layout(location = 0) in vec3 aPosition;
+uniform mat4 uViewProj;
+uniform mat4 uWorld;
+void main() {
+    gl_Position = uViewProj * (uWorld * vec4(aPosition, 1.0));
+}`,
+    fragment: `#version 300 es
+precision mediump float;
+out vec4 fragColor;
+void main() {
+    fragColor = vec4(1.0, 0.0, 1.0, 1.0);
+}`,
+};
+
 /** Every feature combination the backend can request (for validation tests). @internal */
 export const SHADER_FEATURE_COMBINATIONS: readonly number[] = (() => {
     const out: number[] = [0];
@@ -576,6 +596,10 @@ export class WebGL2Backend implements RenderBackend {
     readonly #itemPool: DrawItem[] = [];
     readonly #opaque: DrawItem[] = [];
     readonly #transparent: DrawItem[] = [];
+    // The lists keep their length and are filled up to these counts: `length = 0` would drop the backing store,
+    // so every frame would grow it again with allocations proportional to the object count.
+    #opaqueCount = 0;
+    #transparentCount = 0;
     readonly #sortScratch: DrawItem[] = [];
     #itemCount = 0;
 
@@ -616,6 +640,8 @@ export class WebGL2Backend implements RenderBackend {
     #shadowFramebuffer: WebGLFramebuffer | null = null;
     #shadowResolution = 0;
     #depthProgram: DepthProgramInfo | null = null;
+    /** The error material's program, linked on first need; `false` once it failed (then the draws are skipped). */
+    #errorProgram: ProgramInfo | null | false = null;
     /** Set once the depth program or framebuffer failed: shadows stay off instead of failing every frame. */
     #shadowsUnsupported = false;
     /** Whether the shadow map of the current pass was rendered (shadow variants sample it). */
@@ -788,8 +814,8 @@ export class WebGL2Backend implements RenderBackend {
      * @param clearColor Optional CSS clear color; without it the viewport stays transparent
      */
     public beginFrame(viewport: ViewportRect, clearColor?: string): void {
-        this.#opaque.length = 0;
-        this.#transparent.length = 0;
+        this.#opaqueCount = 0;
+        this.#transparentCount = 0;
         this.#itemCount = 0;
         const gl = this.#gl;
         if (!gl || !this.#surface || !this.#glCanvas || this.#contextLost) return;
@@ -892,8 +918,8 @@ export class WebGL2Backend implements RenderBackend {
             item.features |= FEATURE_SHADOW;
         }
 
-        if (material.opacity * opacity < 1) this.#transparent.push(item);
-        else this.#opaque.push(item);
+        if (material.opacity * opacity < 1) this.#transparent[this.#transparentCount++] = item;
+        else this.#opaque[this.#opaqueCount++] = item;
     }
 
     /**
@@ -916,10 +942,10 @@ export class WebGL2Backend implements RenderBackend {
             this.#passDirty = false;
         }
         // Unlike Array.prototype.sort, allocates no work buffer per frame
-        sortInPlace(this.#opaque, this.#opaque.length, compareOpaque, this.#sortScratch);
+        sortInPlace(this.#opaque, this.#opaqueCount, compareOpaque, this.#sortScratch);
         sortInPlace(
             this.#transparent,
-            this.#transparent.length,
+            this.#transparentCount,
             compareTransparent,
             this.#sortScratch,
         );
@@ -928,17 +954,17 @@ export class WebGL2Backend implements RenderBackend {
 
         this.#setBlend(false);
         this.#setDepthMask(true);
-        for (let i = 0; i < this.#opaque.length; i++) this.#draw(gl, this.#opaque[i]);
+        for (let i = 0; i < this.#opaqueCount; i++) this.#draw(gl, this.#opaque[i]);
 
-        if (this.#transparent.length > 0) {
+        if (this.#transparentCount > 0) {
             this.#setBlend(true);
             this.#setDepthMask(false);
-            for (let i = 0; i < this.#transparent.length; i++) this.#draw(gl, this.#transparent[i]);
+            for (let i = 0; i < this.#transparentCount; i++) this.#draw(gl, this.#transparent[i]);
             this.#setDepthMask(true);
         }
 
-        this.#opaque.length = 0;
-        this.#transparent.length = 0;
+        this.#opaqueCount = 0;
+        this.#transparentCount = 0;
         this.#composite();
     }
 
@@ -994,6 +1020,7 @@ export class WebGL2Backend implements RenderBackend {
             if (this.#shadowTexture) gl.deleteTexture(this.#shadowTexture);
             if (this.#shadowFramebuffer) gl.deleteFramebuffer(this.#shadowFramebuffer);
             if (this.#depthProgram) gl.deleteProgram(this.#depthProgram.program);
+            if (this.#errorProgram) gl.deleteProgram(this.#errorProgram.program);
         }
         this.#resetResources();
         this.#gl = null;
@@ -1053,6 +1080,7 @@ export class WebGL2Backend implements RenderBackend {
         this.#shadowFramebuffer = null;
         this.#shadowResolution = 0;
         this.#depthProgram = null;
+        this.#errorProgram = null;
         this.#shadowReady = false;
         this.#shadowsUnsupported = false;
         this.#currentProgram = null;
@@ -1101,7 +1129,7 @@ export class WebGL2Backend implements RenderBackend {
 
         gl.uniformMatrix4fv(info.uViewProj, false, item.viewProj);
         gl.uniformMatrix4fv(info.uWorld, false, item.world);
-        const det = this.#computeNormalMatrix(item.world);
+        const mirrored = this.#computeNormalMatrix(item.world);
         gl.uniformMatrix3fv(info.uNormalMatrix, false, this.#normalMatrix);
 
         const color = this.#linearColor(material.color);
@@ -1156,7 +1184,7 @@ export class WebGL2Backend implements RenderBackend {
 
         this.#setCull(!material.doubleSided && !material.wireframe);
         // A mirroring transform flips the winding, so front faces become clockwise (as in three.js)
-        this.#setFrontFaceCW(det < 0);
+        this.#setFrontFaceCW(mirrored);
 
         if (material.wireframe) {
             const vao = this.#wireVaoFor(gl, item.mesh, geometry);
@@ -1171,9 +1199,11 @@ export class WebGL2Backend implements RenderBackend {
     }
 
     /**
-     * Writes the inverse-transpose of the upper 3x3 of `m` to `#normalMatrix` and returns its determinant.
+     * Writes the inverse-transpose of the upper 3x3 of `m` to `#normalMatrix` and returns whether `m` mirrors
+     * (negative determinant, so the front faces wind clockwise). A boolean, not the determinant: a floating-point
+     * return value of a call that is not inlined is boxed, once per draw.
      */
-    #computeNormalMatrix(m: Float32Array): number {
+    #computeNormalMatrix(m: Float32Array): boolean {
         const a00 = m[0],
             a01 = m[1],
             a02 = m[2];
@@ -1199,7 +1229,7 @@ export class WebGL2Backend implements RenderBackend {
         n[6] = (a01 * a12 - a02 * a11) * inv;
         n[7] = (a02 * a10 - a00 * a12) * inv;
         n[8] = (a00 * a11 - a01 * a10) * inv;
-        return det;
+        return det < 0;
     }
 
     #geometryFor(gl: WebGL2RenderingContext, mesh: BrioMesh): GpuGeometry {
@@ -1342,12 +1372,13 @@ export class WebGL2Backend implements RenderBackend {
         const key = shader ? features + FEATURE_KEY_SPAN * shader.id : features;
         const cached = this.#programs.get(key);
         if (cached) return cached;
-        // A failed custom shader falls back to the built-in program of the same features
+        // A failed custom shader falls back to the built-in program of the same features, and a failed built-in
+        // program to the error material
         if (this.#failedPrograms.has(key))
-            return shader ? this.#programFor(gl, features) : undefined;
+            return shader ? this.#programFor(gl, features) : this.#errorProgramFor(gl);
 
-        // A shader error must never throw from a draw (D-07): log it once with the driver's message and skip the
-        // draws of that variant (or fall back to the built-in shader), so the rest of the frame still renders
+        // A shader error must never throw from a draw (D-07): log it once with the driver's message and draw that
+        // variant with the built-in shader (custom shaders) or the error material, so the rest of the frame renders
         let program: WebGLProgram | undefined;
         try {
             program = this.#linkProgram(gl, features, shader);
@@ -1356,12 +1387,52 @@ export class WebGL2Backend implements RenderBackend {
             console.error(
                 shader
                     ? `BrioJS WebGL2Backend: BrioShader '${shader.name}' failed to compile; its materials use the built-in shader. In the driver message, line numbers of source 1 are lines of the hook.`
-                    : `BrioJS WebGL2Backend: shader program (features ${features}) failed; its meshes are not drawn.`,
+                    : `BrioJS WebGL2Backend: shader program (features ${features}) failed; its meshes are drawn with the magenta error material.`,
                 err,
             );
-            return shader ? this.#programFor(gl, features) : undefined;
+            return shader ? this.#programFor(gl, features) : this.#errorProgramFor(gl);
         }
 
+        const info = this.#programInfo(gl, program, shader !== undefined);
+        this.#programs.set(key, info);
+        return info;
+    }
+
+    /** The error material's program, linked once; `undefined` when even it fails (logged once). */
+    #errorProgramFor(gl: WebGL2RenderingContext): ProgramInfo | undefined {
+        if (this.#errorProgram === false) return undefined;
+        if (this.#errorProgram) return this.#errorProgram;
+        let vs: WebGLShader | undefined;
+        let fs: WebGLShader | undefined;
+        try {
+            vs = this.#compile(gl, gl.VERTEX_SHADER, ERROR_MATERIAL_SHADERS.vertex);
+            fs = this.#compile(gl, gl.FRAGMENT_SHADER, ERROR_MATERIAL_SHADERS.fragment);
+            const program = gl.createProgram()!;
+            gl.attachShader(program, vs);
+            gl.attachShader(program, fs);
+            gl.linkProgram(program);
+            if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+                const log = gl.getProgramInfoLog(program);
+                gl.deleteProgram(program);
+                throw new Error(log ?? "link failed");
+            }
+            this.#errorProgram = this.#programInfo(gl, program, false);
+            return this.#errorProgram;
+        } catch (err) {
+            this.#errorProgram = false;
+            console.error(
+                "BrioJS WebGL2Backend: the error material failed too; meshes of failed programs are not drawn.",
+                err,
+            );
+            return undefined;
+        } finally {
+            if (vs) gl.deleteShader(vs);
+            if (fs) gl.deleteShader(fs);
+        }
+    }
+
+    /** Uniform locations and uniform block bindings of a linked program. */
+    #programInfo(gl: WebGL2RenderingContext, program: WebGLProgram, custom: boolean): ProgramInfo {
         const info: ProgramInfo = {
             program,
             uViewProj: gl.getUniformLocation(program, "uViewProj"),
@@ -1376,7 +1447,7 @@ export class WebGL2Backend implements RenderBackend {
             uShadowMatrix: gl.getUniformLocation(program, "uShadowMatrix"),
             uShadowParams: gl.getUniformLocation(program, "uShadowParams"),
             uShadowStrength: gl.getUniformLocation(program, "uShadowStrength"),
-            custom: shader !== undefined,
+            custom,
             parameters: new Map(),
         };
         // Programs read the shared BrioLights (lit variants) and BrioPass uniform buffers
@@ -1388,7 +1459,6 @@ export class WebGL2Backend implements RenderBackend {
         if (typeof passIndex === "number" && passIndex !== INVALID_INDEX) {
             gl.uniformBlockBinding(program, passIndex, PASS_BINDING);
         }
-        this.#programs.set(key, info);
         return info;
     }
 
@@ -1438,7 +1508,7 @@ export class WebGL2Backend implements RenderBackend {
      */
     #renderShadowMap(gl: WebGL2RenderingContext): void {
         let casters = 0;
-        for (let i = 0; i < this.#opaque.length; i++) if (this.#opaque[i].castsShadow) casters++;
+        for (let i = 0; i < this.#opaqueCount; i++) if (this.#opaque[i].castsShadow) casters++;
         if (casters === 0 || this.#shadowsUnsupported || !this.#ensureShadowResources(gl)) return;
 
         const settings = this.#shadowSettings;
@@ -1479,13 +1549,13 @@ export class WebGL2Backend implements RenderBackend {
         // Slope-scaled depth offset against shadow acne
         gl.enable(gl.POLYGON_OFFSET_FILL);
         gl.polygonOffset(1.5, 2);
-        for (let i = 0; i < this.#opaque.length; i++) {
+        for (let i = 0; i < this.#opaqueCount; i++) {
             const item = this.#opaque[i];
             if (!item.castsShadow || item.material.wireframe) continue;
             const geometry = this.#geometryFor(gl, item.mesh);
-            const det = this.#computeNormalMatrix(item.world);
+            const mirrored = this.#computeNormalMatrix(item.world);
             this.#setCull(!item.material.doubleSided);
-            this.#setFrontFaceCW(det < 0);
+            this.#setFrontFaceCW(mirrored);
             gl.uniformMatrix4fv(depth.uWorld, false, item.world);
             this.#bindVao(gl, geometry.vao);
             gl.drawElements(gl.TRIANGLES, geometry.indexCount, geometry.indexType, 0);
