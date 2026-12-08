@@ -1967,6 +1967,8 @@ export class BrioGame {
         this.#input.endFrame();
         this.#keyboardInstance?.endFrame();
         this.#mouseInstance?.endFrame();
+        this.#touchInstance?.endFrame();
+        this.#input.virtual.endFrame();
         this.#gamepadInstance?.endFrame();
         // Global key states (BrioKeyboard.globalIsUp) roll over at the same point as the per-instance ones
         BrioKeyboard.syncGlobalFrame();

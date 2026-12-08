@@ -44,6 +44,11 @@ import { BrioUI as UI } from "./ui/BrioUI";
 import { BrioStateStore as StateStore } from "./ui/BrioStateStore";
 import { BrioStateRegistry as StateRegistry } from "./ui/BrioStateRegistry";
 import { BrioDOMRoot as DOMRoot } from "./ui/BrioDOMRoot";
+import {
+    BrioVirtualStick as VirtualStick,
+    BrioVirtualButton as VirtualButton,
+} from "./ui/BrioVirtualControls";
+import { BrioVirtualInput as VirtualInput } from "./input/BrioVirtualInput";
 import { BrioRandom as Random } from "./math/BrioRandom";
 import {
     configureModelLoaderLimits,
@@ -132,6 +137,12 @@ export type {
 } from "./ui/BrioUI";
 export type { BrioDOMRootOptions } from "./ui/BrioDOMRoot";
 export type {
+    BrioVirtualControlOptions,
+    BrioVirtualControlVisibility,
+    BrioVirtualStickOptions,
+    BrioVirtualButtonOptions,
+} from "./ui/BrioVirtualControls";
+export type {
     BrioStateTier,
     BrioStateValues,
     BrioStateMigrations,
@@ -163,6 +174,7 @@ export type {
     GamepadButtonBinding,
     GamepadAxisBinding,
     TouchBinding,
+    VirtualBinding,
     InputDevice,
     InputMapControllers,
     InputMapJSON,
@@ -178,6 +190,7 @@ export type {
     BrioTouchInputEvent,
     BrioGamepadInputEvent,
     BrioRequestInputEvent,
+    BrioVirtualInputEvent,
     BrioInputListener,
     BrioInputRecording,
 } from "./input/BrioInputEvents";
@@ -319,6 +332,9 @@ export {
     StateStore as BrioStateStore,
     StateRegistry as BrioStateRegistry,
     DOMRoot as BrioDOMRoot,
+    VirtualStick as BrioVirtualStick,
+    VirtualButton as BrioVirtualButton,
+    VirtualInput as BrioVirtualInput,
     Light as BrioLight,
     Random as BrioRandom,
     configureModelLoaderLimits,
@@ -404,6 +420,9 @@ const Brio = {
     StateStore,
     StateRegistry,
     DOMRoot,
+    VirtualStick,
+    VirtualButton,
+    VirtualInput,
     Light,
     Random,
     Collision,
