@@ -204,6 +204,10 @@ _Avoid_: Model, Reactive State, Observable
 A named, plain-data message from the interface to the game (`game.ui.send(name, payload)`), handled by the game's `game.ui.onRequest` handler at the start of the next frame. Gameplay input is an **Action**, not a request.
 _Avoid_: Command, UI Event, Action (for this)
 
+**DOM Root (`BrioDOMRoot`)**:
+An HTML element over the canvas (`game.ui.mount(name)`) where the interface is built with markup or a framework, sized so that one CSS pixel is one logical game pixel; it talks to the game only through state stores, requests and notices.
+_Avoid_: Overlay, HTML Layer, UI Layer (a **Layer** is a canvas rendering plane)
+
 **Notice**:
 A named, plain-data, transient message from the game to the interface (`game.ui.notify(name, payload)`), delivered after `update()` to `game.ui.onNotice` listeners; for things that are not state, such as a toast.
 _Avoid_: Event, Signal, Broadcast
@@ -217,6 +221,10 @@ _Avoid_: Command, Control, Keybind (for the action itself)
 **Input Injection**:
 Applying an input event (`game.input.inject(event)`, a `BrioInputEvent`) through the same path a DOM event takes, without the device: for tests, bots and replays.
 _Avoid_: Fake Input, Simulated Event
+
+**Virtual Control (`BrioVirtualStick`, `BrioVirtualButton`)**:
+An on-screen stick or button in a **DOM Root** that reports a named control of `game.input.virtual`, bound to actions with `{ device: "virtual", control }` like a key or a gamepad button.
+_Avoid_: Virtual Joystick, Touch Button, On-Screen Gamepad
 
 **Input Recording (`BrioInputRecording`)**:
 The time of each frame and the input events applied before it, captured by `game.input.record()` and fed back by `replay()`; with the same seed and starting state, a replay reproduces the run.

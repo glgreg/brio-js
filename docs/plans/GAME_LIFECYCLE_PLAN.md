@@ -84,7 +84,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-42 post-processing | Open | R-06 |
 | WP-43 canvas scaling | DPR and `"fit"` done; integer scale and render scale open | Q-01 |
 | WP-44 camera controllers | Pointer Lock done; controllers, follow, shake, render-target camera open | P-05 |
-| WP-45 input | Input map and injection done; virtual controls open | U-06 |
+| WP-45 input | Input map, injection and virtual controls done | U-02 for canvas-widget controls |
 | WP-46 physics | Open (D-21) | P-01 to P-04 |
 | WP-47 spatial audio | Positional audio (S-01) and music (S-03) done; budget and effects open | S-02, S-04 |
 | WP-48 profiler | Open | X-01 |
@@ -670,7 +670,7 @@ P1, L. Depends on T-02; draws through Canvas2D until T-01 exists. Design: WP-41.
 
 Use it for: in-world UI, UI that must appear in captures, post-processing and golden tests, and games that must run inside a worker later. Accept: as in WP-41.
 
-#### U-03 DOM roots `[ ]`
+#### U-03 DOM roots `[x]`
 
 P1, M. Depends on U-01. Decision DL-04 (confirmed; ADR 0008). Tier: opt-in module. Stone: `ui`.
 
@@ -690,6 +690,14 @@ hud.visible = false;                                // also hidden by scene chan
 - HTML-in-Canvas would remove most of these limits by letting the page draw live elements into a canvas, WebGL texture or WebGPU texture. It is an origin trial in Chrome ("through Chrome 160") whose interface is still being renamed, and this study found no commitment from other browsers. Do not build on it; revisit when it ships in two engines.
 
 Engine: mounting, scaling, input arbitration, lifetime. Developer: markup, style, components. Accept: browser tests for scaling across DPR 1 and 2 and `"fit"`; a click on a DOM button does not register as a game click; typing in an input does not move the player.
+
+Done: `src/ui/BrioDOMRoot.ts` and `game.ui.mount()`, tests in `tests/ui/BrioDOMRoot.test.ts` and `e2e/dom-roots.spec.ts` (scaling at DPR 1 and 2 and in `"fit"`, a window resize, clicks and typing kept from the game, spatial focus navigation). Decisions taken while building it:
+
+- A root is the logical size with `transform: scale(displayScale)`, not the displayed size, so markup is written in game pixels and stays put when the window changes. Its position comes from bounding rectangles: Chromium centers a `"fit"` canvas at fractional offsets that `offsetLeft` rounds.
+- Key presses into text fields are ignored everywhere on the page, not only inside roots, and without `preventDefault()`: a game embedded next to a search box had the same problem. Releases always apply.
+- Interactive descendants opt in through a zero-specificity reset (`:where`) that covers links, buttons, form fields, `[tabindex]`, editable elements and `[data-brio-interactive]`, so common markup works without CSS and the page's styles still win.
+- An adopted element is moved into the game container and removed by `game.end()`, like a created one.
+- `focusNavigation` scores candidates by distance along the direction plus twice the sideways offset, the usual spatial navigation heuristic; `accept` clicks, so it should be a gamepad binding (Enter and Space already activate a focused button).
 
 #### U-04 React binding: `@brio-js/react` `[ ]`
 
@@ -734,7 +742,7 @@ talk.start("intro"); talk.advance(); talk.choose(1);
 
 Engine: the runner, the reveal, persistence. Developer: script format beyond the node model, presentation, pacing. Accept: a script with a branch and a condition replays identically; save in the middle of a line and restore.
 
-#### U-06 Touch controls `[ ]`
+#### U-06 Touch controls `[x]`
 
 P1, S. Depends on U-02 or U-03. Design: WP-45, touch part.
 
@@ -743,6 +751,13 @@ P1, S. Depends on U-02 or U-03. Design: WP-45, touch part.
 - Shown only when a touch device is detected, by default.
 
 Accept: a browser test with two simultaneous touches driving a stick and a button.
+
+Done: `src/input/BrioVirtualInput.ts` (`game.input.virtual`), `src/ui/BrioVirtualControls.ts`, touch edges in `BrioTouch`; tests in `tests/ui/BrioVirtualControls.test.ts` and `e2e/touch-controls.spec.ts` (two fingers through the DevTools protocol in Chromium). Decisions taken while building it:
+
+- Controls feed the input map through a new binding device, `"virtual"`, over named controls, rather than calling actions directly: actions stay rebindable and saved in JSON, a stick works with `axis()` and `value()` like a gamepad stick, and the controls are part of recordings and replays as `"virtual"` input events.
+- The DOM controls use pointer events with pointer capture instead of touch events, so each finger stays with the control it pressed, multi-touch needs no identifier bookkeeping, and a mouse can test them on a desktop (`show: "always"`).
+- A stick follows its first finger only; more fingers on it keep it held but do not steer.
+- Only the DOM versions are built here, since U-03 is merged and U-02 is not: the canvas-widget versions will report to the same `game.input.virtual` when U-02 lands.
 
 #### U-07 React renderer for canvas widgets `[ ]`
 

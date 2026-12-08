@@ -40,6 +40,10 @@ export class BrioTouch {
     readonly #touches = new Map<number, TouchPoint>();
     readonly #mapped: { x: number; y: number } = { x: 0, y: 0 };
     #attached: boolean = false;
+    /** A touch started since the last `endFrame()` (kept even when it already ended). */
+    #startedEdge: boolean = false;
+    /** A touch ended since the last `endFrame()`. */
+    #endedEdge: boolean = false;
     #logicalSize: InputLogicalSize | undefined = undefined;
 
     #inputListener?: BrioInputListener;
@@ -168,6 +172,33 @@ export class BrioTouch {
         this.#touches.clear();
     }
 
+    /**
+     * Whether a touch started during the current frame. Latched until `endFrame()`, so a tap shorter than one frame
+     * (start and end between two frames) is still reported once.
+     */
+    public get isPressed(): boolean {
+        return this.#startedEdge;
+    }
+
+    /** Whether a touch ended during the current frame (latched like `isPressed`). */
+    public get isReleased(): boolean {
+        return this.#endedEdge;
+    }
+
+    /**
+     * Consumes the latched `isPressed` and `isReleased` edges. Must run once per frame after game code; `BrioGame`
+     * does it.
+     *
+     * @example
+     * ```ts
+     * touch.endFrame(); // at the end of a custom frame loop
+     * ```
+     */
+    public endFrame(): void {
+        this.#startedEdge = false;
+        this.#endedEdge = false;
+    }
+
     /** Indicates whether at least one finger is currently touching the screen. */
     public get isTouching(): boolean {
         return this.#touches.size > 0;
@@ -239,10 +270,11 @@ export class BrioTouch {
     #apply(type: "start" | "move" | "end", id: number, x: number, y: number): void {
         this.#inputListener?.({ device: "touch", type, id, x, y });
         if (type === "end") {
-            this.#touches.delete(id);
+            if (this.#touches.delete(id)) this.#endedEdge = true;
             return;
         }
         const existing = this.#touches.get(id);
+        if (existing === undefined) this.#startedEdge = true;
         if (existing && type === "move") {
             existing.x = x;
             existing.y = y;
