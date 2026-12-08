@@ -57,7 +57,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-00, WP-01 | Done (sprint S0) | None |
 | WP-02 rig and benchmarks | Done (rig, 3D heap scenario, benchmark harness) | F-02, F-03 |
 | WP-03, WP-05 | Done (D-01, D-04, D-06, D-12, D-14, D-18, D-19, D-20) | None |
-| WP-04 glTF accessors | Open (D-02) | A-01 |
+| WP-04 glTF accessors | Done (D-02) | A-01 |
 | WP-07, WP-08, WP-09 ECS groundwork | WP-07 and WP-09 done; WP-08 open | F-04 |
 | WP-10 snapshot with name table | Format v3 exists; restore after reload open (D-17) | C-05 |
 | WP-11 contract v2 | Open | R-01 |
@@ -73,7 +73,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-21, WP-22 shader API | `surface()` and `vertex()` hooks, `TIME`, parameters, hot reload | R-04 |
 | WP-23 canvas domain, shader lab | Open | T-01, X-04 |
 | WP-24 to WP-28 animation | Open | A-02 to A-06 |
-| WP-29 tweens, sprite animator | Open (D-13) | T-06 |
+| WP-29 tweens, sprite animator | Done (D-13); state machine with WP-27 | T-06 |
 | WP-30 asset manager | `unloadAsset`, progress and reference counting on scene removal exist | C-01 |
 | WP-31 to WP-34 scenes, storage, saves | Open (D-15, D-16) | C-02 to C-05, U-01 |
 | WP-35, WP-36 GPU 2D, 2D visuals | Open | T-01, T-02 |
@@ -344,9 +344,11 @@ Bones are indices in a pose pool, never entities (plan decision 4). The loader, 
 
 State at `c4a8825` (review of 2026-12-08): a skinned glTF mesh loads and renders in its bind pose; skins, joints and animations are ignored (`src/assets/loaders/GLBLoader.ts`, `collectMeshWorldMatrices`). `BrioAnimation` is the sprite-frame clip only. The first skinned character on screen needs F-02, R-01, R-02, F-03, F-04, A-02 and A-03; A-01 has no dependency and can start at any time.
 
-#### A-01 glTF accessor completeness `[ ]`
+#### A-01 glTF accessor completeness `[x]`
 
 P1, S. Design: WP-04. Fixes D-02. Stone: `assets`. Accept: as in WP-04.
+
+Done on 2026-12-08: all six component types, `normalized`, `sparse` and matrix column padding decode as the spec defines; positions, normals and texture coordinates load through `extractGLTFAccessorAsFloat`. Acceptance is checked on the decoded vertices instead of a golden frame: a quantized triangle (short positions, normalized byte normals, normalized unsigned short texture coordinates) loads to exactly the float version's arrays, so the rendered frames cannot differ.
 
 #### A-02 glTF scene tree `[ ]`
 
@@ -507,9 +509,11 @@ game.shaderGlobals.set("uWind", 0.4);
 
 Engine: mesh sprites, the field, the include. Developer: which objects react and how. Accept: golden of a bent sprite; the field upload is one buffer write per frame regardless of object count.
 
-#### T-06 Sprite animator and tweens `[ ]`
+#### T-06 Sprite animator and tweens `[x]`
 
 P1, S. Design: WP-29. Fixes D-13. Accept: as in WP-29.
+
+Done on 2026-12-08: `BrioSpriteAnimator` (a `BrioSystem`), `BrioTween` on `BrioTimer` and `game.tween()`, and `BrioEasing` adapted from Godot with Penner's notice. `BrioAnimation` stays as the clip and keeps its single-object playback, documented as such, since dropping it gains nothing. The state machine of WP-27 that drives sprite clips is not part of this package; it arrives with the state machine package that depends on A-04 (WP-27).
 
 #### T-07 Mixing 2D and 3D `[ ]`
 

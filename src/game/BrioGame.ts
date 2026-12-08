@@ -1,3 +1,4 @@
+import { BrioTween, type BrioTweenEase } from "../animation/BrioTween";
 import { BrioSystemScheduler, type BrioSystemPhase } from "./BrioSystems";
 import { BrioSprite } from "../assets/BrioSprite";
 import { BrioModel } from "../assets/BrioModel";
@@ -818,6 +819,30 @@ export class BrioGame {
 
     public get timer(): BrioTimer {
         return this.#timer;
+    }
+
+    /**
+     * Starts a tween on `game.timer` that animates `props` of `target` to the given values; chain more steps on the
+     * returned `BrioTween` with `to()`, `and()`, `wait()` and `call()` (they run after this one). The tween stops
+     * while the game is paused.
+     *
+     * @param target Object whose numeric properties change (a `BrioVec2`, a `transform`, any object)
+     * @param props Final value of each property
+     * @param duration Seconds the animation lasts
+     * @param ease Easing curve (defaults to `"linear"`)
+     * @returns The running tween
+     * @example
+     * ```ts
+     * game.tween(door.transform.position, { y: 3 }, 0.8, "cubicInOut");
+     * ```
+     */
+    public tween(
+        target: object,
+        props: Record<string, number>,
+        duration: number,
+        ease?: BrioTweenEase,
+    ): BrioTween {
+        return new BrioTween(this.#timer).to(target, props, duration, ease).start();
     }
 
     /**

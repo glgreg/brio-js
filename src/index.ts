@@ -9,6 +9,9 @@ import { BrioAtlas as Atlas } from "./assets/BrioAtlas";
 import { BrioTexture as Texture, TextureRegistry } from "./assets/BrioTexture";
 import { BrioSpriteSheet as SpriteSheet } from "./assets/BrioSpriteSheet";
 import { BrioAnimation as Animation } from "./assets/BrioAnimation";
+import { BrioSpriteAnimator as SpriteAnimator } from "./animation/BrioSpriteAnimator";
+import { BrioTween as Tween } from "./animation/BrioTween";
+import { BrioEasing as Easing } from "./animation/BrioEasing";
 import { BrioMesh as Mesh } from "./assets/BrioMesh";
 import { BrioMaterial as Material } from "./assets/BrioMaterial";
 import { BrioShader as Shader } from "./assets/BrioShader";
@@ -151,6 +154,9 @@ export type { SnapshotInfo } from "./storage/BrioSerializer";
 // public surface review planned before 1.0 (docs/ROADMAP.md)
 export type { AsyncDatabaseStorage, SyncStorageAdapter } from "./storage/BrioStorage";
 export type { BrioAnimationOptions } from "./assets/BrioAnimation";
+export type { BrioSpriteAnimatorPlayOptions } from "./animation/BrioSpriteAnimator";
+export type { BrioTweenEase } from "./animation/BrioTween";
+export type { BrioEasingFunction, BrioEasingName } from "./animation/BrioEasing";
 export type { BrioRegistry } from "./core/BrioRegistry";
 export type { BrioTimerHandle } from "./core/BrioTimer";
 export type { BrioUpdater } from "./game/BrioUpdater";
@@ -230,6 +236,9 @@ export {
     TextureRegistry,
     SpriteSheet as BrioSpriteSheet,
     Animation as BrioAnimation,
+    SpriteAnimator as BrioSpriteAnimator,
+    Tween as BrioTween,
+    Easing as BrioEasing,
     Mesh as BrioMesh,
     Material as BrioMaterial,
     Shader as BrioShader,
@@ -307,6 +316,9 @@ const Brio = {
     TextureRegistry,
     SpriteSheet,
     Animation,
+    SpriteAnimator,
+    Tween,
+    Easing,
     Mesh,
     Material,
     Shader,

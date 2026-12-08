@@ -164,7 +164,7 @@ must, M. Fixes D-01, D-12. Stones: `objects`, `cameras`, `rendering`, `math`.
 
 Accept: parent move, rotate and scale tests through the recording context; `worldToScreen` still replays the compositor exactly; 2D culling stays on when rotated.
 
-#### WP-04 glTF accessor completeness `[ ]`
+#### WP-04 glTF accessor completeness `[x]`
 
 must, S. Fixes D-02. Stone: `assets`.
 
@@ -574,7 +574,7 @@ should, M. Depends on WP-26. Stone: `animation`.
 
 Accept: Khronos `AnimatedMorphCube` golden test.
 
-#### WP-29 Tweens and sprite animator `[ ]`
+#### WP-29 Tweens and sprite animator `[x]`
 
 must, S. Fixes D-13. Stones: `animation`, `assets`, `scenes`.
 

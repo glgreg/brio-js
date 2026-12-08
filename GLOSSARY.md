@@ -115,8 +115,20 @@ _Current state_: a `BrioSprite` loads its own image from a source URI and draws 
 _Avoid_: Graphic, ImageElement, Frame
 
 **Animation (`BrioAnimation`)**:
-A time-based sequence of sprite frames or property transitions applied to an object over elapsed scene time.
+A sprite clip: a time-based sequence of sprite frames with a frame rate, looping and ping-pong settings.
 _Avoid_: Render, Draw, Loop
+
+**Sprite Animator (`BrioSpriteAnimator`)**:
+The per-object playback of a sprite clip (current frame, speed, pause), so several objects can play one clip independently; a `BrioSystem` in the `update` phase.
+_Avoid_: Animation Controller, Animation State
+
+**Tween (`BrioTween`)**:
+A timed change of numeric properties from their current values to target values along an easing curve, driven by a `BrioTimer` and chainable in steps.
+_Avoid_: Transition, Lerp Animation
+
+**Easing (`BrioEasing`)**:
+A curve that maps normalized time to progress, such as `cubicOut` or `bounceIn`, used by tweens.
+_Avoid_: Interpolator, Timing Function
 
 **TileMap (`BrioTileMap`)**:
 A grid-based 2D spatial map composed of reusable visual cells from a spritesheet (its **tileset**) and automatically merged static collision boundaries. It is drawn by the layer that holds it in cached **chunks** of tiles; maps can be imported from Tiled JSON.
