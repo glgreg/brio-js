@@ -1,6 +1,9 @@
 import type { BrioAudio, BrioRoutedVoice } from "../assets/BrioAudio";
 import { BrioAudioMixer } from "./BrioAudioMixer";
 
+/** Lowest priority of music voices under `BrioAudioMixer.voiceBudget`, above the default `0` of effects. */
+const MUSIC_PRIORITY = 1000;
+
 /**
  * How `game.music.play()` starts a track.
  *
@@ -124,7 +127,8 @@ export class BrioMusicPlayer {
                     return gain;
                 },
                 () => this.#ended(track),
-                { loopStart, loopEnd },
+                // Music keeps its source before sound effects under the voice budget
+                { loopStart, loopEnd, priority: Math.max(resolved.priority, MUSIC_PRIORITY) },
             );
             if (track.voice === undefined) return;
         } else if (resolved.isLoaded) {

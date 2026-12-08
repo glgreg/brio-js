@@ -115,7 +115,13 @@ export type {
     PlayTogetherConfig,
     BrioAudioOptions,
 } from "./assets/BrioAudio";
-export type { AudioBusName, BrioDuckOptions } from "./audio/BrioAudioMixer";
+export type {
+    AudioBusName,
+    BrioBusOptions,
+    BrioDuckOptions,
+    BrioVoiceCounts,
+    BrioVoiceStats,
+} from "./audio/BrioAudioMixer";
 export type { BrioMusicOptions } from "./audio/BrioMusicPlayer";
 export type {
     BrioSpatialSoundOptions,

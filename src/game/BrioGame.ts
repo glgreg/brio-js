@@ -13,7 +13,7 @@ import { BrioMouse } from "../input/BrioMouse";
 import { BrioTouch } from "../input/BrioTouch";
 import { BrioGamepad } from "../input/BrioGamepad";
 import { BrioInputMap } from "../input/BrioInputMap";
-import { BrioSpatialAudio } from "../audio/BrioSpatialAudio";
+import { BrioSpatialAudio, type BrioAudioEmitterState } from "../audio/BrioSpatialAudio";
 import { BrioMusicPlayer } from "../audio/BrioMusicPlayer";
 import { BrioUI } from "../ui/BrioUI";
 import type { BrioStateRegistry } from "../ui/BrioStateRegistry";
@@ -215,6 +215,8 @@ interface GameStateCapture {
     tileMaps: Array<{ map: BrioTileMap; tiles: Uint32Array }>;
     /** `game.random` state, so restoring replays the same random sequence. */
     random: Uint32Array;
+    /** Positional sounds playing at capture time, with how far in each was. */
+    audio: BrioAudioEmitterState[];
     /** Active scene at capture time and its own state (scenes own a separate `ECSWorld`). */
     scene?: { scene: BrioScene; state: BrioSceneState };
 }
@@ -1967,6 +1969,8 @@ export class BrioGame {
         this.#runSystems("preRender", deltaTime);
         this.#playbackCommands();
         this.#spatialAudio.update();
+        // Ranked after the emitters measured their distances for this frame
+        BrioAudioMixer.updateVoices();
         this.renderFrame();
         if (interpolating) this.#restoreInterpolation();
 
@@ -2771,6 +2775,7 @@ export class BrioGame {
             objects3D,
             parts3D,
             random: this.#random.state,
+            audio: this.#spatialAudio.captureState(),
             scene,
             tileMaps,
         };
@@ -2856,6 +2861,8 @@ export class BrioGame {
         for (const { map, tiles } of state.tileMaps) {
             if (this.#assets.tileMaps.get(map.name) === map) map.restoreTiles(tiles);
         }
+        // Last, so sounds that follow objects find them registered again
+        this.#spatialAudio.restoreState(state.audio);
     }
 
     /**

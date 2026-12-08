@@ -1,7 +1,62 @@
 /**
- * Mixing bus a `BrioAudio` is routed through. `"bgm"` and `"sfx"` feed `"master"`, which feeds the speakers.
+ * Mixing bus a `BrioAudio` is routed through. `"bgm"` and `"sfx"` feed `"master"`, which feeds the speakers; buses
+ * added with `BrioAudioMixer.addBus()` feed the parent given there.
  */
-export type AudioBusName = "master" | "bgm" | "sfx";
+export type AudioBusName = "master" | "bgm" | "sfx" | (string & {});
+
+/** Options of `BrioAudioMixer.addBus()`. */
+export interface BrioBusOptions {
+    /**
+     * Bus this one feeds.
+     * @default "master"
+     */
+    readonly parent?: AudioBusName;
+    /**
+     * Initial volume in `[0, 1]`.
+     * @default 1
+     */
+    readonly volume?: number;
+}
+
+/** Real and virtual voices counted by `BrioAudioMixer.voiceStats`. */
+export interface BrioVoiceCounts {
+    /** Voices playing through a source node. */
+    real: number;
+    /** Voices over the budget: tracked in time, not playing. */
+    virtual: number;
+}
+
+/** Voice counters of the mixer, overall and per bus (the bus a voice's audio plays on). */
+export interface BrioVoiceStats extends BrioVoiceCounts {
+    /** The real voice budget (`BrioAudioMixer.voiceBudget`). */
+    budget: number;
+    readonly buses: Record<string, BrioVoiceCounts>;
+}
+
+/**
+ * A voice under the real-voice budget, implemented by `BrioAudio`.
+ *
+ * @internal
+ */
+export interface BrioBudgetVoice {
+    /** Bus the voice plays on. */
+    readonly bus: AudioBusName;
+    /** Higher priorities keep their source first. */
+    readonly priority: number;
+    /** Whether the voice has no source node now. */
+    readonly isVirtual: boolean;
+    /** Gain the voice would reach the speakers with (volumes, distance), for ranking. */
+    audibility(): number;
+    /** Stops the source but keeps the voice's clock running. */
+    virtualize(): void;
+    /** Starts a source again at the voice's current position. */
+    realize(): void;
+    /**
+     * Ends a virtual voice whose sound would have finished (or whose scheduled stop passed), leaving the budget
+     * through `releaseVoice()`; returns `true` when it ended.
+     */
+    expire(): boolean;
+}
 
 function clampUnit(value: number, fallback: number): number {
     return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
@@ -21,12 +76,24 @@ function playQuietly(element: HTMLAudioElement): void {
 const UNLOCK_EVENTS = ["pointerdown", "keydown", "touchend", "mousedown"] as const;
 
 interface BusState {
+    readonly name: string;
+    /** Bus this one feeds (`undefined` for `"master"`). */
+    readonly parent: string | undefined;
     volume: number;
     muted: boolean;
     /** Gain factor applied by ducking rules (`1` when not ducked). */
     duck: number;
+    /** Web Audio voices playing on the bus (counted for ducking). */
+    voices: number;
     gain?: GainNode;
 }
+
+function busState(name: string, parent: string | undefined): BusState {
+    return { name, parent, volume: 1, muted: false, duck: 1, voices: 0 };
+}
+
+/** Real voices before a voice keeps its source over another one of the same priority: 10% more audible. */
+const HYSTERESIS = 1.1;
 
 /**
  * Options of `BrioAudioMixer.duck()`.
@@ -38,7 +105,7 @@ interface BusState {
  */
 export interface BrioDuckOptions {
     /** Bus whose playing voices lower the target bus. */
-    readonly by: Exclude<AudioBusName, "master">;
+    readonly by: AudioBusName;
     /**
      * Gain factor of the target bus while ducked, in `[0, 1]`.
      * @default 0.3
@@ -57,8 +124,8 @@ export interface BrioDuckOptions {
 }
 
 interface DuckRule {
-    readonly target: Exclude<AudioBusName, "master">;
-    readonly by: Exclude<AudioBusName, "master">;
+    readonly target: AudioBusName;
+    readonly by: AudioBusName;
     readonly amount: number;
     readonly attack: number;
     readonly release: number;
@@ -87,14 +154,18 @@ interface DuckRule {
  */
 export class BrioAudioMixer {
     static #context?: AudioContext | null;
-    static readonly #buses: Record<AudioBusName, BusState> = {
-        master: { volume: 1, muted: false, duck: 1 },
-        bgm: { volume: 1, muted: false, duck: 1 },
-        sfx: { volume: 1, muted: false, duck: 1 },
-    };
+    static readonly #buses = new Map<string, BusState>([
+        ["master", busState("master", undefined)],
+        ["bgm", busState("bgm", "master")],
+        ["sfx", busState("sfx", "master")],
+    ]);
     static readonly #duckRules: DuckRule[] = [];
-    /** Web Audio voices playing on each bus (counted for ducking). */
-    static readonly #activeVoices: Record<AudioBusName, number> = { master: 0, bgm: 0, sfx: 0 };
+    static readonly #warnedBuses = new Set<string>();
+    /** Voices under the budget, real and virtual. */
+    static readonly #budgetVoices: BrioBudgetVoice[] = [];
+    static #voiceBudget = 32;
+    /** Audibility of each budget voice during `updateVoices()`, by index. */
+    static #scores = new Float64Array(64);
     /** `HTMLAudioElement`s of the fallback path, paused by `suspend()`. */
     static readonly #elements = new Set<HTMLAudioElement>();
     /** Elements that `suspend()` paused and `resume()` restarts. */
@@ -148,7 +219,51 @@ export class BrioAudioMixer {
      */
     public static busInput(bus: AudioBusName): GainNode | undefined {
         if (!BrioAudioMixer.context) return undefined;
-        return BrioAudioMixer.#buses[bus].gain;
+        return BrioAudioMixer.#bus(bus).gain;
+    }
+
+    /**
+     * Adds a mixing bus that feeds `parent` (`"master"` by default), such as `"ambience"` under `"sfx"` or `"voice"`
+     * for dialogue. Its volume, mute and ducking work as for the default buses, and the effective volume multiplies
+     * down the chain.
+     *
+     * @param name New bus name
+     * @param options Parent bus and initial volume
+     * @throws Error when the name is taken or the parent does not exist
+     * @example
+     * ```ts
+     * BrioAudioMixer.addBus("ambience", { parent: "sfx", volume: 0.6 });
+     * new BrioAudio("aud_wind", "./wind.ogg", { bus: "ambience" });
+     * ```
+     */
+    public static addBus(name: string, options: BrioBusOptions = {}): void {
+        const buses = BrioAudioMixer.#buses;
+        if (buses.has(name)) throw new Error(`BrioAudioMixer.addBus: bus '${name}' exists`);
+        const parent = options.parent ?? "master";
+        if (!buses.has(parent)) {
+            throw new Error(`BrioAudioMixer.addBus: parent bus '${parent}' does not exist`);
+        }
+        const state = busState(name, parent);
+        state.volume = clampUnit(options.volume ?? 1, 1);
+        buses.set(name, state);
+        const context = BrioAudioMixer.#context;
+        if (context) BrioAudioMixer.#createBusNode(context, state);
+        BrioAudioMixer.#applyBus(state);
+    }
+
+    /**
+     * Whether a bus named `name` exists.
+     *
+     * @param name Bus name
+     * @returns `true` for the default buses and those added with `addBus()`
+     */
+    public static hasBus(name: string): boolean {
+        return BrioAudioMixer.#buses.has(name);
+    }
+
+    /** Names of every bus, the default ones first. */
+    public static get buses(): string[] {
+        return [...BrioAudioMixer.#buses.keys()];
     }
 
     /**
@@ -162,7 +277,7 @@ export class BrioAudioMixer {
      * ```
      */
     public static setVolume(bus: AudioBusName, volume: number): void {
-        const state = BrioAudioMixer.#buses[bus];
+        const state = BrioAudioMixer.#bus(bus);
         state.volume = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1;
         BrioAudioMixer.#applyBus(state);
     }
@@ -173,7 +288,7 @@ export class BrioAudioMixer {
      * @param bus Target bus
      */
     public static getVolume(bus: AudioBusName): number {
-        return BrioAudioMixer.#buses[bus].volume;
+        return BrioAudioMixer.#bus(bus).volume;
     }
 
     /**
@@ -183,7 +298,7 @@ export class BrioAudioMixer {
      * @param muted `true` to silence the bus
      */
     public static mute(bus: AudioBusName, muted: boolean = true): void {
-        const state = BrioAudioMixer.#buses[bus];
+        const state = BrioAudioMixer.#bus(bus);
         state.muted = muted;
         BrioAudioMixer.#applyBus(state);
     }
@@ -194,7 +309,7 @@ export class BrioAudioMixer {
      * @param bus Target bus
      */
     public static isMuted(bus: AudioBusName): boolean {
-        return BrioAudioMixer.#buses[bus].muted;
+        return BrioAudioMixer.#bus(bus).muted;
     }
 
     /**
@@ -204,11 +319,16 @@ export class BrioAudioMixer {
      * @returns Effective linear volume in `[0, 1]`
      */
     public static effectiveVolume(bus: AudioBusName): number {
-        const master = BrioAudioMixer.#buses.master;
-        const masterVolume = master.muted ? 0 : master.volume;
-        if (bus === "master") return masterVolume;
-        const state = BrioAudioMixer.#buses[bus];
-        return state.muted ? 0 : state.volume * state.duck * masterVolume;
+        let volume = 1;
+        for (
+            let state: BusState | undefined = BrioAudioMixer.#bus(bus);
+            state !== undefined;
+            state = state.parent === undefined ? undefined : BrioAudioMixer.#buses.get(state.parent)
+        ) {
+            if (state.muted) return 0;
+            volume *= state.volume * state.duck;
+        }
+        return volume;
     }
 
     /**
@@ -224,11 +344,10 @@ export class BrioAudioMixer {
      * BrioAudioMixer.duck("bgm", { by: "sfx", amount: 0.4 });
      * ```
      */
-    public static duck(
-        target: Exclude<AudioBusName, "master">,
-        options: BrioDuckOptions,
-    ): () => void {
+    public static duck(target: AudioBusName, options: BrioDuckOptions): () => void {
         if (target === options.by) throw new Error("BrioAudioMixer.duck: a bus cannot duck itself");
+        BrioAudioMixer.#bus(target);
+        BrioAudioMixer.#bus(options.by);
         const rule: DuckRule = {
             target,
             by: options.by,
@@ -252,7 +371,7 @@ export class BrioAudioMixer {
      * @internal Called by `BrioAudio`.
      */
     public static voiceStarted(bus: AudioBusName): void {
-        if (BrioAudioMixer.#activeVoices[bus]++ === 0) BrioAudioMixer.#onBusActivity(bus, true);
+        if (BrioAudioMixer.#bus(bus).voices++ === 0) BrioAudioMixer.#onBusActivity(bus, true);
     }
 
     /**
@@ -261,11 +380,167 @@ export class BrioAudioMixer {
      * @internal Called by `BrioAudio`.
      */
     public static voiceEnded(bus: AudioBusName): void {
-        const count = BrioAudioMixer.#activeVoices[bus];
-        if (count === 0) return;
-        BrioAudioMixer.#activeVoices[bus] = count - 1;
-        if (count === 1) BrioAudioMixer.#onBusActivity(bus, false);
+        const state = BrioAudioMixer.#bus(bus);
+        if (state.voices === 0) return;
+        state.voices--;
+        if (state.voices === 0) BrioAudioMixer.#onBusActivity(bus, false);
     }
+
+    // #region --> VOICE BUDGET
+
+    /**
+     * Most voices that play through a source node at once (default `32`). Over the budget, the least important
+     * voices become **virtual**: their sound keeps its place in time without playing, and they play again, from
+     * where they would be, when they are among the most important again. Importance is the voice's `priority`
+     * first, then its audibility (audio, bus and master volumes, and distance for positional sound). Lowering the
+     * budget takes effect at the next `updateVoices()` (each frame in a game).
+     *
+     * @example
+     * ```ts
+     * BrioAudioMixer.voiceBudget = 24; // mobile
+     * ```
+     */
+    public static get voiceBudget(): number {
+        return BrioAudioMixer.#voiceBudget;
+    }
+
+    public static set voiceBudget(value: number) {
+        if (!Number.isFinite(value) || value < 1)
+            throw new RangeError("voiceBudget must be at least 1");
+        BrioAudioMixer.#voiceBudget = Math.floor(value);
+    }
+
+    /**
+     * Counts of real and virtual voices, overall and per bus. Allocates a new object: read it for debugging and
+     * overlays, not every frame in a hot path.
+     */
+    public static get voiceStats(): BrioVoiceStats {
+        const buses: Record<string, BrioVoiceCounts> = {};
+        let real = 0;
+        let virtual = 0;
+        for (const voice of BrioAudioMixer.#budgetVoices) {
+            const counts = (buses[voice.bus] ??= { real: 0, virtual: 0 });
+            if (voice.isVirtual) {
+                virtual++;
+                counts.virtual++;
+            } else {
+                real++;
+                counts.real++;
+            }
+        }
+        return { budget: BrioAudioMixer.#voiceBudget, real, virtual, buses };
+    }
+
+    /**
+     * Adds a starting voice to the budget and says whether it gets a source node now. When the budget is full, the
+     * least important real voice becomes virtual if the new voice is more important; otherwise the new voice
+     * starts virtual.
+     *
+     * @internal Called by `BrioAudio` before it creates a source.
+     * @returns `true` to start the voice real
+     */
+    public static admitVoice(voice: BrioBudgetVoice): boolean {
+        const voices = BrioAudioMixer.#budgetVoices;
+        let real = 0;
+        let weakest: BrioBudgetVoice | undefined;
+        let weakestAudibility = Infinity;
+        for (let i = 0; i < voices.length; i++) {
+            const other = voices[i];
+            if (other.isVirtual) continue;
+            real++;
+            const audibility = other.audibility();
+            if (
+                weakest === undefined ||
+                other.priority < weakest.priority ||
+                (other.priority === weakest.priority && audibility < weakestAudibility)
+            ) {
+                weakest = other;
+                weakestAudibility = audibility;
+            }
+        }
+        voices.push(voice);
+        if (real < BrioAudioMixer.#voiceBudget) return true;
+        if (
+            weakest !== undefined &&
+            (voice.priority > weakest.priority ||
+                (voice.priority === weakest.priority &&
+                    voice.audibility() > weakestAudibility * HYSTERESIS))
+        ) {
+            weakest.virtualize();
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Removes an ended voice from the budget.
+     *
+     * @internal Called by `BrioAudio`.
+     */
+    public static releaseVoice(voice: BrioBudgetVoice): void {
+        const voices = BrioAudioMixer.#budgetVoices;
+        const i = voices.indexOf(voice);
+        if (i === -1) return;
+        voices[i] = voices[voices.length - 1];
+        voices.pop();
+    }
+
+    /**
+     * Ranks every voice by priority and audibility, ends virtual voices whose sound would have finished, and gives
+     * source nodes to the `voiceBudget` most important voices (a real voice keeps its place against a virtual one
+     * of the same priority unless that one is 10% more audible, so near-equal voices do not flap). `BrioGame` calls
+     * it once per frame, after positional sound is placed.
+     *
+     * @example
+     * ```ts
+     * BrioAudioMixer.updateVoices(); // in a custom loop without BrioGame
+     * ```
+     */
+    public static updateVoices(): void {
+        const voices = BrioAudioMixer.#budgetVoices;
+        // An ending voice leaves the list (the last one takes its place) and its callback may end others
+        for (let i = voices.length - 1; i >= 0; i--) {
+            const voice = voices[i];
+            if (voice !== undefined && voice.isVirtual) voice.expire();
+        }
+        const count = voices.length;
+        if (count === 0) return;
+        let real = 0;
+        for (let i = 0; i < count; i++) if (!voices[i].isVirtual) real++;
+        const budget = BrioAudioMixer.#voiceBudget;
+        // Nothing virtual and room to spare: nothing to rank
+        if (real === count && count <= budget) return;
+        if (BrioAudioMixer.#scores.length < count)
+            BrioAudioMixer.#scores = new Float64Array(count * 2);
+        const scores = BrioAudioMixer.#scores;
+        for (let i = 0; i < count; i++) {
+            const voice = voices[i];
+            scores[i] = voice.audibility() * (voice.isVirtual ? 1 : HYSTERESIS);
+        }
+        // Insertion sort of voices and scores together: few voices change place between frames
+        for (let i = 1; i < count; i++) {
+            const voice = voices[i];
+            const score = scores[i];
+            let j = i - 1;
+            while (
+                j >= 0 &&
+                (voices[j].priority < voice.priority ||
+                    (voices[j].priority === voice.priority && scores[j] < score))
+            ) {
+                voices[j + 1] = voices[j];
+                scores[j + 1] = scores[j];
+                j--;
+            }
+            voices[j + 1] = voice;
+            scores[j + 1] = score;
+        }
+        // Free sources first, so there are never more than the budget at once
+        for (let i = budget; i < count; i++) if (!voices[i].isVirtual) voices[i].virtualize();
+        const top = Math.min(budget, count);
+        for (let i = 0; i < top; i++) if (voices[i].isVirtual) voices[i].realize();
+    }
+
+    // #endregion
 
     /**
      * Registers a fallback `HTMLAudioElement`, so `suspend()` pauses it and `resume()` restarts it.
@@ -424,16 +699,15 @@ export class BrioAudioMixer {
         if (context && typeof context.close === "function") void context.close().catch(() => {});
         BrioAudioMixer.#context = undefined;
         BrioAudioMixer.#held = false;
-        for (const bus of Object.values(BrioAudioMixer.#buses)) {
-            bus.volume = 1;
-            bus.muted = false;
-            bus.duck = 1;
-            bus.gain = undefined;
-        }
+        const buses = BrioAudioMixer.#buses;
+        buses.clear();
+        buses.set("master", busState("master", undefined));
+        buses.set("bgm", busState("bgm", "master"));
+        buses.set("sfx", busState("sfx", "master"));
         BrioAudioMixer.#duckRules.length = 0;
-        BrioAudioMixer.#activeVoices.master = 0;
-        BrioAudioMixer.#activeVoices.bgm = 0;
-        BrioAudioMixer.#activeVoices.sfx = 0;
+        BrioAudioMixer.#warnedBuses.clear();
+        BrioAudioMixer.#budgetVoices.length = 0;
+        BrioAudioMixer.#voiceBudget = 32;
         BrioAudioMixer.#elements.clear();
         BrioAudioMixer.#suspendedElements.length = 0;
         BrioAudioMixer.#volumeListeners.clear();
@@ -449,14 +723,28 @@ export class BrioAudioMixer {
     }
 
     static #createBuses(context: AudioContext): void {
-        const buses = BrioAudioMixer.#buses;
-        buses.master.gain = context.createGain();
-        buses.master.gain.connect(context.destination);
-        buses.bgm.gain = context.createGain();
-        buses.bgm.gain.connect(buses.master.gain);
-        buses.sfx.gain = context.createGain();
-        buses.sfx.gain.connect(buses.master.gain);
-        for (const bus of Object.values(buses)) BrioAudioMixer.#applyBus(bus);
+        // Map order puts every parent before its children
+        for (const state of BrioAudioMixer.#buses.values())
+            BrioAudioMixer.#createBusNode(context, state);
+        for (const state of BrioAudioMixer.#buses.values()) BrioAudioMixer.#applyBus(state);
+    }
+
+    static #createBusNode(context: AudioContext, state: BusState): void {
+        state.gain = context.createGain();
+        const parent =
+            state.parent === undefined ? undefined : BrioAudioMixer.#buses.get(state.parent);
+        state.gain.connect(parent?.gain ?? context.destination);
+    }
+
+    /** The state of `bus`; an unknown bus warns once and stands for `"master"`. */
+    static #bus(bus: AudioBusName): BusState {
+        const state = BrioAudioMixer.#buses.get(bus);
+        if (state !== undefined) return state;
+        if (!BrioAudioMixer.#warnedBuses.has(bus)) {
+            BrioAudioMixer.#warnedBuses.add(bus);
+            console.warn(`BrioAudioMixer: unknown bus '${bus}', using "master" (see addBus)`);
+        }
+        return BrioAudioMixer.#buses.get("master")!;
     }
 
     /**
@@ -500,11 +788,11 @@ export class BrioAudioMixer {
         const rules = BrioAudioMixer.#duckRules;
         for (let i = 0; i < rules.length; i++) {
             const rule = rules[i];
-            if (rule.target === target && BrioAudioMixer.#activeVoices[rule.by] > 0) {
+            if (rule.target === target && BrioAudioMixer.#bus(rule.by).voices > 0) {
                 duck = Math.min(duck, rule.amount);
             }
         }
-        const state = BrioAudioMixer.#buses[target];
+        const state = BrioAudioMixer.#bus(target);
         if (state.duck === duck) return;
         state.duck = duck;
         BrioAudioMixer.#applyBus(state, ramp);
