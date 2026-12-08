@@ -62,6 +62,11 @@ While the major version is `0`, minor releases may include breaking changes.
 - Asset ids in the ECS `visual` buffer (WP-07): `BrioAssetIdTable` interns sprite, mesh and material names
   (`BrioAssetIdTable.shared`, id `0` for none); `BrioObject2D.spriteId`, `BrioObject3D.meshId` and `materialId`
   expose them, and `VisualFlag` names the flag bits (flip X and Y, cast and receive shadow).
+- Systems (WP-09): `game.systems.add({ phase, order, update })` runs per-frame logic at a fixed point of every frame
+  (`"preFixed"`, `"fixed"`, `"update"`, `"postUpdate"`, `"preRender"`). `ecsWorld.commands` queues create, destroy
+  and component changes and the game plays them back after each system phase, so a system can destroy entities
+  while it iterates a query. `world.query()` reads a dense index per mask, updated on structural changes only, and
+  `world.count(mask)` returns the number of matches.
 
 ### Changed
 

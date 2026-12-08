@@ -1,3 +1,4 @@
+import { BrioSystemScheduler, type BrioSystemPhase } from "./BrioSystems";
 import { BrioSprite } from "../assets/BrioSprite";
 import { BrioModel } from "../assets/BrioModel";
 import { BrioMesh } from "../assets/BrioMesh";
@@ -511,6 +512,7 @@ export class BrioGame {
     /** Game time in seconds (`game.time`). */
     #time: number = 0;
     /** Contact trackers behind `onCollisionEnter` / `onCollisionStay` / `onCollisionExit`. */
+    readonly #systems = new BrioSystemScheduler();
     readonly #collisions2D = new CollisionEventSystem<BrioObject2D>(
         isColliding2D,
         colliderExtent2D,
@@ -723,6 +725,20 @@ export class BrioGame {
      */
     public get dimension(): BrioGameDimension {
         return this.#dimension;
+    }
+
+    /**
+     * Systems run by this game every frame, grouped by phase (`"preFixed"`, `"fixed"`, `"update"`, `"postUpdate"`,
+     * `"preRender"`). Structural changes queued in `ecsWorld.commands` (or the active scene's world) are applied
+     * after each phase that ran a system, and before the frame is drawn.
+     *
+     * @example
+     * ```ts
+     * game.systems.add({ phase: "update", update: (dt) => spinner.transform.rotation += dt });
+     * ```
+     */
+    public get systems(): BrioSystemScheduler {
+        return this.#systems;
     }
 
     /**
@@ -1817,14 +1833,17 @@ export class BrioGame {
 
         this.#renderDebuggingGrid();
 
+        this.#runSystems("preFixed", deltaTime);
         this.#runFixedSteps(deltaTime);
 
         // Main user update callback
         callbackFn?.(this.#updater, deltaTime);
 
-        // Active scene update, then collision events, then game-level cameras (follow, bounds, shake)
+        // Active scene update, update systems, collision events, then game-level cameras (follow, bounds, shake)
         this.#activeScene?.step(deltaTime);
+        this.#runSystems("update", deltaTime);
         this.#dispatchCollisionEvents();
+        this.#runSystems("postUpdate", deltaTime);
         const cameras = this.#assets.cameras2D.list;
         for (let i = 0; i < cameras.length; i++) {
             cameras[i].update(deltaTime);
@@ -1832,6 +1851,8 @@ export class BrioGame {
 
         const interpolating = this.#interpolate && this.#fixedTimestep > 0;
         if (interpolating) this.#applyInterpolation();
+        this.#runSystems("preRender", deltaTime);
+        this.#playbackCommands();
         this.renderFrame();
         if (interpolating) this.#restoreInterpolation();
 
@@ -1846,6 +1867,18 @@ export class BrioGame {
     }
 
     /** Detects contacts among the game and active-scene objects and calls their collision listeners. */
+    /** Runs the systems of `phase`, then applies the structural changes they queued. */
+    #runSystems(phase: BrioSystemPhase, deltaTime: number): void {
+        if (this.#systems.run(phase, deltaTime)) this.#playbackCommands();
+    }
+
+    /** Applies the queued ECS commands of the game world and of the active scene's world. */
+    #playbackCommands(): void {
+        if (this.#ecsWorld.commands.pending > 0) this.#ecsWorld.commands.playback();
+        const sceneWorld = this.#activeScene?.world;
+        if (sceneWorld && sceneWorld.commands.pending > 0) sceneWorld.commands.playback();
+    }
+
     #dispatchCollisionEvents(): void {
         const scene = this.#activeScene;
         const collisions2D = this.#collisions2D;
@@ -1867,10 +1900,12 @@ export class BrioGame {
     #runFixedSteps(deltaTime: number): void {
         const scene = this.#activeScene;
         const sceneFixed = scene !== undefined && scene.hasFixedUpdate;
-        if (!this.#fixedCallback && !sceneFixed) return;
-        // A scene with onFixedUpdate() gets the default rate even when the game registered none (D-18)
+        const fixedSystems = this.#systems.has("fixed");
+        if (!this.#fixedCallback && !sceneFixed && !fixedSystems) return;
+        // A scene with onFixedUpdate() or a fixed system gets the default rate even when the game registered none
+        // (D-18)
         if (this.#fixedTimestep <= 0) {
-            if (!sceneFixed) return;
+            if (!sceneFixed && !fixedSystems) return;
             this.fixedTimestep = 1 / 60;
         }
         const step = this.#fixedTimestep;
@@ -1880,6 +1915,7 @@ export class BrioGame {
             if (this.#interpolate) this.#forEachInterpolable(this.#rememberPositionVisitor);
             this.#fixedCallback?.(this.#updater, step);
             if (sceneFixed) scene.fixedStep(step);
+            this.#runSystems("fixed", step);
             this.#fixedAccumulator -= step;
             steps++;
         }
