@@ -8,6 +8,13 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- Dialogue and text reveal (U-05): `BrioDialogue` runs a dialogue script given as plain data (nodes with lines,
+  choices, conditions and flag effects over a state store), reports `line`, `choices`, `node` and `end` events, and
+  saves and loads its position. With `publish: { game }` it keeps a state store of the current line and options and
+  takes `"dialogue.advance"` and `"dialogue.choose"` requests, so the interface does not hold the runner.
+  `BrioTextReveal` shows a line over game time (characters per second, pauses after punctuation, `skip()`,
+  `seek()`) into a `BrioText` or a DOM element, and `parseTextMarkup()` reads `[color]`, `[b]`, `[i]` and `[pause]`.
+  New example `examples/2d-visual-novel`.
 - Voice budget and custom buses (S-02): at most `BrioAudioMixer.voiceBudget` (32 by default) sounds play through
   source nodes at once. Over it, the sounds of lowest `priority` (`BrioAudio` option and property, or the emitter
   option), then the quietest (volume, bus volumes and distance), become virtual: they keep their place in time and play

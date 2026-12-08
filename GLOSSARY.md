@@ -216,6 +216,14 @@ _Avoid_: Command, UI Event, Action (for this)
 An HTML element over the canvas (`game.ui.mount(name)`) where the interface is built with markup or a framework, sized so that one CSS pixel is one logical game pixel; it talks to the game only through state stores, requests and notices.
 _Avoid_: Overlay, HTML Layer, UI Layer (a **Layer** is a canvas rendering plane)
 
+**Dialogue Runner (`BrioDialogue`)**:
+Runs a dialogue script given as plain data (nodes of lines, then choices, with conditions over flags) and reports lines and choices as events, with no rendering of its own. Its position is plain data, so it is saved and replayed.
+_Avoid_: Dialogue System, Conversation Manager
+
+**Text Reveal (`BrioTextReveal`)**:
+Shows a line character by character over game time, pausing after punctuation and where the markup says, and can skip to the end.
+_Avoid_: Typewriter (in code), Text Animation
+
 **Notice**:
 A named, plain-data, transient message from the game to the interface (`game.ui.notify(name, payload)`), delivered after `update()` to `game.ui.onNotice` listeners; for things that are not state, such as a toast.
 _Avoid_: Event, Signal, Broadcast
