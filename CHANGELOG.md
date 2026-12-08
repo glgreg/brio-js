@@ -8,6 +8,13 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- Dialogue and text reveal (U-05): `BrioDialogue` runs a dialogue script given as plain data (nodes with lines,
+  choices, conditions and flag effects over a state store), reports `line`, `choices`, `node` and `end` events, and
+  saves and loads its position. With `publish: { game }` it keeps a state store of the current line and options and
+  takes `"dialogue.advance"` and `"dialogue.choose"` requests, so the interface does not hold the runner.
+  `BrioTextReveal` shows a line over game time (characters per second, pauses after punctuation, `skip()`,
+  `seek()`) into a `BrioText` or a DOM element, and `parseTextMarkup()` reads `[color]`, `[b]`, `[i]` and `[pause]`.
+  New example `examples/2d-visual-novel`.
 - Interface contract (U-01, ADR 0008): `game.state.define(name, { defaults, tier, version, migrate })` creates a
   state store whose immutable snapshot keeps its identity until a value changes and whose listeners run at most once
   per frame, after `update()` (`subscribe`, `subscribe(key)`, and `subscribeFrame(key)` with the value for per-frame
