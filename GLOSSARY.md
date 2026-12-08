@@ -215,6 +215,10 @@ _Avoid_: Command, Control, Keybind (for the action itself)
 Applying an input event (`game.input.inject(event)`, a `BrioInputEvent`) through the same path a DOM event takes, without the device: for tests, bots and replays.
 _Avoid_: Fake Input, Simulated Event
 
+**Virtual Control (`BrioVirtualStick`, `BrioVirtualButton`)**:
+An on-screen stick or button in a **DOM Root** that reports a named control of `game.input.virtual`, bound to actions with `{ device: "virtual", control }` like a key or a gamepad button.
+_Avoid_: Virtual Joystick, Touch Button, On-Screen Gamepad
+
 **Input Recording (`BrioInputRecording`)**:
 The time of each frame and the input events applied before it, captured by `game.input.record()` and fed back by `replay()`; with the same seed and starting state, a replay reproduces the run.
 _Avoid_: Demo, Macro, Input Log

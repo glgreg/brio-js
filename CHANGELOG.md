@@ -16,6 +16,11 @@ While the major version is `0`, minor releases may include breaking changes.
   handler); `game.ui.notify()` sends a notice to `onNotice()` listeners after the frame. While the game is paused,
   messages are handled at once, so pause menus work. Requests are part of input recordings and replays.
 - `BrioScene.onDestroy(callback)`: runs when the scene is destroyed.
+- Touch controls (U-06): `BrioVirtualStick` and `BrioVirtualButton` put an analog stick (dead zone, optional
+  dynamic origin in a zone) and buttons in a DOM root, multi-touch through pointer capture, shown on touch devices
+  by default. They report to `game.input.virtual`, read by `{ device: "virtual", control }` bindings (with `axis` and
+  `direction` for stick directions), so they drive the same actions as keys and gamepads and are recorded and
+  replayed. `game.touch.isPressed`, `isReleased` and `endFrame()`.
 - DOM roots (U-03): `game.ui.mount(name, { order, scene })` creates an element over the canvas, and
   `game.ui.mount(element)` adopts one, for plain markup or a framework. One CSS pixel in a root is one logical game
   pixel at every device pixel ratio and in `useFullScreen("fit")`. Roots let pointer events through except on their
@@ -127,6 +132,8 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Fixed
 
+- A touch shorter than one frame reaches `BrioInputMap` touch bindings: the touch controller latches the start of a
+  touch until the end of the frame.
 - `BrioStorage.db` writes resolve once the transaction has committed, not when the request succeeds, and a
   connection closes on `versionchange` so other tabs can upgrade (D-15). A full store no longer throws into game
   code: writes return `{ ok: false, reason: "quota" }`, or throw `BrioStorageQuotaError` with
