@@ -4,6 +4,12 @@ import { BrioCollision } from "../math/BrioCollision";
 import { Vec2 } from "../math/index";
 import { create } from "../math/vec2";
 import { BrioTransform2D } from "./BrioTransform2D";
+import { BrioAssetIdTable } from "../ecs/BrioAssetIdTable";
+import {
+    VISUAL_ASSET_OFFSET,
+    VISUAL_MATERIAL_OFFSET,
+    type VisualSlotOwner,
+} from "../ecs/ComponentStorage";
 
 /**
  * Dictionary mapping keyboard keys to action callbacks.
@@ -82,12 +88,14 @@ export type CollisionShapeType = "square" | "circle" | "rectangle";
  * });
  * ```
  */
-export class BrioObject2D {
+export class BrioObject2D implements VisualSlotOwner {
     #transform: BrioTransform2D = new BrioTransform2D(create(0, 0), create(0, 0));
     /** Unique identifier of the game object. */
     #name: string;
     /** Name of the `BrioSprite` asset attached to this game object. */
     #sprite: BrioSprite["name"];
+    /** Id of `#sprite` in `BrioAssetIdTable.shared`. */
+    #spriteId: number = 0;
     /** Numeric entity ID allocated in `ECSWorld` (`-1` if not bound). */
     #entityId: number = -1;
     /** Singleton fallback empty object instance. */
@@ -213,7 +221,9 @@ export class BrioObject2D {
     constructor(name: string, sprite: BrioSprite["name"] = "", depth: number = 1) {
         this.#name = name;
         this.#sprite = sprite;
+        this.#spriteId = BrioAssetIdTable.shared.intern(sprite);
         this.transform.depth = Math.round(Math.abs(depth));
+        this.#transform.attachVisualOwner(this);
     }
 
     /**
@@ -245,7 +255,28 @@ export class BrioObject2D {
         // Animations assign the current frame every tick: an unchanged frame must not invalidate cached layers
         if (this.#sprite === newSprite) return;
         this.#sprite = newSprite;
+        this.#spriteId = BrioAssetIdTable.shared.intern(newSprite);
+        const visual = this.#transform.visualBuffer;
+        if (visual) visual[this.#transform.visualOffset + VISUAL_ASSET_OFFSET] = this.#spriteId;
         this.#transform.markDirty();
+    }
+
+    /**
+     * Id of `sprite` in `BrioAssetIdTable.shared` (`0` for no sprite). The render path resolves the sprite through
+     * it, and a bound object keeps it in its ECS `visual` slot.
+     */
+    public get spriteId(): number {
+        return this.#spriteId;
+    }
+
+    /**
+     * Writes the sprite id into the ECS `visual` slot this object's transform was bound to.
+     *
+     * @internal
+     */
+    public writeVisualSlot(visual: Uint32Array, offset: number): void {
+        visual[offset + VISUAL_ASSET_OFFSET] = this.#spriteId;
+        visual[offset + VISUAL_MATERIAL_OFFSET] = 0;
     }
 
     /**

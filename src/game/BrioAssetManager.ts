@@ -12,6 +12,7 @@ import { BrioCamera3D } from "../cameras/BrioCamera3D";
 import { BrioRegistry } from "../core/BrioRegistry";
 import { BrioObject2D } from "../objects/BrioObject2D";
 import { BrioObject3D } from "../objects/BrioObject3D";
+import { BrioAssetMap } from "./BrioAssetMap";
 
 /**
  * Contract describing the central asset and entity registries managed by `BrioGame`.
@@ -55,11 +56,11 @@ export interface BrioAssets {
 export class BrioAssetManager implements BrioAssets {
     readonly #objects = new Map<string, BrioObject2D>();
     readonly #objects3d = new BrioRegistry<BrioObject3D>();
-    readonly #sprites = new Map<string, BrioSprite>();
+    readonly #sprites = new BrioAssetMap<BrioSprite>();
     readonly #audios = new Map<string, BrioAudio>();
     readonly #models = new Map<string, BrioModel>();
-    readonly #meshes = new Map<string, BrioMesh>();
-    readonly #materials = new Map<string, BrioMaterial>();
+    readonly #meshes = new BrioAssetMap<BrioMesh>();
+    readonly #materials = new BrioAssetMap<BrioMaterial>();
     readonly #tileMaps = new Map<string, BrioTileMap>();
     readonly #cameras2D = new BrioRegistry<BrioCamera2D>();
     readonly #cameras3D = new BrioRegistry<BrioCamera3D>();
@@ -78,7 +79,7 @@ export class BrioAssetManager implements BrioAssets {
     }
 
     /** Map of preloaded `BrioSprite` assets keyed by `name`. */
-    public get sprites(): Map<string, BrioSprite> {
+    public get sprites(): BrioAssetMap<BrioSprite> {
         return this.#sprites;
     }
 
@@ -93,12 +94,12 @@ export class BrioAssetManager implements BrioAssets {
     }
 
     /** Map of registered `BrioMesh` geometries keyed by `name`. */
-    public get meshes(): Map<string, BrioMesh> {
+    public get meshes(): BrioAssetMap<BrioMesh> {
         return this.#meshes;
     }
 
     /** Map of registered `BrioMaterial` surfaces keyed by `name`. */
-    public get materials(): Map<string, BrioMaterial> {
+    public get materials(): BrioAssetMap<BrioMaterial> {
         return this.#materials;
     }
 

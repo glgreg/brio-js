@@ -49,7 +49,9 @@ import {
     ComponentMask,
     DirtyFlag,
     StorageLayoutFlag,
+    VisualFlag,
 } from "./ecs/ComponentStorage";
+import { BrioAssetIdTable } from "./ecs/BrioAssetIdTable";
 import { BrioSerializer as Serializer } from "./storage/BrioSerializer";
 import { BrioStorage as Storage } from "./storage/BrioStorage";
 import { BrioRenderer as Renderer } from "./rendering/BrioRenderer";
@@ -78,6 +80,7 @@ export type { CanvasBackground } from "./game/BrioCanvasBackground";
 export type { CanvasFPSPosition } from "./game/BrioSpriteRenderer";
 export type { UpdaterObjectParam } from "./game/BrioUpdater";
 export type { BrioAssets } from "./game/BrioAssetManager";
+export type { BrioAssetMap } from "./game/BrioAssetMap";
 export type { SpriteType, SpriteProperties, SpriteSourceRect } from "./assets/BrioSprite";
 export type { Atlas as AtlasData } from "./assets/BrioAtlas";
 export type {
@@ -255,6 +258,8 @@ export {
     ComponentMask,
     DirtyFlag,
     StorageLayoutFlag,
+    VisualFlag,
+    BrioAssetIdTable,
     Serializer as BrioSerializer,
     Storage as BrioStorage,
     Renderer as BrioRenderer,
@@ -325,6 +330,8 @@ const Brio = {
     ComponentMask,
     DirtyFlag,
     StorageLayoutFlag,
+    VisualFlag,
+    BrioAssetIdTable,
     Serializer,
     Storage,
     Renderer,

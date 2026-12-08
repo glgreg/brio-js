@@ -243,7 +243,7 @@ export class BrioSpriteRenderer {
             return;
         }
 
-        const sprite = this.#assets.sprites.get(object.sprite) ?? BrioSprite.getEmptyInstance();
+        const sprite = this.#assets.sprites.byId(object.spriteId) ?? BrioSprite.getEmptyInstance();
 
         // Sprite rendering: a sprite with a source rectangle (spritesheet cell, atlas region) draws only
         // that part of its image
