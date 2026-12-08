@@ -1,6 +1,7 @@
 # Performance follow-ups
 
-Status: **open, to run on a desktop machine.** Created 2026-11-05 during S1/S2 of
+Status: **P-1 and P-3 closed on 2026-12-08** (package F-02 of `GAME_LIFECYCLE_PLAN.md`); P-2 moves to the
+benchmark harness, package F-03. Originally: open, to run on a desktop machine. Created 2026-11-05 during S1/S2 of
 [`TCC_FINAL_SPRINT.md`](./TCC_FINAL_SPRINT.md).
 
 The maintainer's notebook (5.6 GB RAM) crashes while Playwright runs several SwiftShader Chromium instances, so the
@@ -49,6 +50,16 @@ WebGL APIs (`translate`, `drawImage`, `uniform*`). It does not grow with the sce
 
 ### P-1: 3D path allocates per object per frame
 
+**Closed on 2026-12-08.** `boxes3d` measures about 0 B per added object per frame (136 B per frame with 60 cubes,
+Chromium build 1243, SwiftShader). Causes found, beyond the table below: numeric private fields declared without an
+initializer (`#x: number;`) start as `undefined`, so V8 keeps them in the generic representation and boxes every
+floating-point write; floating-point arguments and return values of calls that are not inlined are boxed (the
+vector listeners, `fromEuler`, `#computeNormalMatrix`); scratch object literals share a hidden class with every
+`{ x, y, z }` of the program; and the WebGL2 draw lists were emptied with `length = 0`, which drops their storage.
+The rule is now in `.keystone/standards.md` (Code Conventions, "Numbers in hot paths"). The `test.fixme` is removed.
+
+Measurements before the fix:
+
 Sites reported by the profiler with 60 rotating cubes (bytes per object per frame, before the fixes in the next
 section):
 
@@ -72,6 +83,11 @@ Measure on the presentation machine, with the browser's own GPU (not SwiftShader
 `game.step(1 / 60)` 1000 times per scenario and recording `performance.now()` per step, plus `game.renderStats`.
 
 ### P-3: golden screenshots after visual changes
+
+**Closed on 2026-12-08.** Every golden matches on Chromium build 1243 with SwiftShader; the Lantern Courtyard was
+opened, checked (lantern glow, spot sweep, moon shadows under the crates and pillars, water waves and foam, fog) and
+its golden generated, so its `test.fixme` is removed.
+
 
 The 3D work changes pixels in some cases. Regenerate the goldens on the desktop machine with
 `npm run test:e2e:update`, review the new images in the pull request, and check that CI (Ubuntu image) agrees.

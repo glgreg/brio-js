@@ -101,11 +101,11 @@ export class BrioCamera3D {
     readonly #target: BrioVec3;
     readonly #up: BrioVec3;
 
-    #fov: number;
-    #aspect: number;
-    #near: number;
-    #far: number;
-    #orthoSize: number;
+    #fov: number = 0;
+    #aspect: number = 0;
+    #near: number = 0;
+    #far: number = 0;
+    #orthoSize: number = 0;
     #viewport: BrioViewport;
 
     /** Optional CSS color used by `BrioGame` to clear this camera's viewport before rendering (transparent when `undefined`). */

@@ -14,8 +14,8 @@ import { BrioObject2D } from "../objects/BrioObject2D";
  * ```
  */
 export class SpatialHash2D {
-    readonly #cellSize: number;
-    readonly #invCellSize: number;
+    readonly #cellSize: number = 0;
+    readonly #invCellSize: number = 0;
     readonly #cells = new Map<string, BrioObject2D[]>();
     /** Insertion index of each object since the last `clear()`, used for identity-based pair keys. */
     readonly #indices = new Map<BrioObject2D, number>();

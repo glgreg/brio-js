@@ -34,13 +34,18 @@ export interface Quat {
  * ```
  */
 export class BrioQuat implements Quat {
-    #x: number;
-    #y: number;
-    #z: number;
-    #w: number;
+    #x: number = 0;
+    #y: number = 0;
+    #z: number = 0;
+    #w: number = 0;
     #buffer?: Float32Array;
     #offset: number = 0;
     #onChange?: (x: number, y: number, z: number, w: number) => void;
+    /**
+     * Whether the listener declares parameters. A listener without parameters is called without arguments, so no
+     * floating-point value is boxed for it on every write (hot path of the 3D transforms).
+     */
+    #notifyWithValues: boolean = false;
 
     /** X imaginary component. */
     declare public x: number;
@@ -72,6 +77,7 @@ export class BrioQuat implements Quat {
         this.#z = z;
         this.#w = w;
         this.#onChange = onChange;
+        this.#notifyWithValues = (onChange?.length ?? 0) > 0;
 
         // Own enumerable accessors keep `{ ...q }`, `JSON.stringify` and deep equality working like
         // a plain `Quat`, while the descriptor functions are shared by every instance (no closures).
@@ -80,7 +86,10 @@ export class BrioQuat implements Quat {
 
     /** Fires the change listener with the current components. */
     #notify(): void {
-        if (this.#onChange) this.#onChange(this.x, this.y, this.z, this.w);
+        const onChange = this.#onChange;
+        if (!onChange) return;
+        if (this.#notifyWithValues) onChange(this.x, this.y, this.z, this.w);
+        else (onChange as () => void)();
     }
 
     /** Accessor descriptors shared by all instances; created once per class, not per instance. */
@@ -196,8 +205,40 @@ export class BrioQuat implements Quat {
             this.#buffer[this.#offset + 2] = z;
             this.#buffer[this.#offset + 3] = w;
         }
-        if (this.#onChange) this.#onChange(x, y, z, w);
+        const onChange = this.#onChange;
+        if (onChange) {
+            if (this.#notifyWithValues) onChange(x, y, z, w);
+            else (onChange as () => void)();
+        }
         return this;
+    }
+
+    /**
+     * Writes `x`, `y`, `z`, and `w` into `out` and returns it. Reads the components without going through the
+     * accessors, so hot paths can copy a quaternion without boxing floating-point values.
+     *
+     * @param out Destination quaternion
+     * @returns `out`
+     * @example
+     * ```ts
+     * const plain = transform.quaternion.copyTo({ x: 0, y: 0, z: 0, w: 1 });
+     * ```
+     */
+    public copyTo<T extends Quat>(out: T): T {
+        const buffer = this.#buffer;
+        if (buffer) {
+            const o = this.#offset;
+            out.x = buffer[o];
+            out.y = buffer[o + 1];
+            out.z = buffer[o + 2];
+            out.w = buffer[o + 3];
+        } else {
+            out.x = this.#x;
+            out.y = this.#y;
+            out.z = this.#z;
+            out.w = this.#w;
+        }
+        return out;
     }
 
     /**
@@ -207,7 +248,25 @@ export class BrioQuat implements Quat {
      * @returns This `BrioQuat` instance
      */
     public copy(q: Quat): this {
-        return this.set(q.x, q.y, q.z, q.w);
+        // Writes the fields here instead of calling `set()`, so no number is passed as an argument (boxing)
+        const x = q.x;
+        const y = q.y;
+        const z = q.z;
+        const w = q.w;
+        this.#x = x;
+        this.#y = y;
+        this.#z = z;
+        this.#w = w;
+        const buffer = this.#buffer;
+        if (buffer) {
+            const o = this.#offset;
+            buffer[o] = x;
+            buffer[o + 1] = y;
+            buffer[o + 2] = z;
+            buffer[o + 3] = w;
+        }
+        this.#notify();
+        return this;
     }
 }
 
@@ -337,6 +396,38 @@ export function fromEuler(out: Quat, x: number, y: number, z: number): Quat {
     const s1 = Math.sin(x * 0.5);
     const s2 = Math.sin(y * 0.5);
     const s3 = Math.sin(z * 0.5);
+
+    out.x = s1 * c2 * c3 - c1 * s2 * s3;
+    out.y = c1 * s2 * c3 + s1 * c2 * s3;
+    out.z = c1 * c2 * s3 - s1 * s2 * c3;
+    out.w = c1 * c2 * c3 + s1 * s2 * s3;
+    return out;
+}
+
+/**
+ * Same as `fromEuler`, with the angles read from a `Vec3` (`x`, `y`, `z` in radians). Hot paths use this form:
+ * an object argument is passed as is, while numeric arguments of a call that is not inlined are boxed (allocated)
+ * when they are not small integers.
+ *
+ * @param out Destination quaternion
+ * @param euler Euler angles in radians
+ * @returns `out`
+ * @example
+ * ```ts
+ * const q = Quaternion.fromEulerVec3(Quaternion.create(), { x: 0, y: Math.PI, z: 0 });
+ * ```
+ */
+export function fromEulerVec3(out: Quat, euler: Vec3): Quat {
+    // Keep in step with `fromEuler` (tests/math/quat.test.ts compares both)
+    const x = euler.x * 0.5;
+    const y = euler.y * 0.5;
+    const z = euler.z * 0.5;
+    const c1 = Math.cos(x);
+    const c2 = Math.cos(y);
+    const c3 = Math.cos(z);
+    const s1 = Math.sin(x);
+    const s2 = Math.sin(y);
+    const s3 = Math.sin(z);
 
     out.x = s1 * c2 * c3 - c1 * s2 * s3;
     out.y = c1 * s2 * c3 + s1 * c2 * s3;

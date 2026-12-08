@@ -102,15 +102,15 @@ export class BrioLight {
     readonly #type: BrioLightType;
     readonly #direction: BrioVec3;
     readonly #position: BrioVec3;
-    #range: number;
-    #decay: number;
-    #angle: number;
-    #penumbra: number;
+    #range: number = 0;
+    #decay: number = 0;
+    #angle: number = 0;
+    #penumbra: number = 0;
     #castShadow: boolean;
     #shadow: Required<BrioShadowOptions>;
     #color: CSSColor;
     #groundColor: CSSColor;
-    #intensity: number;
+    #intensity: number = 0;
     #enabled: boolean;
     #version: number = 0;
 

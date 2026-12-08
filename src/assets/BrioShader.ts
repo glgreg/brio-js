@@ -87,7 +87,7 @@ export class BrioShader {
     readonly #name: string;
     readonly #id: number = nextShaderId++;
     readonly #url?: string;
-    readonly #maxLength: number;
+    readonly #maxLength: number = 0;
     #fragment?: string;
     #vertex?: string;
     #version: number = 0;

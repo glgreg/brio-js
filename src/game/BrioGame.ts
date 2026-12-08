@@ -399,9 +399,9 @@ export class BrioGame {
     /** Context initialization attributes passed to `canvas.getContext("2d")`. */
     #ctxSettings: CanvasRenderingContext2DSettings = {};
     /** Logical width of the canvas viewport in pixels. */
-    #width: number;
+    #width: number = 0;
     /** Logical height of the canvas viewport in pixels. */
-    #height: number;
+    #height: number = 0;
     /** Spatial dimension preset (`"2d"`, `"3d"`, or `"hybrid"`). */
     #dimension: BrioGameDimension = "2d";
     /** Canvas image interpolation settings (`mode` and `smoothness`). */

@@ -85,8 +85,8 @@ export class BrioAudio {
     /** Underlying `HTMLAudioElement`, created on first use (fallback playback and legacy access). */
     #element?: HTMLAudioElement;
     #bus: Exclude<AudioBusName, "master">;
-    #volume: number;
-    #maxVoices: number;
+    #volume: number = 0;
+    #maxVoices: number = 0;
 
     /** Decoded audio data (Web Audio mode). */
     #buffer?: AudioBuffer;

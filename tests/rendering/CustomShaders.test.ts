@@ -153,4 +153,45 @@ describe("WebGL2Backend custom shaders", () => {
         await draw(backend, material);
         expect(consoleError).toHaveBeenCalledTimes(1);
     });
+
+    it("draws with the magenta error material when a built-in program fails (D-07)", async () => {
+        const backend = await createBackend();
+        const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+        const sources = new Map<unknown, string>();
+        (fake.gl.shaderSource as any).mockImplementation((shader: unknown, source: string) => {
+            sources.set(shader, source);
+        });
+        // Every built-in fragment shader fails; the error material's own shaders compile
+        (fake.gl.getShaderParameter as any).mockImplementation((shader: unknown) => {
+            const source = String(sources.get(shader));
+            return !source.includes("BrioSurface") || source.includes("vec4(1.0, 0.0, 1.0, 1.0)");
+        });
+        const material = new BrioMaterial("m", { color: "#3080ff" });
+        await draw(backend, material);
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(String(consoleError.mock.calls[0][0])).toContain("magenta error material");
+        expect(fake.count("drawElements")).toBe(1);
+        const linked = [...sources.values()].filter((source) =>
+            source.includes("vec4(1.0, 0.0, 1.0, 1.0)"),
+        );
+        expect(linked).toHaveLength(1);
+
+        // Later frames reuse the error program: no new compile, no new log
+        const compiles = fake.count("compileShader");
+        await draw(backend, material);
+        expect(fake.count("compileShader")).toBe(compiles);
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(fake.count("drawElements")).toBe(2);
+    });
+
+    it("skips the draw, logging once more, when even the error material fails", async () => {
+        const backend = await createBackend();
+        const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+        (fake.gl.getShaderParameter as any).mockImplementation(() => false);
+        const material = new BrioMaterial("m", { color: "#3080ff" });
+        await draw(backend, material);
+        await draw(backend, material);
+        expect(fake.count("drawElements")).toBe(0);
+        expect(consoleError).toHaveBeenCalledTimes(2);
+    });
 });

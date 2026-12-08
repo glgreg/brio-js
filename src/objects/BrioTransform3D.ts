@@ -30,9 +30,25 @@ export interface Transform3D {
     readonly worldMatrix: Mat4;
 }
 
-/** Scratch values of the Euler / quaternion sync, so `rotation.y += dt` allocates nothing per frame. */
-const SYNC_EULER = { x: 0, y: 0, z: 0 };
-const SYNC_QUAT = { x: 0, y: 0, z: 0, w: 1 };
+/**
+ * Scratch records of the Euler / quaternion sync, so `rotation.y += dt` allocates nothing per frame. They are
+ * instances of their own classes, not object literals: literals with the same keys share one hidden class with
+ * every `{ x, y, z }` of the program, whose fields can end up in the generic representation where each write of a
+ * floating-point value allocates. Fields start as non-integers so they keep the double representation.
+ */
+class EulerScratch implements Vec3 {
+    x = 0.5;
+    y = 0.5;
+    z = 0.5;
+}
+class QuatScratch implements Quat {
+    x = 0.5;
+    y = 0.5;
+    z = 0.5;
+    w = 0.5;
+}
+const SYNC_EULER = new EulerScratch();
+const SYNC_QUAT = new QuatScratch();
 
 /**
  * Concrete 3D spatial transformation class managing `position` (`BrioVec3`), `scale` (`BrioVec3`),
@@ -98,28 +114,24 @@ export class BrioTransform3D implements Transform3D {
             this.#markLocalDirty();
         });
 
-        this.#quaternion = new BrioQuat(0, 0, 0, 1, (qx, qy, qz, qw) => {
+        // The listeners take no parameters and pass objects, never loose numbers, between the two
+        // representations: a floating-point argument of a call that is not inlined is boxed, which
+        // used to allocate about 50 bytes per rotating object per frame (e2e/heap.spec.ts, boxes3d).
+        this.#quaternion = new BrioQuat(0, 0, 0, 1, () => {
             if (!this.#syncingRotation) {
                 this.#syncingRotation = true;
-                const euler = SYNC_EULER;
-                const q = SYNC_QUAT;
-                q.x = qx;
-                q.y = qy;
-                q.z = qz;
-                q.w = qw;
-                Quaternion.toEuler(euler, q);
-                this.#rotation.set(euler.x, euler.y, euler.z);
+                Quaternion.toEuler(SYNC_EULER, this.#quaternion.copyTo(SYNC_QUAT));
+                this.#rotation.copy(SYNC_EULER);
                 this.#syncingRotation = false;
             }
             this.#markLocalDirty();
         });
 
-        this.#rotation = new BrioVec3(rotation.x, rotation.y, rotation.z, (rx, ry, rz) => {
+        this.#rotation = new BrioVec3(rotation.x, rotation.y, rotation.z, () => {
             if (!this.#syncingRotation) {
                 this.#syncingRotation = true;
-                const q = SYNC_QUAT;
-                Quaternion.fromEuler(q, rx, ry, rz);
-                this.#quaternion.set(q.x, q.y, q.z, q.w);
+                Quaternion.fromEulerVec3(SYNC_QUAT, this.#rotation.copyTo(SYNC_EULER));
+                this.#quaternion.copy(SYNC_QUAT);
                 this.#syncingRotation = false;
             }
             this.#markLocalDirty();

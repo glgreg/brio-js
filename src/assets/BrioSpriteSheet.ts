@@ -34,10 +34,10 @@ export interface SpriteSheetCellRect {
 export class BrioSpriteSheet {
     readonly #name: string;
     readonly #texture: BrioTexture;
-    readonly #cellWidth: number;
-    readonly #cellHeight: number;
-    readonly #columns: number;
-    readonly #rows: number;
+    readonly #cellWidth: number = 0;
+    readonly #cellHeight: number = 0;
+    readonly #columns: number = 0;
+    readonly #rows: number = 0;
 
     /**
      * Creates a new `BrioSpriteSheet`.

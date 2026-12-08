@@ -39,7 +39,7 @@ function splitMix32(state: { value: number }): number {
  */
 export class BrioRandom {
     readonly #s = new Uint32Array(4);
-    #seed: number;
+    #seed: number = 0;
 
     /**
      * Creates a generator from `seed` (defaults to a time-based seed).

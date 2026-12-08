@@ -47,10 +47,10 @@ export interface ViewportRect {
  * ```
  */
 export class BrioViewport implements ViewportRect {
-    #x: number;
-    #y: number;
-    #width: number;
-    #height: number;
+    #x: number = 0;
+    #y: number = 0;
+    #width: number = 0;
+    #height: number = 0;
 
     /**
      * Creates a normalized `BrioViewport` (defaults to full-screen `{ x: 0, y: 0, width: 1, height: 1 }`).

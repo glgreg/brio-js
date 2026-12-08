@@ -24,6 +24,8 @@ While the major version is `0`, minor releases may include breaking changes.
   colors). Loaded by `preload()` from inline code or a `.glsl` file (`// @vertex` splits the hooks), recompiled when
   its source changes, and replaced by the built-in shader when it fails to compile (logged once).
 - `game.time`: game time in seconds, paused with the game.
+- `BrioVec3.copyTo(out)`, `BrioQuat.copyTo(out)` and `Quaternion.fromEulerVec3(out, euler)`: copy and convert without
+  passing loose numbers through calls, for hot paths (numeric arguments of calls the JIT does not inline are boxed).
 - `examples/3d-lantern-courtyard`: a night scene showing the 3D features.
 
 - Directional shadows on WebGL2: `castShadow` and `shadow` (`size`, `distance`, `resolution`, `bias`, `normalBias`,
@@ -37,8 +39,9 @@ While the major version is `0`, minor releases may include breaking changes.
   of the hemisphere sky (`roughness`, `metalness`); `emissive` and `emissiveIntensity` on every material.
 - `BrioCamera3D` `toneMapping` (`"none"`, `"reinhard"`, `"aces"`, `"agx"`, `"neutral"`), `exposure` and distance `fog`
   (`"linear"`, `"exponential"`, `"exponential2"`), applied per camera pass; `RenderBackend.setPassParameters?()`.
-- A shader program that fails to compile or link is logged once and its draws are skipped, instead of throwing
-  inside the frame (D-07).
+- A shader program that fails to compile or link is logged once instead of throwing inside the frame (D-07), and its
+  meshes are drawn with a solid magenta error material, so the broken variant is visible (a failed `BrioShader` keeps
+  falling back to the built-in shader). The draws are skipped only if the error material fails too.
 - `tests/rendering/ShaderSources.test.ts` compiles every WebGL2 program variant offline with `glslangValidator`
   when it is installed.
 
@@ -74,6 +77,11 @@ While the major version is `0`, minor releases may include breaking changes.
 - A `BrioCamera3D` without objects clears its viewport to its clear color.
 - `BrioCamera3D.viewProjectionMatrix` is cached; `BrioTransform3D` rotation sync, the WebGL2 draw sort and the
   collision event sweep no longer allocate per frame.
+- The 3D path no longer allocates per object per frame (about 52 bytes per rotating cube before; P-1 of
+  `docs/plans/PERFORMANCE_FOLLOWUPS.md`): numeric private fields have initializers, so V8 keeps them in a
+  floating-point representation instead of boxing every write; `BrioVec2`/`BrioVec3`/`BrioQuat` call a listener
+  declared without parameters with no arguments; the Euler and quaternion sync passes objects; the WebGL2 backend's
+  draw lists keep their storage between frames. `e2e/heap.spec.ts` now checks the 3D scenario too.
 
 ## [0.2.0] - 2026-11-04
 
