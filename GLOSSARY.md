@@ -150,6 +150,10 @@ _Avoid_: Geometry, Shape3D
 The surface appearance definition of a 3D mesh, specifying color, textures, shading mode, and opacity.
 _Avoid_: Skin, ShaderConfig
 
+**Model Extension (`BrioModel.registerExtension`)**:
+A handler that rewrites a glTF document using an extension (a compressed buffer, a compressed mesh) into core glTF before the loader reads it. `KHR_mesh_quantization` is built in; decoders are plugins.
+_Avoid_: Loader Plugin, Codec (for the handler)
+
 ## Physics & Collision
 
 **Collider**:

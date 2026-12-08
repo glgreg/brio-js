@@ -8,6 +8,11 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- glTF extensions (R-11, first slice): `KHR_mesh_quantization` models load (integer and normalized attributes,
+  dequantized by their node transforms). `BrioModel.registerExtension(name, handler)` lets a decoder rewrite a
+  document that uses an extension into core glTF before it is read; its output is checked like any file, and the new
+  `maxDecodedBytes` loader limit caps what it may add. A model whose `extensionsRequired` names an unknown extension
+  now fails with an error naming it, instead of failing later with an unrelated error or loading broken geometry.
 - Dialogue and text reveal (U-05): `BrioDialogue` runs a dialogue script given as plain data (nodes with lines,
   choices, conditions and flag effects over a state store), reports `line`, `choices`, `node` and `end` events, and
   saves and loads its position. With `publish: { game }` it keeps a state store of the current line and options and

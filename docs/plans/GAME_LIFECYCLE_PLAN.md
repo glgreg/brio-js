@@ -306,7 +306,7 @@ P1, M. Depends on R-01. Tier: core for distance and layers, opt-in for sectors. 
 
 Engine: the test and the API. Developer: sector layout. Accept: a multi-room test scene draws only the visible rooms; `renderStats` reports objects skipped by distance, layer and sector.
 
-#### R-11 Compressed assets `[ ]`
+#### R-11 Compressed assets `[~]`
 
 P2, M. Depends on A-01. Plan decision 17 stays. Stones: `assets`.
 
@@ -315,6 +315,18 @@ P2, M. Depends on A-01. Plan decision 17 stays. Stones: `assets`.
 - Compressed GPU texture formats are selected from the formats the backend reports.
 
 Accept: a compressed model renders identically within tolerance; a game that does not use a plugin does not download it.
+
+Slices, recorded here because the package lists none: (1) core: `KHR_mesh_quantization` and the extension interface;
+(2) `EXT_meshopt_compression`; (3) `KHR_draco_mesh_compression`; (4) `KHR_texture_basisu` with the backend formats.
+
+Done (slice 1, branch `feat/r-11-compressed-assets`): `KHR_mesh_quantization` needed no new decoding, since A-01
+already reads every component type and normalization into floats and node transforms are baked, so it is declared
+built in. `BrioModel.registerExtension(name, handler)` registers a handler that rewrites the document into core
+glTF before it is read (`BrioModelDocument`: JSON, buffers, `addBuffer()`); the normal reader then checks its output,
+and a new limit, `maxDecodedBytes` (512 MiB), caps the bytes a handler adds per model. Handlers run for the names in
+`extensionsUsed`, in order. A required extension that is neither built in nor registered fails the load with its
+name; before, such a model failed later with an unrelated error or loaded broken geometry. `load()` awaits asynchronous handlers (decoders loaded with
+`import()` or WebAssembly) and `parse()` rejects them, since it is synchronous.
 
 #### R-12 Lights at scale `[ ]`
 
