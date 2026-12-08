@@ -34,6 +34,7 @@ import { BrioAudioMixer } from "../audio/BrioAudioMixer";
 import { BrioConsole } from "../debugging/BrioConsole";
 import { BrioSpriteRenderer } from "./BrioSpriteRenderer";
 import { BrioDebugger } from "../debugging/BrioDebugger";
+import { drawStatsOverlay, statsOverlayLines } from "../debugging/BrioStatsOverlay";
 import { BrioCanvasBackground, CanvasBackground } from "./BrioCanvasBackground";
 import { BrioUpdater } from "./BrioUpdater";
 import { BrioAssetManager } from "./BrioAssetManager";
@@ -364,6 +365,14 @@ function stopAudio(audio: BrioAudio): void {
 
 // #endregion --> TYPES-INTERFACES
 
+/** Options of `game.captureFrame()`. */
+export interface BrioCaptureOptions {
+    /** Image MIME type (`"image/png"` by default; `"image/jpeg"` and `"image/webp"` where the browser encodes them). */
+    type?: string;
+    /** Quality of lossy types, `0..1`. */
+    quality?: number;
+}
+
 /**
  * Central entrypoint of BrioJS that manages the HTML5 Canvas, asset preloading (`preload`),
  * entity initialization (`load`), the `requestAnimationFrame` game loop (`update`), ECS world storage,
@@ -473,7 +482,12 @@ export class BrioGame {
     /** Per-frame list of sources (game + active scene), reused to avoid allocations. */
     #frameSources: CompositorSource[] = [];
     /** Per-frame debug overlay flags, reused to avoid allocations. */
-    #frameDebug: CompositorDebugOptions = { showRenderBounds: false, showCollisionBounds: false };
+    #frameDebug: CompositorDebugOptions = {
+        showRenderBounds: false,
+        showCollisionBounds: false,
+        wireframe3D: false,
+        showBounds3D: false,
+    };
     /** Frame-synchronized `deltaTime` timer scheduler. */
     #timer: BrioTimer = new BrioTimer();
     /** Registered `BrioScene` instances keyed by scene name. */
@@ -1941,6 +1955,12 @@ export class BrioGame {
         rawDeltaTime: number,
         callbackFn: ((updater: BrioUpdater, deltaTime: number) => void) | undefined,
     ): void {
+        const profile = this.#debugger.profile;
+        const profiling = profile.enabled;
+        const frameStart = profiling ? profile.now() : 0;
+        let mark = frameStart;
+        this.#systems.profiler = profiling ? profile : undefined;
+
         this.#applyBaseTransform();
         this.#renderer.clearScreen();
 
@@ -1960,6 +1980,7 @@ export class BrioGame {
 
         this.#runSystems("preFixed", deltaTime);
         this.#runFixedSteps(deltaTime);
+        if (profiling) mark = profile.mark("fixed", mark);
 
         // Main user update callback
         callbackFn?.(this.#updater, deltaTime);
@@ -1967,7 +1988,9 @@ export class BrioGame {
         // Active scene update, update systems, collision events, then game-level cameras (follow, bounds, shake)
         this.#activeScene?.step(deltaTime);
         this.#runSystems("update", deltaTime);
+        if (profiling) mark = profile.mark("update", mark);
         this.#dispatchCollisionEvents();
+        if (profiling) mark = profile.mark("collisions", mark);
         this.#runSystems("postUpdate", deltaTime);
         const cameras = this.#assets.cameras2D.list;
         for (let i = 0; i < cameras.length; i++) {
@@ -1981,7 +2004,15 @@ export class BrioGame {
         this.#spatialAudio.update();
         // Ranked after the emitters measured their distances for this frame
         BrioAudioMixer.updateVoices();
+        if (profiling) {
+            mark = profile.mark("update", mark);
+            this.#backend3D?.beginGpuTimer?.();
+        }
         this.renderFrame();
+        if (profiling) {
+            this.#backend3D?.endGpuTimer?.();
+            profile.mark("render", mark);
+        }
         if (interpolating) this.#restoreInterpolation();
 
         // Close the input frame: the action map reads the controllers' latched edges first, then the controllers
@@ -1997,6 +2028,10 @@ export class BrioGame {
 
         // The interface sees the frame's store changes and notices once it is complete
         this.#ui.endFrame();
+        if (profiling) {
+            profile.mark("frame", frameStart);
+            profile.endFrame(this.#backend3D?.gpuTime);
+        }
     }
 
     /** Detects contacts among the game and active-scene objects and calls their collision listeners. */
@@ -2204,6 +2239,8 @@ export class BrioGame {
         const renderConfig = this.#debugger.render;
         this.#frameDebug.showRenderBounds = renderConfig.showRenderBounds;
         this.#frameDebug.showCollisionBounds = renderConfig.showCollisionBounds;
+        this.#frameDebug.wireframe3D = renderConfig.wireframe3D;
+        this.#frameDebug.showBounds3D = renderConfig.showBounds3D;
 
         const sources = this.#frameSources;
         sources.length = 0;
@@ -2230,6 +2267,63 @@ export class BrioGame {
                 overlay.textColor,
             );
         }
+
+        const stats = this.#debugger.stats;
+        if (stats.enabled) {
+            this.#applyBaseTransform();
+            drawStatsOverlay(
+                this.ctx,
+                this.#width,
+                this.#height,
+                stats.position,
+                statsOverlayLines(
+                    this.#debugger.profile,
+                    this.#compositor.stats,
+                    this.#gameLastFPS,
+                    stats.systems,
+                ),
+            );
+        }
+    }
+
+    /**
+     * Captures the canvas as an image: the last rendered frame, with every backend (the 3D passes are composited
+     * onto the canvas) and with the debug overlays that are on. DOM roots (`game.ui.mount`) are not part of the
+     * canvas and are left out. To capture a state changed outside the loop (a paused game), call `renderFrame()`
+     * first.
+     *
+     * @param options `type` (`"image/png"` by default) and `quality` (`0..1`, for lossy types)
+     * @returns The encoded image
+     * @throws {Error} Rejected when the canvas cannot be encoded (a canvas tainted by a cross-origin image)
+     * @example
+     * ```ts
+     * const png = await game.captureFrame();
+     * const jpeg = await game.captureFrame({ type: "image/jpeg", quality: 0.9 });
+     * ```
+     */
+    public captureFrame(options: BrioCaptureOptions = {}): Promise<Blob> {
+        const canvas = this.canvas;
+        const type = options.type ?? "image/png";
+        return new Promise<Blob>((resolve, reject) => {
+            try {
+                // The bitmap is copied now; encoding finishes asynchronously
+                canvas.toBlob(
+                    (blob) => {
+                        if (blob) resolve(blob);
+                        else
+                            reject(
+                                new Error(
+                                    "BrioGame.captureFrame: the canvas could not be encoded.",
+                                ),
+                            );
+                    },
+                    type,
+                    options.quality,
+                );
+            } catch (error) {
+                reject(error instanceof Error ? error : new Error(String(error)));
+            }
+        });
     }
 
     /**

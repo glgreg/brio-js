@@ -54,6 +54,68 @@ describe("WebGL2Backend", () => {
         return backend;
     }
 
+    it("measures GPU time with EXT_disjoint_timer_query_webgl2 without stalling, and drops disjoint results", async () => {
+        const backend = await createBackend();
+        expect(backend.gpuTime).toBeUndefined();
+        const ext = { TIME_ELAPSED_EXT: 0x88bf, GPU_DISJOINT_EXT: 0x8fbb };
+        let available = false;
+        let disjoint = false;
+        (fake.gl.getExtension as any).mockImplementation((name: string) =>
+            name === "EXT_disjoint_timer_query_webgl2" ? ext : null,
+        );
+        (fake.gl.getParameter as any).mockImplementation((p: number) =>
+            p === ext.GPU_DISJOINT_EXT ? disjoint : 16,
+        );
+        (fake.gl.getQueryParameter as any).mockImplementation((_q: unknown, p: number) =>
+            p === GL.QUERY_RESULT_AVAILABLE ? available : 2_500_000,
+        );
+        const frame = (): void => {
+            backend.beginGpuTimer();
+            backend.beginFrame(FULL, "#000000");
+            backend.endFrame();
+            backend.endGpuTimer();
+        };
+
+        frame();
+        frame();
+        expect(fake.callsOf("beginQuery")).toHaveLength(2);
+        expect(fake.callsOf("beginQuery")[0][0]).toBe(ext.TIME_ELAPSED_EXT);
+        expect(fake.count("endQuery")).toBe(2);
+        expect(backend.gpuTime).toBeUndefined();
+
+        // At most four queries wait for results; later frames are not measured
+        frame();
+        frame();
+        frame();
+        expect(fake.count("beginQuery")).toBe(4);
+
+        available = true;
+        frame();
+        expect(backend.gpuTime).toBe(2.5);
+        expect(fake.count("deleteQuery")).toBe(4);
+        expect(fake.count("beginQuery")).toBe(5);
+
+        available = false;
+        disjoint = true;
+        (fake.gl.getQueryParameter as any).mockImplementation(() => 9_000_000);
+        frame();
+        expect(backend.gpuTime).toBe(2.5);
+        expect(fake.count("deleteQuery")).toBe(5);
+        // The extension is looked up once
+        const lookups = (fake.gl.getExtension as any).mock.calls.filter(
+            (c: unknown[]) => c[0] === "EXT_disjoint_timer_query_webgl2",
+        );
+        expect(lookups).toHaveLength(1);
+    });
+
+    it("leaves gpuTime undefined without the timer extension", async () => {
+        const backend = await createBackend();
+        backend.beginGpuTimer();
+        backend.endGpuTimer();
+        expect(fake.count("beginQuery")).toBe(0);
+        expect(backend.gpuTime).toBeUndefined();
+    });
+
     it("rejects contexts without WebGL2 VAO support", async () => {
         vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(rec.ctx as any);
         expect(await new WebGL2Backend().init(document.createElement("canvas"))).toBe(false);

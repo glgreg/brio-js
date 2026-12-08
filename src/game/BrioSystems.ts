@@ -1,3 +1,4 @@
+import type { BrioProfiler } from "../debugging/BrioProfiler";
 /**
  * Point of the frame where a `BrioSystem` runs. In order, within one `game.step`:
  *
@@ -61,6 +62,12 @@ interface Entry {
  * phase takes effect from the next run of that phase.
  */
 export class BrioSystemScheduler {
+    /**
+     * Times each system while set (`game.debugging.stats.enabled`); `undefined` runs them untimed.
+     *
+     * @internal
+     */
+    public profiler: BrioProfiler | undefined = undefined;
     readonly #entries: Entry[] = [];
     #sequence: number = 0;
     // One sorted array per phase, replaced (never mutated) when systems change, so a running phase is not disturbed
@@ -121,11 +128,13 @@ export class BrioSystemScheduler {
      */
     public run(phase: BrioSystemPhase, deltaTime: number): boolean {
         const systems = this.#phase(phase);
+        const profiler = this.profiler;
         let ran = false;
         for (let i = 0; i < systems.length; i++) {
             const system = systems[i];
             if (system.enabled === false) continue;
-            system.update(deltaTime);
+            if (profiler === undefined) system.update(deltaTime);
+            else profiler.runSystem(system, deltaTime);
             ran = true;
         }
         return ran;

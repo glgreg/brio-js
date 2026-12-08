@@ -13,6 +13,13 @@ While the major version is `0`, minor releases may include breaking changes.
   document that uses an extension into core glTF before it is read; its output is checked like any file, and the new
   `maxDecodedBytes` loader limit caps what it may add. A model whose `extensionsRequired` names an unknown extension
   now fails with an error naming it, instead of failing later with an unrelated error or loading broken geometry.
+- Debug views, profiler and frame capture (X-01): `game.debugging.stats.enabled = true` times every frame and draws
+  an overlay with the time of each part of the step (fixed, update, collisions, render), the GPU time where
+  `EXT_disjoint_timer_query_webgl2` is available, draw counts and the slowest systems; the values are in
+  `game.debugging.profile`. While off, it costs one check per frame and phase. `game.debugging.render.wireframe3D`
+  draws every 3D mesh as edges and `showBounds3D` outlines their bounding boxes. `game.renderStats` gains
+  `drawCalls3D` and `triangles3D`. `game.captureFrame({ type, quality })` returns the canvas as an image with every
+  backend; DOM roots are not included.
 - Dialogue and text reveal (U-05): `BrioDialogue` runs a dialogue script given as plain data (nodes with lines,
   choices, conditions and flag effects over a state store), reports `line`, `choices`, `node` and `end` events, and
   saves and loads its position. With `publish: { game }` it keeps a state store of the current line and options and
