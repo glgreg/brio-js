@@ -8,6 +8,10 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- Input injection and replay (X-05): `game.input.inject(event)` applies keyboard, mouse, touch and gamepad events
+  without DOM events (also `inject()` on each controller); `game.input.record()` captures the time of each frame and
+  every input event, and `replay(recording)` feeds them back, so a recorded run with the same seed reaches the same
+  snapshot. `gamepad.inject(state)` replaces a browser pad slot until `gamepad.clearInjected()`.
 - `showcase/`: the project website, rebuilt for the TCC presentation (English and Portuguese). A landing page with a
   live WebGL2 scene, four demo games that use only the WebGL2 backend (Lumen Vigil, a pixel-art survivor drawn as lit
   GPU quads; Araucária Run, a low-poly glTF runner; Prism Stack, a neon stacker; Comet Garden, a risograph-style

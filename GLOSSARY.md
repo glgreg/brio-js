@@ -158,3 +158,11 @@ _Avoid_: PhysicsBody, Mover
 **Action**:
 A named gameplay intent (`"jump"`, `"left"`) bound to one or more inputs (keys, mouse buttons, gamepad buttons or axes, touch) in the **Input Map** (`game.input`, `BrioInputMap`). Gameplay code queries actions instead of devices, so controls can be rebound and saved.
 _Avoid_: Command, Control, Keybind (for the action itself)
+
+**Input Injection**:
+Applying an input event (`game.input.inject(event)`, a `BrioInputEvent`) through the same path a DOM event takes, without the device: for tests, bots and replays.
+_Avoid_: Fake Input, Simulated Event
+
+**Input Recording (`BrioInputRecording`)**:
+The time of each frame and the input events applied before it, captured by `game.input.record()` and fed back by `replay()`; with the same seed and starting state, a replay reproduces the run.
+_Avoid_: Demo, Macro, Input Log
