@@ -8,6 +8,9 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- Music (S-03): `game.music.play(audio, { fade, loopStart, loopEnd, volume })` crossfades from the current track,
+  plays an intro once and then loops the region between `loopStart` and `loopEnd`, and `game.music.stop(fade)` fades
+  out. `BrioAudioMixer.duck("bgm", { by: "sfx", amount, attack, release })` lowers one bus while another plays.
 - Interface contract (U-01, ADR 0008): `game.state.define(name, { defaults, tier, version, migrate })` creates a
   state store whose immutable snapshot keeps its identity until a value changes and whose listeners run at most once
   per frame, after `update()` (`subscribe`, `subscribe(key)`, and `subscribeFrame(key)` with the value for per-frame
@@ -132,6 +135,8 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Fixed
 
+- Without Web Audio, pausing the game pauses the `HTMLAudioElement` fallback too, and resuming restarts only the
+  sounds that were playing.
 - A touch shorter than one frame reaches `BrioInputMap` touch bindings: the touch controller latches the start of a
   touch until the end of the frame.
 - `BrioStorage.db` writes resolve once the transaction has committed, not when the request succeeds, and a

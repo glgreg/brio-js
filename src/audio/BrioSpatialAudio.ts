@@ -175,6 +175,7 @@ export class BrioAudioEmitter {
     #stereo: StereoPannerNode | undefined;
     #gain: GainNode | undefined;
     #element: HTMLAudioElement | undefined;
+    #untrackElement: (() => void) | undefined;
     #playing: boolean = true;
 
     /** @internal Use `game.audio.playAt()` or `playOn()`. */
@@ -247,6 +248,7 @@ export class BrioAudioEmitter {
             element.volume = 0;
             element.onended = this.#finish;
             this.#element = element;
+            this.#untrackElement = BrioAudioMixer.trackElement(element);
             try {
                 const result = element.play() as Promise<void> | undefined;
                 result?.catch(() => undefined);
@@ -413,6 +415,8 @@ export class BrioAudioEmitter {
         this.#gain = undefined;
         if (this.#element) this.#element.onended = null;
         this.#element = undefined;
+        this.#untrackElement?.();
+        this.#untrackElement = undefined;
         this.#onFinish(this);
     };
 }

@@ -3,13 +3,65 @@
  */
 export type AudioBusName = "master" | "bgm" | "sfx";
 
+function clampUnit(value: number, fallback: number): number {
+    return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
+}
+
+/** Calls `element.play()` and swallows the rejection browsers raise when autoplay is blocked. */
+function playQuietly(element: HTMLAudioElement): void {
+    try {
+        const result = element.play() as Promise<void> | undefined;
+        result?.catch(() => undefined);
+    } catch {
+        // Autoplay blocked or no media support (jsdom)
+    }
+}
+
 /** User gestures that browsers accept for resuming a suspended `AudioContext` (autoplay policy). */
 const UNLOCK_EVENTS = ["pointerdown", "keydown", "touchend", "mousedown"] as const;
 
 interface BusState {
     volume: number;
     muted: boolean;
+    /** Gain factor applied by ducking rules (`1` when not ducked). */
+    duck: number;
     gain?: GainNode;
+}
+
+/**
+ * Options of `BrioAudioMixer.duck()`.
+ *
+ * @example
+ * ```ts
+ * const options: BrioDuckOptions = { by: "sfx", amount: 0.3, attack: 0.05, release: 0.6 };
+ * ```
+ */
+export interface BrioDuckOptions {
+    /** Bus whose playing voices lower the target bus. */
+    readonly by: Exclude<AudioBusName, "master">;
+    /**
+     * Gain factor of the target bus while ducked, in `[0, 1]`.
+     * @default 0.3
+     */
+    readonly amount?: number;
+    /**
+     * Seconds to reach `amount` when the first voice starts.
+     * @default 0.08
+     */
+    readonly attack?: number;
+    /**
+     * Seconds to return to full volume after the last voice ends.
+     * @default 0.4
+     */
+    readonly release?: number;
+}
+
+interface DuckRule {
+    readonly target: Exclude<AudioBusName, "master">;
+    readonly by: Exclude<AudioBusName, "master">;
+    readonly amount: number;
+    readonly attack: number;
+    readonly release: number;
 }
 
 /**
@@ -36,10 +88,17 @@ interface BusState {
 export class BrioAudioMixer {
     static #context?: AudioContext | null;
     static readonly #buses: Record<AudioBusName, BusState> = {
-        master: { volume: 1, muted: false },
-        bgm: { volume: 1, muted: false },
-        sfx: { volume: 1, muted: false },
+        master: { volume: 1, muted: false, duck: 1 },
+        bgm: { volume: 1, muted: false, duck: 1 },
+        sfx: { volume: 1, muted: false, duck: 1 },
     };
+    static readonly #duckRules: DuckRule[] = [];
+    /** Web Audio voices playing on each bus (counted for ducking). */
+    static readonly #activeVoices: Record<AudioBusName, number> = { master: 0, bgm: 0, sfx: 0 };
+    /** `HTMLAudioElement`s of the fallback path, paused by `suspend()`. */
+    static readonly #elements = new Set<HTMLAudioElement>();
+    /** Elements that `suspend()` paused and `resume()` restarts. */
+    static readonly #suspendedElements: HTMLAudioElement[] = [];
     static #unlockTarget?: EventTarget;
     static #unlockHandler?: () => void;
     /** Set by `suspend()`: the auto-unlock gesture listeners leave the context suspended while it is `true`. */
@@ -149,7 +208,76 @@ export class BrioAudioMixer {
         const masterVolume = master.muted ? 0 : master.volume;
         if (bus === "master") return masterVolume;
         const state = BrioAudioMixer.#buses[bus];
-        return state.muted ? 0 : state.volume * masterVolume;
+        return state.muted ? 0 : state.volume * state.duck * masterVolume;
+    }
+
+    /**
+     * Lowers the `target` bus while any voice plays on the `by` bus, with gain ramps: music ducked under dialogue
+     * or a stinger. Several rules on one target use the lowest active `amount`. Web Audio only; in the
+     * `HTMLAudioElement` fallback the rule has no effect.
+     *
+     * @param target Bus to lower
+     * @param options Bus that triggers it, gain while ducked, attack and release times
+     * @returns Removes the rule (and restores the target if it was ducked)
+     * @example
+     * ```ts
+     * BrioAudioMixer.duck("bgm", { by: "sfx", amount: 0.4 });
+     * ```
+     */
+    public static duck(
+        target: Exclude<AudioBusName, "master">,
+        options: BrioDuckOptions,
+    ): () => void {
+        if (target === options.by) throw new Error("BrioAudioMixer.duck: a bus cannot duck itself");
+        const rule: DuckRule = {
+            target,
+            by: options.by,
+            amount: clampUnit(options.amount ?? 0.3, 0.3),
+            attack: Math.max(0, options.attack ?? 0.08),
+            release: Math.max(0, options.release ?? 0.4),
+        };
+        BrioAudioMixer.#duckRules.push(rule);
+        BrioAudioMixer.#updateDuck(target, rule.attack);
+        return () => {
+            const index = BrioAudioMixer.#duckRules.indexOf(rule);
+            if (index === -1) return;
+            BrioAudioMixer.#duckRules.splice(index, 1);
+            BrioAudioMixer.#updateDuck(target, rule.release);
+        };
+    }
+
+    /**
+     * Counts a Web Audio voice that started on `bus`, for ducking.
+     *
+     * @internal Called by `BrioAudio`.
+     */
+    public static voiceStarted(bus: AudioBusName): void {
+        if (BrioAudioMixer.#activeVoices[bus]++ === 0) BrioAudioMixer.#onBusActivity(bus, true);
+    }
+
+    /**
+     * Counts a Web Audio voice that ended on `bus`.
+     *
+     * @internal Called by `BrioAudio`.
+     */
+    public static voiceEnded(bus: AudioBusName): void {
+        const count = BrioAudioMixer.#activeVoices[bus];
+        if (count === 0) return;
+        BrioAudioMixer.#activeVoices[bus] = count - 1;
+        if (count === 1) BrioAudioMixer.#onBusActivity(bus, false);
+    }
+
+    /**
+     * Registers a fallback `HTMLAudioElement`, so `suspend()` pauses it and `resume()` restarts it.
+     *
+     * @internal Called by `BrioAudio` and the players built on it.
+     * @returns Unregisters it
+     */
+    public static trackElement(element: HTMLAudioElement): () => void {
+        BrioAudioMixer.#elements.add(element);
+        return () => {
+            BrioAudioMixer.#elements.delete(element);
+        };
     }
 
     /**
@@ -220,6 +348,15 @@ export class BrioAudioMixer {
      * ```
      */
     public static async suspend(): Promise<void> {
+        if (!BrioAudioMixer.#held) {
+            // The fallback has no context to suspend: pause its playing elements instead
+            for (const element of BrioAudioMixer.#elements) {
+                if (!element.paused) {
+                    element.pause();
+                    BrioAudioMixer.#suspendedElements.push(element);
+                }
+            }
+        }
         BrioAudioMixer.#held = true;
         const context = BrioAudioMixer.#context;
         if (context && context.state === "running") await context.suspend();
@@ -237,6 +374,9 @@ export class BrioAudioMixer {
      */
     public static async resume(): Promise<boolean> {
         BrioAudioMixer.#held = false;
+        for (const element of BrioAudioMixer.#suspendedElements.splice(0)) {
+            if (BrioAudioMixer.#elements.has(element)) playQuietly(element);
+        }
         const context = BrioAudioMixer.#context;
         if (!context) return true;
         try {
@@ -287,8 +427,15 @@ export class BrioAudioMixer {
         for (const bus of Object.values(BrioAudioMixer.#buses)) {
             bus.volume = 1;
             bus.muted = false;
+            bus.duck = 1;
             bus.gain = undefined;
         }
+        BrioAudioMixer.#duckRules.length = 0;
+        BrioAudioMixer.#activeVoices.master = 0;
+        BrioAudioMixer.#activeVoices.bgm = 0;
+        BrioAudioMixer.#activeVoices.sfx = 0;
+        BrioAudioMixer.#elements.clear();
+        BrioAudioMixer.#suspendedElements.length = 0;
         BrioAudioMixer.#volumeListeners.clear();
     }
 
@@ -312,9 +459,55 @@ export class BrioAudioMixer {
         for (const bus of Object.values(buses)) BrioAudioMixer.#applyBus(bus);
     }
 
-    static #applyBus(state: BusState): void {
-        if (state.gain) state.gain.gain.value = state.muted ? 0 : state.volume;
+    /**
+     * Writes the bus gain (`volume * duck`, or `0` when muted): at once, or along a linear ramp of `ramp` seconds.
+     * Scheduled ramps are cancelled first, so a later write always wins.
+     */
+    static #applyBus(state: BusState, ramp: number = 0): void {
+        const param = state.gain?.gain;
+        if (param) {
+            const value = state.muted ? 0 : state.volume * state.duck;
+            const context = BrioAudioMixer.#context;
+            if (context && typeof param.cancelScheduledValues === "function") {
+                const now = context.currentTime;
+                param.cancelScheduledValues(now);
+                if (ramp > 0) {
+                    param.setValueAtTime(param.value, now);
+                    param.linearRampToValueAtTime(value, now + ramp);
+                } else {
+                    param.setValueAtTime(value, now);
+                    param.value = value;
+                }
+            } else {
+                param.value = value;
+            }
+        }
         BrioAudioMixer.#volumeListeners.forEach((listener) => listener());
+    }
+
+    static #onBusActivity(bus: AudioBusName, active: boolean): void {
+        const rules = BrioAudioMixer.#duckRules;
+        for (let i = 0; i < rules.length; i++) {
+            const rule = rules[i];
+            if (rule.by === bus)
+                BrioAudioMixer.#updateDuck(rule.target, active ? rule.attack : rule.release);
+        }
+    }
+
+    /** Recomputes the duck factor of `target` from its active rules and ramps to it when it changed. */
+    static #updateDuck(target: AudioBusName, ramp: number): void {
+        let duck = 1;
+        const rules = BrioAudioMixer.#duckRules;
+        for (let i = 0; i < rules.length; i++) {
+            const rule = rules[i];
+            if (rule.target === target && BrioAudioMixer.#activeVoices[rule.by] > 0) {
+                duck = Math.min(duck, rule.amount);
+            }
+        }
+        const state = BrioAudioMixer.#buses[target];
+        if (state.duck === duck) return;
+        state.duck = duck;
+        BrioAudioMixer.#applyBus(state, ramp);
     }
 
     static #removeUnlockListeners(): void {

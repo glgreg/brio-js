@@ -14,6 +14,7 @@ import { BrioTouch } from "../input/BrioTouch";
 import { BrioGamepad } from "../input/BrioGamepad";
 import { BrioInputMap } from "../input/BrioInputMap";
 import { BrioSpatialAudio } from "../audio/BrioSpatialAudio";
+import { BrioMusicPlayer } from "../audio/BrioMusicPlayer";
 import { BrioUI } from "../ui/BrioUI";
 import type { BrioStateRegistry } from "../ui/BrioStateRegistry";
 import { BrioCamera2D } from "../cameras/BrioCamera2D";
@@ -532,6 +533,9 @@ export class BrioGame {
         width: () => this.#width,
         getAudio: (name: string) => this.#updater.getAudio(name),
     });
+    readonly #music: BrioMusicPlayer = new BrioMusicPlayer((name: string) =>
+        this.#updater.getAudio(name),
+    );
     readonly #collisions2D = new CollisionEventSystem<BrioObject2D>(
         isColliding2D,
         colliderExtent2D,
@@ -1328,6 +1332,20 @@ export class BrioGame {
      */
     public get audio(): BrioSpatialAudio {
         return this.#spatialAudio;
+    }
+
+    /**
+     * Background music: one current track with crossfades (`play(audio, { fade })`) and intro loops
+     * (`loopStart`, `loopEnd`).
+     *
+     * @example
+     * ```ts
+     * game.music.play("aud_town", { loopStart: 4.2 });
+     * game.music.play("aud_battle", { fade: 1.5 });
+     * ```
+     */
+    public get music(): BrioMusicPlayer {
+        return this.#music;
     }
 
     /**
@@ -3018,6 +3036,7 @@ export class BrioGame {
 
         // Silencing this session's sounds, then releasing the mixer hold taken by pause()
         this.#spatialAudio.stopAll();
+        this.#music.stopAll();
         // Interface registrations end with the session; persisted stores write their pending changes
         void this.#ui.dispose();
         this.#assets.audios.forEach(stopAudio);
