@@ -187,6 +187,20 @@ _Avoid_: Sound Source, Speaker, 3D Sound
 The pose (position, forward, up) positional sound is heard from: a camera by default (`game.audio.listener`), or a pose set by code such as an XR head.
 _Avoid_: Ear, Microphone
 
+## Interface
+
+**State Store (`BrioStateStore`)**:
+Named values the game publishes for its interface (`game.state.define(name, { defaults })`), read with `get` and as immutable snapshots (`getSnapshot`), with listeners called at most once per frame after `update()`. A store can persist in a storage tier.
+_Avoid_: Model, Reactive State, Observable
+
+**Request**:
+A named, plain-data message from the interface to the game (`game.ui.send(name, payload)`), handled by the game's `game.ui.onRequest` handler at the start of the next frame. Gameplay input is an **Action**, not a request.
+_Avoid_: Command, UI Event, Action (for this)
+
+**Notice**:
+A named, plain-data, transient message from the game to the interface (`game.ui.notify(name, payload)`), delivered after `update()` to `game.ui.onNotice` listeners; for things that are not state, such as a toast.
+_Avoid_: Event, Signal, Broadcast
+
 ## Input
 
 **Action**:
