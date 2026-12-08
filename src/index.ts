@@ -50,6 +50,9 @@ import {
     BrioVirtualButton as VirtualButton,
 } from "./ui/BrioVirtualControls";
 import { BrioVirtualInput as VirtualInput } from "./input/BrioVirtualInput";
+import { BrioDialogue as Dialogue } from "./ui/BrioDialogue";
+import { BrioTextReveal as TextReveal } from "./ui/BrioTextReveal";
+import { parseTextMarkup } from "./ui/BrioTextMarkup";
 import { BrioRandom as Random } from "./math/BrioRandom";
 import {
     configureModelLoaderLimits,
@@ -151,6 +154,34 @@ export type {
     BrioVirtualStickOptions,
     BrioVirtualButtonOptions,
 } from "./ui/BrioVirtualControls";
+export type {
+    BrioDialogueCondition,
+    BrioDialogueEffects,
+    BrioDialogueLine,
+    BrioDialogueChoice,
+    BrioDialogueNode,
+    BrioDialogueScript,
+    BrioDialogueFlags,
+    BrioDialogueLineEvent,
+    BrioDialogueOption,
+    BrioDialogueEndEvent,
+    BrioDialogueEvents,
+    BrioDialogueStatus,
+    BrioDialogueSave,
+    BrioDialogueStateValues,
+    BrioDialogueOptions,
+} from "./ui/BrioDialogue";
+export type {
+    BrioTextTarget,
+    BrioTextRevealTarget,
+    BrioTextRevealOptions,
+} from "./ui/BrioTextReveal";
+export type {
+    BrioTextStyle,
+    BrioTextSpan,
+    BrioTextPause,
+    BrioParsedText,
+} from "./ui/BrioTextMarkup";
 export type {
     BrioStateTier,
     BrioStateValues,
@@ -348,6 +379,9 @@ export {
     VirtualStick as BrioVirtualStick,
     VirtualButton as BrioVirtualButton,
     VirtualInput as BrioVirtualInput,
+    Dialogue as BrioDialogue,
+    TextReveal as BrioTextReveal,
+    parseTextMarkup,
     Light as BrioLight,
     Random as BrioRandom,
     configureModelLoaderLimits,
@@ -437,6 +471,9 @@ const Brio = {
     VirtualStick,
     VirtualButton,
     VirtualInput,
+    Dialogue,
+    TextReveal,
+    parseTextMarkup,
     Light,
     Random,
     Collision,

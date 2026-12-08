@@ -722,7 +722,7 @@ createBrioRoot(game.ui.mount("hud")).render(<Hud />);
 
 Accept: a store change renders a component once per frame; unmounting `<BrioCanvas>` ends the game and frees the canvas; the package builds against the lowest and the current supported React versions in its CI job.
 
-#### U-05 Dialogue and text reveal `[ ]`
+#### U-05 Dialogue and text reveal `[x]`
 
 P1, M. Depends on U-01; renders through U-02 or U-03. Tier: opt-in module plus recipe. Stone: `ui`.
 
@@ -741,6 +741,16 @@ talk.start("intro"); talk.advance(); talk.choose(1);
 - Recipe, in `examples/2d-visual-novel` with original content: backgrounds and portraits as layers, a backlog, auto-advance, save and load.
 
 Engine: the runner, the reveal, persistence. Developer: script format beyond the node model, presentation, pacing. Accept: a script with a branch and a condition replays identically; save in the middle of a line and restore.
+
+Done: `src/ui/BrioDialogue.ts`, `BrioTextReveal.ts` and `BrioTextMarkup.ts`; tests in `tests/ui/BrioDialogue.test.ts` (including a recorded run whose replay publishes the same states) and `e2e/visual-novel.spec.ts` (a branch, then a save mid-line restored after a reload). Decisions taken while building it:
+
+- The runner holds no timer: it moves only on calls, so determinism comes from the request recording of U-01, and the reveal is the only time-driven part, advanced by the game's `dt`.
+- The published `choose` request takes the position in the store's offered texts, not the script index, so a presenter never needs the runner or the script. `choose(index)` on the runner keeps the script index, which is stable across conditions.
+- The store keeps the last line's speaker and text while its choices are offered, since a visual novel shows the question with its answers.
+- `load()` shows the saved line or choices again without writing its flags: flags are restored with their own store, and writing them twice would double counters.
+- Markup is four tags (`color`, `b`, `i`, `pause`) with `[[` as an escape; unknown tags stay visible as text rather than vanish, so a typo shows. A `BrioText` target gets plain text only until canvas widgets (U-02) can style runs.
+- A reveal's save is its `elapsed` time and `seek()`; the dialogue's save is `{ status, node, line }`. The example stores both with the flags and the backlog in `BrioStorage.local`; C-05 will give games a save format.
+- The example reaches the dialogue only through its store and requests, and its text is in English with keys in a locale table, so a translation is a second table.
 
 #### U-06 Touch controls `[x]`
 
