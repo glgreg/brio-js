@@ -1,4 +1,5 @@
 import { GLBLoader, fetchGLTFExternalBuffers, resolveGLTFBuffers } from "./GLBLoader";
+import { applyModelExtensions } from "./extensions";
 import { ParsedModelData } from "./OBJLoader";
 import { assertByteLimit, fetchLimited, getModelLoaderLimits } from "./limits";
 
@@ -57,7 +58,10 @@ export class GLTFLoader {
                 .pop()
                 ?.replace(/\.[^/.]+$/, "") ??
             "model";
-        const data = GLTFLoader.parse(gltfText, binBuffers, resolvedName);
+        const json = JSON.parse(gltfText);
+        const buffers = resolveGLTFBuffers(json, binBuffers);
+        await applyModelExtensions(json, buffers);
+        const data = GLBLoader.extractModelData(json, buffers, resolvedName);
         const failures = await GLBLoader.decodeTextures(data, baseUrl);
         data.warnings = [...(data.warnings ?? []), ...failures];
         return data;

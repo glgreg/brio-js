@@ -3,6 +3,11 @@ import { BrioMaterial } from "./BrioMaterial";
 import { Vec3 } from "../math/vec3";
 import { BrioObject3D } from "../objects/BrioObject3D";
 import type { ParsedModelData } from "./loaders/OBJLoader";
+import {
+    registerModelExtension,
+    supportedModelExtensions,
+    type BrioModelExtensionHandler,
+} from "./loaders/extensions";
 
 /**
  * Supported 3D model container and geometry formats.
@@ -328,6 +333,41 @@ export class BrioModel {
         model.#recomputeBoundingBox();
         model.#isLoaded = true;
         return model;
+    }
+
+    /**
+     * Registers the handler of a glTF extension, or removes it with `undefined`. The handler rewrites a document
+     * that uses the extension into core glTF before the loader reads it (for example by decoding compressed buffer
+     * views into new buffers with `document.addBuffer()`); what it produces is then checked against
+     * `ModelLoaderLimits` like any file, and `maxDecodedBytes` caps the bytes it may add. A model whose
+     * `extensionsRequired` names an extension that is neither built in nor registered fails with an error naming it.
+     * `KHR_mesh_quantization` is built in.
+     *
+     * @param name Extension name, as in `extensionsUsed`
+     * @param handler Rewrites the document (may be asynchronous), or `undefined` to remove it
+     * @throws {Error} When `name` is built in
+     * @example
+     * ```ts
+     * BrioModel.registerExtension("EXT_example_packed", (document) => {
+     *     for (const view of document.json.bufferViews ?? []) {
+     *         const packed = view.extensions?.EXT_example_packed;
+     *         if (!packed) continue;
+     *         const bytes = unpack(document.buffers[packed.buffer], packed);
+     *         Object.assign(view, { buffer: document.addBuffer(bytes), byteOffset: 0, byteLength: bytes.byteLength });
+     *     }
+     * });
+     * ```
+     */
+    public static registerExtension(
+        name: string,
+        handler: BrioModelExtensionHandler | undefined,
+    ): void {
+        registerModelExtension(name, handler);
+    }
+
+    /** glTF extensions models may use: the built-in ones, then the registered ones. */
+    public static get extensions(): string[] {
+        return supportedModelExtensions();
     }
 
     /**

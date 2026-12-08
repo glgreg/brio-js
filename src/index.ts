@@ -194,6 +194,7 @@ export type { LightingEnvironment } from "./rendering/lighting";
 export type { BrioRandomSeed } from "./math/BrioRandom";
 export type { RandomSource } from "./math/BrioMath";
 export type { ModelLoaderLimits } from "./assets/loaders/limits";
+export type { BrioModelDocument, BrioModelExtensionHandler } from "./assets/loaders/extensions";
 export type { SceneContent, BrioSceneState } from "./core/BrioScene";
 export type {
     KeyActions,
