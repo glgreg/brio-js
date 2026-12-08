@@ -84,7 +84,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-42 post-processing | Open | R-06 |
 | WP-43 canvas scaling | DPR and `"fit"` done; integer scale and render scale open | Q-01 |
 | WP-44 camera controllers | Pointer Lock done; controllers, follow, shake, render-target camera open | P-05 |
-| WP-45 input | Input map done; injection and virtual controls open | X-05, U-06 |
+| WP-45 input | Input map and injection done; virtual controls open | U-06 |
 | WP-46 physics | Open (D-21) | P-01 to P-04 |
 | WP-47 spatial audio | Positional audio done (S-01); budget, music and effects open | S-02 to S-04 |
 | WP-48 profiler | Open | X-01 |
@@ -945,7 +945,7 @@ Four examples, each with original or license-checked content recorded in its fol
 
 Plus the shader lab of WP-23.
 
-#### X-05 Input injection and replay `[ ]`
+#### X-05 Input injection and replay `[x]`
 
 P1, S. Design: WP-45, injection part. Also a prerequisite of the MCP package.
 
@@ -953,6 +953,8 @@ P1, S. Design: WP-45, injection part. Also a prerequisite of the MCP package.
 - `game.input.record()` and `replay(recording)`: timestamped by fixed step, so a replay with the same seed reproduces a run.
 
 Accept: a recorded run replays to an identical snapshot.
+
+Done: `inject()` on `game.input` and on each controller, `record()`, `stopRecording()`, `replay()` and `stopReplay()`; `tests/input/BrioInputReplay.test.ts` replays a run with keyboard, mouse and gamepad input and gets the same trace, random state and snapshot. A recording stores the time of each frame rather than fixed steps: fixed steps follow from frame times, so this also covers games without a fixed step. Live input still applies during a replay. The MCP package can now drive input through `game.input.inject()`.
 
 ### Track V: virtual and mixed reality
 

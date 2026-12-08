@@ -13,6 +13,10 @@ While the major version is `0`, minor releases may include breaking changes.
   `maxDistance`, `rolloffFactor`, `"HRTF"` panning) whose cones follow the object's forward axis; 2D sounds pan by the
   horizontal offset to the camera and fade with distance. `game.audio.listener` takes a camera or a pose and defaults
   to the first camera of the active scene, then of the game. Without Web Audio, sounds fade by volume only.
+- Input injection and replay (X-05): `game.input.inject(event)` applies keyboard, mouse, touch and gamepad events
+  without DOM events (also `inject()` on each controller); `game.input.record()` captures the time of each frame and
+  every input event, and `replay(recording)` feeds them back, so a recorded run with the same seed reaches the same
+  snapshot. `gamepad.inject(state)` replaces a browser pad slot until `gamepad.clearInjected()`.
 - `BrioSpriteAnimator` (T-06, D-13): plays a sprite clip on one object with its own frame, speed and pause, so
   objects sharing a `BrioAnimation` animate independently; register it with `game.systems.add(animator)`.
 - `BrioTween` and `game.tween(target, props, duration, ease)`: property animation on `game.timer` (stops while the
