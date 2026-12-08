@@ -670,7 +670,7 @@ P1, L. Depends on T-02; draws through Canvas2D until T-01 exists. Design: WP-41.
 
 Use it for: in-world UI, UI that must appear in captures, post-processing and golden tests, and games that must run inside a worker later. Accept: as in WP-41.
 
-#### U-03 DOM roots `[ ]`
+#### U-03 DOM roots `[x]`
 
 P1, M. Depends on U-01. Decision DL-04 (confirmed; ADR 0008). Tier: opt-in module. Stone: `ui`.
 
@@ -690,6 +690,14 @@ hud.visible = false;                                // also hidden by scene chan
 - HTML-in-Canvas would remove most of these limits by letting the page draw live elements into a canvas, WebGL texture or WebGPU texture. It is an origin trial in Chrome ("through Chrome 160") whose interface is still being renamed, and this study found no commitment from other browsers. Do not build on it; revisit when it ships in two engines.
 
 Engine: mounting, scaling, input arbitration, lifetime. Developer: markup, style, components. Accept: browser tests for scaling across DPR 1 and 2 and `"fit"`; a click on a DOM button does not register as a game click; typing in an input does not move the player.
+
+Done: `src/ui/BrioDOMRoot.ts` and `game.ui.mount()`, tests in `tests/ui/BrioDOMRoot.test.ts` and `e2e/dom-roots.spec.ts` (scaling at DPR 1 and 2 and in `"fit"`, a window resize, clicks and typing kept from the game, spatial focus navigation). Decisions taken while building it:
+
+- A root is the logical size with `transform: scale(displayScale)`, not the displayed size, so markup is written in game pixels and stays put when the window changes. Its position comes from bounding rectangles: Chromium centers a `"fit"` canvas at fractional offsets that `offsetLeft` rounds.
+- Key presses into text fields are ignored everywhere on the page, not only inside roots, and without `preventDefault()`: a game embedded next to a search box had the same problem. Releases always apply.
+- Interactive descendants opt in through a zero-specificity reset (`:where`) that covers links, buttons, form fields, `[tabindex]`, editable elements and `[data-brio-interactive]`, so common markup works without CSS and the page's styles still win.
+- An adopted element is moved into the game container and removed by `game.end()`, like a created one.
+- `focusNavigation` scores candidates by distance along the direction plus twice the sideways offset, the usual spatial navigation heuristic; `accept` clicks, so it should be a gamepad binding (Enter and Space already activate a focused button).
 
 #### U-04 React binding: `@brio-js/react` `[ ]`
 

@@ -16,6 +16,11 @@ While the major version is `0`, minor releases may include breaking changes.
   handler); `game.ui.notify()` sends a notice to `onNotice()` listeners after the frame. While the game is paused,
   messages are handled at once, so pause menus work. Requests are part of input recordings and replays.
 - `BrioScene.onDestroy(callback)`: runs when the scene is destroyed.
+- DOM roots (U-03): `game.ui.mount(name, { order, scene })` creates an element over the canvas, and
+  `game.ui.mount(element)` adopts one, for plain markup or a framework. One CSS pixel in a root is one logical game
+  pixel at every device pixel ratio and in `useFullScreen("fit")`. Roots let pointer events through except on their
+  controls, follow their scene's visibility, get `data-brio-paused` while the game is paused and are removed by
+  `game.end()`. `game.ui.focusNavigation` moves DOM focus with input-map actions, for gamepads.
 - Storage v2 (C-04): `BrioStorage.namespace(name)` gives a game its own `session`, `local`, `db` and `opfs`,
   isolated from other games of the origin (D-16), with `db.migrateFrom(BrioStorage.db)` to move existing data.
   `keys()` on every tier, `db.getMany()` and `db.setMany()` (one transaction). `BrioStorage.opfs` stores binary files
@@ -97,6 +102,10 @@ While the major version is `0`, minor releases may include breaking changes.
   `world.count(mask)` returns the number of matches.
 
 ### Changed
+
+- `game.keyboard` and the input map ignore key presses into text fields (`<input>`, `<textarea>`, `<select>` and
+  editable elements), and do not call `preventDefault()` on them, so typing in a menu does not move the player. Key
+  releases still apply.
 
 - `BrioTimer`: a task scheduled from inside a timer callback starts with the next `update` instead of also
   receiving the current frame's time.

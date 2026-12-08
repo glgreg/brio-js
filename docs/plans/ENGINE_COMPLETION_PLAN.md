@@ -923,6 +923,7 @@ Target state. Update when reality differs. `game.renderBackend.capabilities` exp
 | Morph targets | GPU | No |
 | Custom shaders | Yes | `fallback` material |
 | Instancing | Yes | Expanded to single draws |
+| DOM roots (`game.ui.mount`) | Above the canvas only; not in `captureFrame()`, post-processing, render targets or golden frames; host fonts; absent headless and in workers | Same |
 
 ## 8. New stones and glossary terms
 
