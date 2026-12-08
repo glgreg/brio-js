@@ -1,3 +1,4 @@
+import type { BrioInputListener, BrioKeyboardInputEvent } from "./BrioInputEvents";
 import { BrioConsole } from "../debugging/BrioConsole";
 import { KeyboardKey } from "../tools/base_types";
 
@@ -67,6 +68,7 @@ export class BrioKeyboard {
     #attached: boolean = false;
     #console: BrioConsole;
 
+    #inputListener?: BrioInputListener;
     readonly #onKeyDown: (event: KeyboardEvent) => void;
     readonly #onKeyUp: (event: KeyboardEvent) => void;
     readonly #onBlur: () => void;
@@ -110,42 +112,16 @@ export class BrioKeyboard {
 
         this.#onKeyDown = (event: KeyboardEvent) => {
             // DOM boundary: `event.key` may hold values outside the `KeyboardKey` union ("Dead", "ç"...)
-            const key = event.key as KeyboardKey;
-            if (this.preventDefaultKeys.has(key)) {
+            if (this.preventDefaultKeys.has(event.key as KeyboardKey)) {
                 event.preventDefault();
             }
-
-            // OS key repeat sends keydown again while held: only the first one is a press edge
-            if (this.#keyboardState.get(event.key) !== true) {
-                this.#pressedEdges.add(event.key);
-            }
-            this.#keyboardState.set(event.key, true);
-            BrioKeyboard.#globalKeyDown(event.key);
-
-            const customHandler = this.#customEventMaps.get(key);
-            if (customHandler) {
-                customHandler();
-            }
+            this.#keyDown(event.key);
         };
         this.#onKeyUp = (event: KeyboardEvent) => {
             if (this.preventDefaultKeys.has(event.key as KeyboardKey)) {
                 event.preventDefault();
             }
-
-            if (this.#keyboardState.get(event.key) === true) {
-                this.#keyboardState.set(event.key, false);
-                this.#releasedEdges.add(event.key);
-            }
-            BrioKeyboard.#globalKeyUp(event.key);
-
-            // Shift toggled while a letter is held changes its `key` ("w" down, "W" up): release the other
-            // case too, otherwise the original one stays stuck down
-            const other = otherLetterCase(event.key);
-            if (other !== undefined && this.#keyboardState.get(other) === true) {
-                this.#keyboardState.set(other, false);
-                this.#releasedEdges.add(other);
-                BrioKeyboard.#globalKeyUp(other);
-            }
+            this.#keyUp(event.key);
         };
         this.#onBlur = () => {
             this.releaseAll();
@@ -166,6 +142,63 @@ export class BrioKeyboard {
         };
 
         this.attach();
+    }
+
+    /**
+     * Applies a key event without a DOM event, exactly as a real `keydown` or `keyup` would (edges, global state,
+     * `onKey` handlers). `game.input.inject()` and replays use it.
+     *
+     * @param event Key event to apply
+     * @example
+     * ```ts
+     * game.keyboard.inject({ device: "keyboard", type: "down", key: " " });
+     * ```
+     */
+    public inject(event: BrioKeyboardInputEvent): void {
+        if (event.type === "down") this.#keyDown(event.key);
+        else this.#keyUp(event.key);
+    }
+
+    /**
+     * Receives every key event this controller applies (DOM or injected), for input recording.
+     *
+     * @internal
+     */
+    public set inputListener(listener: BrioInputListener | undefined) {
+        this.#inputListener = listener;
+    }
+
+    #keyDown(key: string): void {
+        this.#inputListener?.({ device: "keyboard", type: "down", key });
+        // OS key repeat sends keydown again while held: only the first one is a press edge
+        if (this.#keyboardState.get(key) !== true) {
+            this.#pressedEdges.add(key);
+        }
+        this.#keyboardState.set(key, true);
+        BrioKeyboard.#globalKeyDown(key);
+
+        const customHandler = this.#customEventMaps.get(key as KeyboardKey);
+        if (customHandler) {
+            customHandler();
+        }
+    }
+
+    #keyUp(key: string): void {
+        this.#inputListener?.({ device: "keyboard", type: "up", key });
+        if (this.#keyboardState.get(key) === true) {
+            this.#keyboardState.set(key, false);
+            this.#releasedEdges.add(key);
+        }
+        BrioKeyboard.#globalKeyUp(key);
+
+        // Shift toggled while a letter is held changes its `key` ("w" down, "W" up): release the other
+        // case too, otherwise the original one stays stuck down
+        const other = otherLetterCase(key);
+        if (other !== undefined && this.#keyboardState.get(other) === true) {
+            this.#keyboardState.set(other, false);
+            this.#releasedEdges.add(other);
+            BrioKeyboard.#globalKeyUp(other);
+        }
     }
 
     static #ensureGlobalListener(): void {

@@ -1,3 +1,4 @@
+import type { BrioInputListener, BrioTouchInputEvent } from "./BrioInputEvents";
 import { Vec2 } from "../math/vec2";
 import { InputLogicalSize, mapClientToTarget } from "./InputSpace";
 
@@ -41,6 +42,7 @@ export class BrioTouch {
     #attached: boolean = false;
     #logicalSize: InputLogicalSize | undefined = undefined;
 
+    #inputListener?: BrioInputListener;
     readonly #onTouchStart: (e: TouchEvent) => void;
     readonly #onTouchMove: (e: TouchEvent) => void;
     readonly #onTouchEnd: (e: TouchEvent) => void;
@@ -64,13 +66,7 @@ export class BrioTouch {
             for (let i = 0; i < e.changedTouches.length; i++) {
                 const t = e.changedTouches[i];
                 mapClientToTarget(this.#target, this.#logicalSize, t.clientX, t.clientY, pt);
-                this.#touches.set(t.identifier, {
-                    id: t.identifier,
-                    x: pt.x,
-                    y: pt.y,
-                    startX: pt.x,
-                    startY: pt.y,
-                });
+                this.#apply("start", t.identifier, pt.x, pt.y);
             }
         };
 
@@ -78,27 +74,16 @@ export class BrioTouch {
             const pt = this.#mapped;
             for (let i = 0; i < e.changedTouches.length; i++) {
                 const t = e.changedTouches[i];
-                const existing = this.#touches.get(t.identifier);
                 mapClientToTarget(this.#target, this.#logicalSize, t.clientX, t.clientY, pt);
-                if (existing) {
-                    existing.x = pt.x;
-                    existing.y = pt.y;
-                } else {
-                    this.#touches.set(t.identifier, {
-                        id: t.identifier,
-                        x: pt.x,
-                        y: pt.y,
-                        startX: pt.x,
-                        startY: pt.y,
-                    });
-                }
+                this.#apply("move", t.identifier, pt.x, pt.y);
             }
         };
 
         this.#onTouchEnd = (e: TouchEvent) => {
             for (let i = 0; i < e.changedTouches.length; i++) {
                 const t = e.changedTouches[i];
-                this.#touches.delete(t.identifier);
+                const existing = this.#touches.get(t.identifier);
+                this.#apply("end", t.identifier, existing?.x ?? 0, existing?.y ?? 0);
             }
         };
 
@@ -225,6 +210,44 @@ export class BrioTouch {
         this.#attached = false;
         if (BrioTouch.#activeByTarget.get(this.#target) === this) {
             BrioTouch.#activeByTarget.delete(this.#target);
+        }
+    }
+
+    /**
+     * Applies a touch event without a DOM event, exactly as a real one would, at a logical position (the space of
+     * `touches`). `game.input.inject()` and replays use it.
+     *
+     * @param event Touch event to apply
+     * @example
+     * ```ts
+     * game.touch.inject({ device: "touch", type: "start", id: 1, x: 40, y: 300 });
+     * ```
+     */
+    public inject(event: BrioTouchInputEvent): void {
+        this.#apply(event.type, event.id, event.x, event.y);
+    }
+
+    /**
+     * Receives every touch event this controller applies (DOM or injected), for input recording.
+     *
+     * @internal
+     */
+    public set inputListener(listener: BrioInputListener | undefined) {
+        this.#inputListener = listener;
+    }
+
+    #apply(type: "start" | "move" | "end", id: number, x: number, y: number): void {
+        this.#inputListener?.({ device: "touch", type, id, x, y });
+        if (type === "end") {
+            this.#touches.delete(id);
+            return;
+        }
+        const existing = this.#touches.get(id);
+        if (existing && type === "move") {
+            existing.x = x;
+            existing.y = y;
+        } else {
+            this.#touches.set(id, { id, x, y, startX: x, startY: y });
         }
     }
 }
