@@ -14,6 +14,10 @@ While the major version is `0`, minor releases may include breaking changes.
   in the origin private file system (atomic replace, falling back to IndexedDB). `BrioStorage.file.exportFile()`
   (save dialog or download) and `importFile()` (file picker), with native dialogs through
   `PlatformAdapter.fileHooks`. `BrioStorage.requestPersistence()` and `BrioStorage.estimate()`.
+- Input injection and replay (X-05): `game.input.inject(event)` applies keyboard, mouse, touch and gamepad events
+  without DOM events (also `inject()` on each controller); `game.input.record()` captures the time of each frame and
+  every input event, and `replay(recording)` feeds them back, so a recorded run with the same seed reaches the same
+  snapshot. `gamepad.inject(state)` replaces a browser pad slot until `gamepad.clearInjected()`.
 - `BrioSpriteAnimator` (T-06, D-13): plays a sprite clip on one object with its own frame, speed and pause, so
   objects sharing a `BrioAnimation` animate independently; register it with `game.systems.add(animator)`.
 - `BrioTween` and `game.tween(target, props, duration, ease)`: property animation on `game.timer` (stops while the
