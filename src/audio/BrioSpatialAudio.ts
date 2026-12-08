@@ -22,6 +22,11 @@ export interface BrioSpatialSoundOptions {
      */
     readonly loop?: boolean;
     /**
+     * Rank under the mixer's real-voice budget (`BrioAudioMixer.voiceBudget`), instead of the audio's `priority`.
+     * Within a priority, nearer and louder sounds keep their source nodes first.
+     */
+    readonly priority?: number;
+    /**
      * Gain of this sound in `[0, 1]`, on top of the audio's own volume and its bus.
      * @default 1
      */
@@ -85,6 +90,21 @@ export interface BrioAudioListenerPose {
     readonly position: Vec3;
     readonly forward: Vec3;
     readonly up: Vec3;
+}
+
+/**
+ * A positional sound saved by a checkpoint (`game.createCheckPoint()`): what played, where, and how far in.
+ *
+ * @internal
+ */
+export interface BrioAudioEmitterState {
+    readonly audio: BrioAudio;
+    readonly target: BrioSpatialTarget | undefined;
+    readonly position: Vec3;
+    readonly is3D: boolean;
+    readonly options: BrioSpatialSoundOptions;
+    /** Seconds into the audio. */
+    readonly time: number;
 }
 
 /** What a sound can be attached to: anything with a 2D or 3D transform. */
@@ -169,12 +189,16 @@ export class BrioAudioEmitter {
     readonly #directional: boolean;
     readonly #forward: Vec3;
     readonly #onFinish: (emitter: BrioAudioEmitter) => void;
+    readonly #options: BrioSpatialSoundOptions;
+    /** Gain at the listener for this frame (volume and distance), for the voice budget. */
+    #audibility: number;
 
     #voice: BrioRoutedVoice | undefined;
     #panner: PannerNode | undefined;
     #stereo: StereoPannerNode | undefined;
     #gain: GainNode | undefined;
     #element: HTMLAudioElement | undefined;
+    #untrackElement: (() => void) | undefined;
     #playing: boolean = true;
 
     /** @internal Use `game.audio.playAt()` or `playOn()`. */
@@ -184,8 +208,11 @@ export class BrioAudioEmitter {
         position: Vec2 | Vec3 | undefined,
         options: BrioSpatialSoundOptions,
         onFinish: (emitter: BrioAudioEmitter) => void,
+        offset: number = 0,
+        listener?: SpatialListenerState,
     ) {
         this.#audio = audio;
+        this.#options = options;
         this.#target = target;
         this.#is3D = target
             ? "worldMatrix" in target.transform
@@ -196,6 +223,7 @@ export class BrioAudioEmitter {
             z: (position as Vec3 | undefined)?.z ?? 0,
         };
         this.#volume = clamp01(options.volume ?? 1);
+        this.#audibility = this.#volume;
         this.#model = options.distanceModel ?? "inverse";
         this.#ref = Math.max(0, options.refDistance ?? (this.#is3D ? 1 : DEFAULT_2D_REF_DISTANCE));
         this.#max = Math.max(this.#ref, options.maxDistance ?? DEFAULT_MAX_DISTANCE);
@@ -208,6 +236,23 @@ export class BrioAudioEmitter {
         this.#onFinish = onFinish;
 
         const loop = options.loop === true;
+        if (listener) {
+            // Measured before the voice starts, so the budget ranks a new sound by its real distance
+            if (target) {
+                const transform = target.transform;
+                if ("worldMatrix" in transform) {
+                    const m = transform.worldMatrix;
+                    this.#position.x = m[12];
+                    this.#position.y = m[13];
+                    this.#position.z = m[14];
+                } else {
+                    transform.getWorldPosition(SCRATCH_2D);
+                    this.#position.x = SCRATCH_2D.x;
+                    this.#position.y = SCRATCH_2D.y;
+                }
+            }
+            this.#audibility = this.#gainAt(listener);
+        }
         if (audio.usesWebAudio) {
             this.#voice = audio.startRoutedVoice(
                 loop,
@@ -239,14 +284,17 @@ export class BrioAudioEmitter {
                     return stereo;
                 },
                 this.#finish,
+                { offset, priority: options.priority, audibility: this.#getAudibility },
             );
             if (this.#voice === undefined) this.#finish();
         } else if (audio.isLoaded) {
             const element = audio.element.cloneNode(true) as HTMLAudioElement;
             element.loop = loop;
             element.volume = 0;
+            if (offset > 0) element.currentTime = offset;
             element.onended = this.#finish;
             this.#element = element;
+            this.#untrackElement = BrioAudioMixer.trackElement(element);
             try {
                 const result = element.play() as Promise<void> | undefined;
                 result?.catch(() => undefined);
@@ -256,6 +304,29 @@ export class BrioAudioEmitter {
         } else {
             this.#finish();
         }
+    }
+
+    /**
+     * What a checkpoint needs to play this sound again from where it is, or `undefined` once it ended.
+     *
+     * @internal
+     */
+    public captureState(): BrioAudioEmitterState | undefined {
+        if (!this.#playing) return undefined;
+        const time =
+            this.#voice !== undefined
+                ? this.#audio.routedVoicePosition(this.#voice)
+                : (this.#element?.currentTime ?? 0);
+        if (time === undefined) return undefined;
+        const p = this.#position;
+        return {
+            audio: this.#audio,
+            target: this.#target,
+            position: { x: p.x, y: p.y, z: p.z },
+            is3D: this.#is3D,
+            options: this.#options,
+            time,
+        };
     }
 
     /** The audio this emitter plays. */
@@ -358,6 +429,9 @@ export class BrioAudioEmitter {
             fz = this.#forward.z;
         }
 
+        const gain = this.#gainAt(listener);
+        this.#audibility = gain;
+
         const panner = this.#panner;
         if (panner) {
             if (hasParams(panner, "positionX")) {
@@ -376,20 +450,9 @@ export class BrioAudioEmitter {
             return;
         }
 
-        const dx = p.x - listener.x;
-        const dy = p.y - listener.y;
-        const dz = this.#is3D ? p.z - listener.z : 0;
-        const gain =
-            this.#volume *
-            distanceGain(
-                this.#model,
-                Math.sqrt(dx * dx + dy * dy + dz * dz),
-                this.#ref,
-                this.#max,
-                this.#rolloff,
-            );
         const stereo = this.#stereo;
         if (stereo) {
+            const dx = p.x - listener.x;
             const halfWidth = listener.halfWidth > 0 ? listener.halfWidth : 1;
             const pan = Math.max(-1, Math.min(1, dx / halfWidth));
             if (stereo.pan.value !== pan) stereo.pan.value = pan;
@@ -398,6 +461,26 @@ export class BrioAudioEmitter {
         }
         const element = this.#element;
         if (element) element.volume = clamp01(this.#audio.element.volume * gain);
+    }
+
+    readonly #getAudibility = (): number => this.#audibility;
+
+    /** Gain at `listener` from the emitter's volume and its last known position. */
+    #gainAt(listener: SpatialListenerState): number {
+        const p = this.#position;
+        const dx = p.x - listener.x;
+        const dy = p.y - listener.y;
+        const dz = this.#is3D ? p.z - listener.z : 0;
+        return (
+            this.#volume *
+            distanceGain(
+                this.#model,
+                Math.sqrt(dx * dx + dy * dy + dz * dz),
+                this.#ref,
+                this.#max,
+                this.#rolloff,
+            )
+        );
     }
 
     /** Releases the nodes once, when the sound ends or is stopped. */
@@ -413,6 +496,8 @@ export class BrioAudioEmitter {
         this.#gain = undefined;
         if (this.#element) this.#element.onended = null;
         this.#element = undefined;
+        this.#untrackElement?.();
+        this.#untrackElement = undefined;
         this.#onFinish(this);
     };
 }
@@ -555,18 +640,64 @@ export class BrioSpatialAudio {
         for (let i = emitters.length - 1; i >= 0; i--) emitters[i].update(state);
     }
 
+    /**
+     * The positional sounds playing now, with how far in each is, for a checkpoint.
+     *
+     * @internal Called by `BrioGame` when it captures state.
+     */
+    public captureState(): BrioAudioEmitterState[] {
+        const states: BrioAudioEmitterState[] = [];
+        for (const emitter of this.#emitters) {
+            const state = emitter.captureState();
+            if (state !== undefined) states.push(state);
+        }
+        return states;
+    }
+
+    /**
+     * Stops every positional sound and plays the captured ones again, each from the time it had reached. Sounds that
+     * ended after the capture play again; sounds started after it stop.
+     *
+     * @internal Called by `BrioGame` when it restores a checkpoint.
+     */
+    public restoreState(states: readonly BrioAudioEmitterState[]): void {
+        this.stopAll();
+        for (const state of states) {
+            this.#start(
+                state.audio,
+                state.target,
+                state.target
+                    ? undefined
+                    : state.is3D
+                      ? state.position
+                      : { x: state.position.x, y: state.position.y },
+                state.options,
+                state.time,
+            );
+        }
+    }
+
     #start(
         audio: BrioAudio | string,
         target: BrioSpatialTarget | undefined,
         position: Vec2 | Vec3 | undefined,
         options: BrioSpatialSoundOptions,
+        offset: number = 0,
     ): BrioAudioEmitter {
         const resolved = typeof audio === "string" ? this.#host.getAudio(audio) : audio;
-        const emitter = new BrioAudioEmitter(resolved, target, position, options, this.#remove);
+        this.#updateListener();
+        const emitter = new BrioAudioEmitter(
+            resolved,
+            target,
+            position,
+            options,
+            this.#remove,
+            offset,
+            this.#listenerState,
+        );
         if (emitter.isPlaying) {
             this.#emitters.push(emitter);
             // Placed at once, so the first audible samples come from the right place
-            this.#updateListener();
             emitter.update(this.#listenerState);
         }
         return emitter;

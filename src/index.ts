@@ -39,6 +39,7 @@ import {
     BrioSpatialAudio as SpatialAudio,
     BrioAudioEmitter as AudioEmitter,
 } from "./audio/BrioSpatialAudio";
+import { BrioMusicPlayer as MusicPlayer } from "./audio/BrioMusicPlayer";
 import { BrioLight as Light } from "./objects/BrioLight";
 import { BrioUI as UI } from "./ui/BrioUI";
 import { BrioStateStore as StateStore } from "./ui/BrioStateStore";
@@ -123,7 +124,14 @@ export type {
     PlayTogetherConfig,
     BrioAudioOptions,
 } from "./assets/BrioAudio";
-export type { AudioBusName } from "./audio/BrioAudioMixer";
+export type {
+    AudioBusName,
+    BrioBusOptions,
+    BrioDuckOptions,
+    BrioVoiceCounts,
+    BrioVoiceStats,
+} from "./audio/BrioAudioMixer";
+export type { BrioMusicOptions } from "./audio/BrioMusicPlayer";
 export type {
     BrioSpatialSoundOptions,
     BrioAudioListenerPose,
@@ -359,6 +367,7 @@ export {
     AudioMixer as BrioAudioMixer,
     SpatialAudio as BrioSpatialAudio,
     AudioEmitter as BrioAudioEmitter,
+    MusicPlayer as BrioMusicPlayer,
     UI as BrioUI,
     StateStore as BrioStateStore,
     StateRegistry as BrioStateRegistry,
@@ -450,6 +459,7 @@ const Brio = {
     AudioMixer,
     SpatialAudio,
     AudioEmitter,
+    MusicPlayer,
     UI,
     StateStore,
     StateRegistry,

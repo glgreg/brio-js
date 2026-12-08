@@ -13,7 +13,8 @@ import { BrioMouse } from "../input/BrioMouse";
 import { BrioTouch } from "../input/BrioTouch";
 import { BrioGamepad } from "../input/BrioGamepad";
 import { BrioInputMap } from "../input/BrioInputMap";
-import { BrioSpatialAudio } from "../audio/BrioSpatialAudio";
+import { BrioSpatialAudio, type BrioAudioEmitterState } from "../audio/BrioSpatialAudio";
+import { BrioMusicPlayer } from "../audio/BrioMusicPlayer";
 import { BrioUI } from "../ui/BrioUI";
 import type { BrioStateRegistry } from "../ui/BrioStateRegistry";
 import { BrioCamera2D } from "../cameras/BrioCamera2D";
@@ -214,6 +215,8 @@ interface GameStateCapture {
     tileMaps: Array<{ map: BrioTileMap; tiles: Uint32Array }>;
     /** `game.random` state, so restoring replays the same random sequence. */
     random: Uint32Array;
+    /** Positional sounds playing at capture time, with how far in each was. */
+    audio: BrioAudioEmitterState[];
     /** Active scene at capture time and its own state (scenes own a separate `ECSWorld`). */
     scene?: { scene: BrioScene; state: BrioSceneState };
 }
@@ -532,6 +535,9 @@ export class BrioGame {
         width: () => this.#width,
         getAudio: (name: string) => this.#updater.getAudio(name),
     });
+    readonly #music: BrioMusicPlayer = new BrioMusicPlayer((name: string) =>
+        this.#updater.getAudio(name),
+    );
     readonly #collisions2D = new CollisionEventSystem<BrioObject2D>(
         isColliding2D,
         colliderExtent2D,
@@ -1331,6 +1337,20 @@ export class BrioGame {
     }
 
     /**
+     * Background music: one current track with crossfades (`play(audio, { fade })`) and intro loops
+     * (`loopStart`, `loopEnd`).
+     *
+     * @example
+     * ```ts
+     * game.music.play("aud_town", { loopStart: 4.2 });
+     * game.music.play("aud_battle", { fade: 1.5 });
+     * ```
+     */
+    public get music(): BrioMusicPlayer {
+        return this.#music;
+    }
+
+    /**
      * The contract with the game's interface (ADR 0008): requests from the interface (`onRequest`, `send`), notices
      * to it (`notify`, `onNotice`) and the state stores (`state`). Requests run at the start of a frame; store
      * listeners and notices after it.
@@ -1959,6 +1979,8 @@ export class BrioGame {
         this.#runSystems("preRender", deltaTime);
         this.#playbackCommands();
         this.#spatialAudio.update();
+        // Ranked after the emitters measured their distances for this frame
+        BrioAudioMixer.updateVoices();
         this.renderFrame();
         if (interpolating) this.#restoreInterpolation();
 
@@ -2766,6 +2788,7 @@ export class BrioGame {
             objects3D,
             parts3D,
             random: this.#random.state,
+            audio: this.#spatialAudio.captureState(),
             scene,
             tileMaps,
         };
@@ -2851,6 +2874,8 @@ export class BrioGame {
         for (const { map, tiles } of state.tileMaps) {
             if (this.#assets.tileMaps.get(map.name) === map) map.restoreTiles(tiles);
         }
+        // Last, so sounds that follow objects find them registered again
+        this.#spatialAudio.restoreState(state.audio);
     }
 
     /**
@@ -3018,6 +3043,7 @@ export class BrioGame {
 
         // Silencing this session's sounds, then releasing the mixer hold taken by pause()
         this.#spatialAudio.stopAll();
+        this.#music.stopAll();
         // Interface registrations end with the session; persisted stores write their pending changes
         void this.#ui.dispose();
         this.#assets.audios.forEach(stopAudio);

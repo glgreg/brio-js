@@ -208,7 +208,7 @@ node e2e/serve.mjs 8080   # zero-dependency static server; then open http://loca
 | **Collisions** | Colliders (`BrioCollision.addRectangle` / `addCircle`) raise `onCollisionEnter` / `onCollisionStay` / `onCollisionExit` once per frame; `BrioCollision.resolveCollision()` separates solid objects. |
 | **Input** | `game.input` maps actions to keys, mouse buttons, gamepad buttons and sticks, and touch; bindings can be changed and saved at runtime. |
 | **Tile maps** | `BrioTileMap` (hand-made grids, CSV or Tiled JSON) renders from a `BrioSpriteSheet` in cached chunks and builds merged colliders. |
-| **Audio** | `BrioAudio` plays through `BrioAudioMixer` buses (`master`, `bgm`, `sfx`) and unlocks on the first click or key press. |
+| **Audio** | `BrioAudio` plays through `BrioAudioMixer` buses (`master`, `bgm`, `sfx`, and your own with `addBus`) and unlocks on the first click or key press. A voice budget keeps the loudest sounds playing and the rest virtual. |
 
 </details>
 
@@ -252,7 +252,7 @@ versions (see the breaking changes in [`CHANGELOG.md`](./CHANGELOG.md)).
 | Text, tile maps (Tiled JSON / CSV), input map, high-DPI and fit-to-window | New in v0.2 |
 | Lights | Directional, ambient, and hemisphere in v0.2; point/spot lights, PBR, and shadows are on `develop` for the next release (see [`CHANGELOG.md`](./CHANGELOG.md)) |
 | glTF / GLB / OBJ | Static meshes and textures; skinning and animation are planned |
-| Web Audio | Buses, autoplay unlock, positional 2D and 3D sound with directional cones (on `develop`) |
+| Web Audio | Buses (custom too), autoplay unlock, positional 2D and 3D sound with directional cones, music crossfades and ducking, a voice budget with virtual voices (on `develop`) |
 | WebGPU backend | Planned for v0.3 |
 | Interface | State stores, requests and notices, DOM roots over the canvas, touch controls, and a dialogue runner with text reveal (on `develop`); canvas widgets and the React package are planned |
 | Particles | Planned |

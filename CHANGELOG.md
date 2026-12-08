@@ -15,6 +15,17 @@ While the major version is `0`, minor releases may include breaking changes.
   `BrioTextReveal` shows a line over game time (characters per second, pauses after punctuation, `skip()`,
   `seek()`) into a `BrioText` or a DOM element, and `parseTextMarkup()` reads `[color]`, `[b]`, `[i]` and `[pause]`.
   New example `examples/2d-visual-novel`.
+- Voice budget and custom buses (S-02): at most `BrioAudioMixer.voiceBudget` (32 by default) sounds play through
+  source nodes at once. Over it, the sounds of lowest `priority` (`BrioAudio` option and property, or the emitter
+  option), then the quietest (volume, bus volumes and distance), become virtual: they keep their place in time and play
+  again from there when they rank within the budget, and virtual one-shots end when their sound would have. Music
+  ranks above effects. `BrioAudioMixer.addBus("ambience", { parent: "sfx" })` adds a bus with volume, mute and ducking
+  like the default ones; `BrioAudioMixer.voiceStats` counts real and virtual voices per bus, and `audio.realVoices`
+  counts an audio's. Positional sounds are part of checkpoints, snapshots and `restart()`: they play again from the
+  time they had reached.
+- Music (S-03): `game.music.play(audio, { fade, loopStart, loopEnd, volume })` crossfades from the current track,
+  plays an intro once and then loops the region between `loopStart` and `loopEnd`, and `game.music.stop(fade)` fades
+  out. `BrioAudioMixer.duck("bgm", { by: "sfx", amount, attack, release })` lowers one bus while another plays.
 - Interface contract (U-01, ADR 0008): `game.state.define(name, { defaults, tier, version, migrate })` creates a
   state store whose immutable snapshot keeps its identity until a value changes and whose listeners run at most once
   per frame, after `update()` (`subscribe`, `subscribe(key)`, and `subscribeFrame(key)` with the value for per-frame
@@ -139,6 +150,8 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Fixed
 
+- Without Web Audio, pausing the game pauses the `HTMLAudioElement` fallback too, and resuming restarts only the
+  sounds that were playing.
 - A touch shorter than one frame reaches `BrioInputMap` touch bindings: the touch controller latches the start of a
   touch until the end of the frame.
 - `BrioStorage.db` writes resolve once the transaction has committed, not when the request succeeds, and a

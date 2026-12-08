@@ -1,4 +1,4 @@
-import { AudioBusName, BrioAudioMixer } from "../audio/BrioAudioMixer";
+import { AudioBusName, BrioAudioMixer, type BrioBudgetVoice } from "../audio/BrioAudioMixer";
 
 /**
  * Configures a custom starting timestamp (in seconds) for a named `BrioAudio` inside `BrioAudio.playTogether()`.
@@ -31,24 +31,36 @@ export interface PlayTogetherConfig {
  * Options for creating a `BrioAudio`.
  */
 export interface BrioAudioOptions {
-    /** Mixer bus the audio plays through (`"sfx"` by default; use `"bgm"` for music). */
+    /** Mixer bus the audio plays through (`"sfx"` by default; `"bgm"` for music, or a bus from `BrioAudioMixer.addBus()`). */
     bus?: Exclude<AudioBusName, "master">;
     /** Per-audio volume in `[0, 1]` (defaults to `1`), multiplied by the bus and master volumes. */
     volume?: number;
     /** Maximum overlapping `play()` voices; the oldest is stopped when exceeded (defaults to `16`). */
     maxVoices?: number;
+    /**
+     * Rank of the audio's voices under the mixer's real-voice budget (`BrioAudioMixer.voiceBudget`): a voice of a
+     * higher priority keeps its source node before any voice of a lower one, whatever their volumes.
+     * @default 0
+     */
+    priority?: number;
 }
 
-/** One playing `AudioBufferSourceNode` (Web Audio mode). */
-interface Voice {
-    source: AudioBufferSourceNode;
-    /** `AudioContext.currentTime` when the source started. */
-    startedAt: number;
-    /** Buffer offset (seconds) the source started from. */
-    offset: number;
-    loop: boolean;
-    /** Runs once when the voice is stopped before its natural end (`stop()`, the voice limit, `dispose()`). */
-    onStop?: () => void;
+/**
+ * Loop region and start point of a routed voice.
+ *
+ * @internal
+ */
+export interface BrioRoutedVoiceOptions {
+    /** Seconds into the buffer where playback starts. */
+    readonly offset?: number;
+    /** Priority under the voice budget, instead of the audio's. */
+    readonly priority?: number;
+    /** Gain factor of the route (distance, cone, fades) for ranking under the voice budget; `1` when omitted. */
+    readonly audibility?: () => number;
+    /** Start of the looped region in seconds (the part before it plays once, as an intro). */
+    readonly loopStart?: number;
+    /** End of the looped region in seconds (`0` for the end of the buffer). */
+    readonly loopEnd?: number;
 }
 
 /**
@@ -57,6 +69,215 @@ interface Voice {
  * @internal
  */
 export type BrioRoutedVoice = object;
+
+/** Seconds into `buffer` that a voice started at `offset` reaches `elapsed` seconds later, loop region included. */
+function voicePosition(
+    buffer: AudioBuffer,
+    offset: number,
+    elapsed: number,
+    loop: boolean,
+    region: BrioRoutedVoiceOptions | undefined,
+): number {
+    const duration = buffer.duration;
+    const position = offset + Math.max(0, elapsed);
+    if (!loop) return Math.min(position, duration);
+    const loopEnd = region?.loopEnd;
+    const end = loopEnd !== undefined && loopEnd > 0 ? Math.min(loopEnd, duration) : duration;
+    if (position < end) return position;
+    const start = Math.min(Math.max(0, region?.loopStart ?? 0), end);
+    const length = end - start;
+    return length > 0 ? start + ((position - start) % length) : start;
+}
+
+/**
+ * One voice of a `BrioAudio` (Web Audio mode): a buffer source while real, a running clock while virtual (see
+ * `BrioAudioMixer.voiceBudget`).
+ */
+class Voice implements BrioBudgetVoice {
+    /** The playing source; `undefined` while the voice is virtual. */
+    source: AudioBufferSourceNode | undefined;
+    /** `AudioContext.currentTime` when `offset` was the position. */
+    startedAt: number = 0;
+    /** Buffer offset (seconds) at `startedAt`. */
+    offset: number = 0;
+    /** Runs once when the voice is stopped before its natural end (`stop()`, the voice limit, `dispose()`). */
+    onStop?: () => void;
+    /** Audio-clock time of a scheduled stop (a fade-out), kept for a source started again later. */
+    stopAt?: number;
+    readonly bus: AudioBusName;
+    readonly #audio: BrioAudio;
+    readonly #buffer: AudioBuffer;
+    readonly #input: AudioNode;
+    readonly #loop: boolean;
+    readonly #region: BrioRoutedVoiceOptions | undefined;
+    readonly #onEnded: () => void;
+    #live: boolean = true;
+
+    constructor(
+        audio: BrioAudio,
+        buffer: AudioBuffer,
+        input: AudioNode,
+        loop: boolean,
+        region: BrioRoutedVoiceOptions | undefined,
+        onEnded: () => void,
+    ) {
+        this.#audio = audio;
+        this.#buffer = buffer;
+        this.#input = input;
+        this.#loop = loop;
+        this.#region = region;
+        this.#onEnded = onEnded;
+        this.bus = audio.bus;
+    }
+
+    get loop(): boolean {
+        return this.#loop;
+    }
+
+    get priority(): number {
+        return this.#region?.priority ?? this.#audio.priority;
+    }
+
+    get isVirtual(): boolean {
+        return this.source === undefined;
+    }
+
+    /** Whether the voice has not ended. */
+    get isLive(): boolean {
+        return this.#live;
+    }
+
+    audibility(): number {
+        const route = this.#region?.audibility;
+        return (
+            this.#audio.volume * BrioAudioMixer.effectiveVolume(this.bus) * (route ? route() : 1)
+        );
+    }
+
+    /** Seconds into the buffer at audio-clock time `now`. */
+    position(now: number): number {
+        return voicePosition(
+            this.#buffer,
+            this.offset,
+            now - this.startedAt,
+            this.#loop,
+            this.#region,
+        );
+    }
+
+    /** Starts the voice: real when the budget admits it, else virtual from `offset`. */
+    begin(context: AudioContext, offset: number): void {
+        BrioAudioMixer.voiceStarted(this.bus);
+        this.offset = offset;
+        this.startedAt = context.currentTime;
+        if (BrioAudioMixer.admitVoice(this)) this.#play(context, offset);
+    }
+
+    virtualize(): void {
+        const source = this.source;
+        const context = BrioAudioMixer.context;
+        if (!source || !context) return;
+        const now = context.currentTime;
+        this.offset = this.position(now);
+        this.startedAt = now;
+        this.source = undefined;
+        source.onended = null;
+        try {
+            source.stop();
+        } catch {
+            // Already stopped
+        }
+        source.disconnect();
+    }
+
+    realize(): void {
+        const context = BrioAudioMixer.context;
+        if (this.source || !this.#live || !context) return;
+        if (this.expire()) return;
+        const now = context.currentTime;
+        const position = this.position(now);
+        this.offset = position;
+        this.startedAt = now;
+        this.#play(context, position);
+    }
+
+    expire(): boolean {
+        if (this.source || !this.#live) return false;
+        const now = BrioAudioMixer.context?.currentTime ?? 0;
+        const stopped = this.stopAt !== undefined && now >= this.stopAt;
+        const finished =
+            !this.#loop && this.offset + (now - this.startedAt) >= this.#buffer.duration;
+        if (!stopped && !finished) return false;
+        this.#end(true);
+        return true;
+    }
+
+    /** Stops the voice without running its natural-end callback (`onStop` runs instead). */
+    stop(): void {
+        if (!this.#live) return;
+        this.#end(false);
+    }
+
+    /** Ends the voice on the audio clock at `when` (a fade-out); it ends through its natural-end path. */
+    stopLater(when: number): void {
+        this.stopAt = when;
+        try {
+            this.source?.stop(when);
+        } catch {
+            // Already stopping
+        }
+    }
+
+    #play(context: AudioContext, offset: number): void {
+        const source = context.createBufferSource();
+        source.buffer = this.#buffer;
+        source.loop = this.#loop;
+        const region = this.#region;
+        if (this.#loop && region) {
+            if (region.loopStart !== undefined) source.loopStart = Math.max(0, region.loopStart);
+            if (region.loopEnd !== undefined) source.loopEnd = Math.max(0, region.loopEnd);
+        }
+        source.connect(this.#input);
+        source.onended = () => this.#end(true);
+        this.source = source;
+        source.start(0, Math.min(offset, Math.max(0, this.#buffer.duration - 1e-4)));
+        if (this.stopAt !== undefined) {
+            try {
+                source.stop(this.stopAt);
+            } catch {
+                // Already stopping
+            }
+        }
+    }
+
+    #end(natural: boolean): void {
+        if (!this.#live) return;
+        this.#live = false;
+        const source = this.source;
+        this.source = undefined;
+        if (source) {
+            source.onended = null;
+            if (!natural) {
+                try {
+                    source.stop();
+                } catch {
+                    // Already stopped
+                }
+            }
+            source.disconnect();
+        }
+        BrioAudioMixer.releaseVoice(this);
+        BrioAudioMixer.voiceEnded(this.bus);
+        if (natural) {
+            this.onStop = undefined;
+            this.#onEnded();
+        } else {
+            const onStop = this.onStop;
+            this.onStop = undefined;
+            onStop?.();
+        }
+    }
+}
 
 /** Calls `element.play()` and swallows the rejection browsers raise when autoplay is blocked. */
 function safePlay(element: HTMLAudioElement): void {
@@ -96,6 +317,7 @@ export class BrioAudio {
     #bus: Exclude<AudioBusName, "master">;
     #volume: number = 0;
     #maxVoices: number = 0;
+    #priority: number = 0;
 
     /** Decoded audio data (Web Audio mode). */
     #buffer?: AudioBuffer;
@@ -110,6 +332,7 @@ export class BrioAudio {
     #onPrimaryEnded?: () => void;
     #loaded: boolean = false;
     #unsubscribeVolume?: () => void;
+    #untrackElement?: () => void;
 
     static #emptyInstance?: BrioAudio;
 
@@ -133,6 +356,7 @@ export class BrioAudio {
         this.#bus = options.bus ?? "sfx";
         this.#volume = BrioAudio.#clampVolume(options.volume ?? 1);
         this.#maxVoices = Math.max(1, Math.floor(options.maxVoices ?? 16));
+        this.#priority = Number.isFinite(options.priority) ? options.priority! : 0;
     }
 
     /**
@@ -178,6 +402,7 @@ export class BrioAudio {
     public get element(): HTMLAudioElement {
         if (!this.#element) {
             this.#element = new Audio(this.#src);
+            this.#untrackElement = BrioAudioMixer.trackElement(this.#element);
             this.#applyElementVolume();
             this.#unsubscribeVolume = BrioAudioMixer.onVolumeChange(() =>
                 this.#applyElementVolume(),
@@ -186,7 +411,7 @@ export class BrioAudio {
         return this.#element;
     }
 
-    /** Mixer bus this audio plays through (`"sfx"` or `"bgm"`). */
+    /** Mixer bus this audio plays through (`"sfx"`, `"bgm"` or a bus from `BrioAudioMixer.addBus()`). */
     public get bus(): Exclude<AudioBusName, "master"> {
         return this.#bus;
     }
@@ -209,6 +434,17 @@ export class BrioAudio {
         this.#volume = BrioAudio.#clampVolume(value);
         if (this.#output) this.#output.gain.value = this.#volume;
         this.#applyElementVolume();
+    }
+
+    /**
+     * Rank of this audio's voices under the mixer's real-voice budget (`BrioAudioMixer.voiceBudget`): higher
+     * priorities keep their source nodes first. Takes effect for playing voices at the next ranking.
+     */
+    public get priority(): number {
+        return this.#priority;
+    }
+    public set priority(value: number) {
+        this.#priority = Number.isFinite(value) ? value : 0;
     }
 
     /** Whether the audio plays through the Web Audio API (decoded `AudioBuffer`) instead of `HTMLAudioElement`. */
@@ -256,6 +492,16 @@ export class BrioAudio {
      */
     public get activeVoices(): number {
         return this.#voices.length + (this.#primary ? 1 : 0);
+    }
+
+    /**
+     * Number of voices of this audio that play through a source node now: `activeVoices` minus the virtual ones
+     * (see `BrioAudioMixer.voiceBudget`).
+     */
+    public get realVoices(): number {
+        let count = this.#primary && !this.#primary.isVirtual ? 1 : 0;
+        for (const voice of this.#voices) if (!voice.isVirtual) count++;
+        return count;
     }
 
     /**
@@ -333,6 +579,8 @@ export class BrioAudio {
         const sound = this.element.cloneNode(true) as HTMLAudioElement;
         sound.loop = false;
         sound.volume = this.element.volume;
+        const untrack = BrioAudioMixer.trackElement(sound);
+        sound.addEventListener("ended", untrack, { once: true });
         safePlay(sound);
     }
 
@@ -491,10 +739,7 @@ export class BrioAudio {
         if (this.#buffer) {
             const voice = this.#primary;
             if (!voice) return;
-            const context = BrioAudioMixer.context!;
-            const duration = this.#buffer.duration || 1;
-            let offset = voice.offset + (context.currentTime - voice.startedAt);
-            offset = voice.loop ? offset % duration : Math.min(offset, duration);
+            const offset = voice.position(BrioAudioMixer.context!.currentTime);
             this.#paused = { offset, loop: voice.loop };
             this.#onPrimaryEnded = undefined;
             this.#stopPrimary(false);
@@ -574,6 +819,8 @@ export class BrioAudio {
         this.#loaded = false;
         this.#unsubscribeVolume?.();
         this.#unsubscribeVolume = undefined;
+        this.#untrackElement?.();
+        this.#untrackElement = undefined;
     }
 
     /** Starts the single-instance voice; `onEnded` runs when it finishes naturally (not on pause/stop). */
@@ -608,6 +855,7 @@ export class BrioAudio {
         loop: boolean,
         route: (output: AudioNode, context: AudioContext) => AudioNode,
         onEnd: () => void,
+        options: BrioRoutedVoiceOptions = {},
     ): BrioRoutedVoice | undefined {
         const context = BrioAudioMixer.context;
         if (!context || !this.#buffer) return undefined;
@@ -616,7 +864,7 @@ export class BrioAudio {
         }
         const input = route(this.#ensureOutput(context), context);
         const voice = this.#startVoice(
-            0,
+            Math.max(0, options.offset ?? 0),
             loop,
             () => {
                 const index = this.#voices.indexOf(voice!);
@@ -624,6 +872,7 @@ export class BrioAudio {
                 onEnd();
             },
             input,
+            options,
         );
         if (!voice) return undefined;
         voice.onStop = onEnd;
@@ -632,14 +881,32 @@ export class BrioAudio {
     }
 
     /**
+     * Seconds into the audio that a voice from `startRoutedVoice()` has reached (virtual voices included), or
+     * `undefined` once it ended.
+     *
+     * @internal
+     */
+    public routedVoicePosition(handle: BrioRoutedVoice): number | undefined {
+        const voice = handle as Voice;
+        const context = BrioAudioMixer.context;
+        if (!context || !voice.isLive) return undefined;
+        return voice.position(context.currentTime);
+    }
+
+    /**
      * Stops a voice from `startRoutedVoice()` (its `onEnd` runs). Does nothing for a voice that already ended.
      *
      * @internal
      */
-    public stopRoutedVoice(handle: BrioRoutedVoice): void {
+    public stopRoutedVoice(handle: BrioRoutedVoice, when?: number): void {
         const voice = handle as Voice;
         const index = this.#voices.indexOf(voice);
         if (index === -1) return;
+        if (when !== undefined && when > (BrioAudioMixer.context?.currentTime ?? 0)) {
+            // Scheduled on the audio clock (a fade-out): the voice ends through its natural-end path
+            voice.stopLater(when);
+            return;
+        }
         this.#voices.splice(index, 1);
         this.#stopVoice(voice);
     }
@@ -655,42 +922,28 @@ export class BrioAudio {
         return this.#output;
     }
 
-    /** Creates and starts a buffer source routed through `input` (this audio's gain by default) and its bus. */
+    /**
+     * Starts a voice routed through `input` (this audio's gain by default) and its bus: real when the mixer's voice
+     * budget admits it, virtual otherwise.
+     */
     #startVoice(
         offset: number,
         loop: boolean,
         onEnded: () => void,
         input?: AudioNode,
+        region?: BrioRoutedVoiceOptions,
     ): Voice | undefined {
         const context = BrioAudioMixer.context;
         if (!context || !this.#buffer) return undefined;
         const output = this.#ensureOutput(context);
-        const source = context.createBufferSource();
-        source.buffer = this.#buffer;
-        source.loop = loop;
-        source.connect(input ?? output);
-        const voice: Voice = { source, startedAt: context.currentTime, offset, loop };
-        source.onended = () => {
-            source.onended = null;
-            source.disconnect();
-            onEnded();
-        };
-        source.start(0, Math.min(offset, Math.max(0, this.#buffer.duration - 1e-4)));
+        const voice = new Voice(this, this.#buffer, input ?? output, loop, region, onEnded);
+        voice.begin(context, offset);
         return voice;
     }
 
     /** Stops `voice` without running its natural-end callback. */
     #stopVoice(voice: Voice): void {
-        const onStop = voice.onStop;
-        voice.onStop = undefined;
-        voice.source.onended = null;
-        try {
-            voice.source.stop();
-        } catch {
-            // Already stopped
-        }
-        voice.source.disconnect();
-        onStop?.();
+        voice.stop();
     }
 
     /** Applies the per-audio volume times the effective bus volume to the fallback element. */

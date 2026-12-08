@@ -86,7 +86,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-44 camera controllers | Pointer Lock done; controllers, follow, shake, render-target camera open | P-05 |
 | WP-45 input | Input map, injection and virtual controls done | U-02 for canvas-widget controls |
 | WP-46 physics | Open (D-21) | P-01 to P-04 |
-| WP-47 spatial audio | Positional audio done (S-01); budget, music and effects open | S-02 to S-04 |
+| WP-47 spatial audio | Positional audio (S-01), music (S-03) and the voice budget with custom buses (S-02) done; effects open | S-04 |
 | WP-48 profiler | Open | X-01 |
 | WP-49 to WP-51 demos | Lantern Courtyard and the showcase games exist; the three target demos do not | X-04 |
 | WP-52 benchmark, WP-53 release | Benchmark done; release open | F-03, X-03 |
@@ -808,7 +808,7 @@ Done: `src/audio/BrioSpatialAudio.ts` (`game.audio`, `BrioAudioEmitter`), tests 
 - Emitters play on the audio's own bus; a per-call bus waits for the custom buses of S-02.
 - Not done here: emitter state in checkpoints. Checkpoints hold no audio state at all today, and S-02 tracks voice time for virtual voices, so it is moved to S-02.
 
-#### S-02 Voice budget and buses `[ ]`
+#### S-02 Voice budget and buses `[x]`
 
 P1, M. Depends on S-01. Stones: `audio`.
 
@@ -820,13 +820,31 @@ P1, M. Depends on S-01. Stones: `audio`.
 
 Accept: 200 looping emitters with a budget of 32 produce at most 32 source nodes; a virtual voice resumes at the right offset.
 
-#### S-03 Music `[ ]`
+Done:
+
+- Every Web Audio voice of a `BrioAudio` is under the budget, not only emitters: `play()` bursts are what exhaust sources in practice. HTMLAudioElement fallback voices are not (no source nodes to save).
+- Ranking is priority, then audibility (audio volume, effective bus volume, and the emitter's volume times distance gain). Cones are left out of audibility: the panner applies them, and a cone estimate per emitter per frame was not worth its cost. Music voices take priority `max(audio.priority, 1000)`, so effects never take the music's source unless a game asks for it.
+- Hysteresis of 10%: a newcomer or a virtual voice of the same priority must be 10% louder to take a source, so equal voices do not churn. A new emitter is measured against the listener before its voice starts, so it is ranked by its real distance.
+- Ranking runs in `updateVoices()` each frame, after `game.audio.update()`; it does nothing while every voice is real and within budget, and sorts by insertion (voices change place little between frames). Admission when a voice starts is immediate, so the budget holds between frames too.
+- Virtual voices keep counting for ducking: they are playing, only without a source, and ducking should not flap with the budget.
+- Custom buses keep the defaults first, cannot be removed, and an unknown bus name warns once and plays through `master` instead of throwing, as a typo in a name should not stop a game.
+- Checkpoints hold positional sounds only (audio, target, position, options, time). Music and `play()` voices are not world state; a game that wants music in a save stores the track name in its own state.
+
+#### S-03 Music `[x]`
 
 P2, S. Design: WP-47, music part.
 
 - Crossfade between tracks, loop regions with an intro, ducking of one bus by another through gain automation, pause in the `HTMLAudioElement` fallback (known issue in `ROADMAP.md`).
 
 Accept: fake Web Audio tests of the gain ramps.
+
+Done: `src/audio/BrioMusicPlayer.ts` (`game.music`), `BrioAudioMixer.duck()`, and element tracking in the mixer for the fallback pause; tests in `tests/audio/BrioMusic.test.ts`. Decisions taken while building it:
+
+- One music player per game (`game.music`), one track at a time. A track is a `BrioAudio` (or its name) on its own bus, `bgm` by default as for any audio; the player adds a gain per voice for the fade, between the source and the audio's gain, through `startRoutedVoice()`.
+- The intro-then-loop shape uses `loopStart`/`loopEnd` of the buffer source: playback starts at 0 and loops the region, so no second asset or seam scheduling is needed.
+- The outgoing track is stopped with `source.stop(now + fade)` on the audio clock rather than a JS timer, so a fade finishes on time while the game is paused or the tab is hidden.
+- Ducking is a rule on the mixer (`duck(target, { by, amount, attack, release })`), counted per bus from voice start and end. While several rules apply to one bus the lowest amount wins, and bus volume changes keep the duck factor.
+- In the `HTMLAudioElement` fallback, crossfades and ducking are skipped: tracks switch at once, and the loop region is followed from `timeupdate`, which fires only a few times per second, so the loop point is approximate. `suspend()` pauses the elements that were playing and `resume()` restarts only those.
 
 #### S-04 Environment effects `[ ]`
 
