@@ -40,6 +40,10 @@ _Avoid_: Type, Category, Group (for this label)
 The spatial state of a 3D object, encompassing 3D position, scale, quaternion/Euler rotation, visibility, opacity, and local-to-world parent-child hierarchy.
 _Avoid_: Coordinates3D, Placement3D
 
+**Asset Id**:
+The small integer that `BrioAssetIdTable.shared` assigns to an asset name (sprite, mesh, material), stored in an entity's `visual` slot and used by the render path to find the asset without a string lookup. `0` means none.
+_Avoid_: Asset Handle, Asset Index
+
 **Snapshot**:
 A high-speed binary capture of a scene's complete entity and component state at a specific moment in time, used for instant checkpoints, scene restarts, or translation to persistent storage.
 _Avoid_: Cache, Dump, StringifiedState

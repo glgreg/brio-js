@@ -23,6 +23,14 @@ import { drawTileMaps } from "./BrioTileMapRenderer";
 
 type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
+/** Asset registry the render path reads by asset id (`BrioAssetMap` implements it). */
+export interface AssetsById<T> {
+    /** Asset registered under the name that `id` stands for in `BrioAssetIdTable.shared`. */
+    byId(id: number): T | undefined;
+}
+
+const NO_ASSETS: AssetsById<never> = { byId: () => undefined };
+
 /**
  * Renderable content consumed by `BrioCompositor` each frame: the layers, cameras, and 3D objects of
  * a `BrioGame` or of its active `BrioScene`, plus the `ECSWorld` whose dirty flags drive `"static"` layer caching.
@@ -126,8 +134,8 @@ function compareLayerOrder(a: BrioLayer, b: BrioLayer): number {
 export class BrioCompositor {
     readonly #sprites: BrioSpriteRenderer;
     #backend3D?: RenderBackend;
-    #meshes: ReadonlyMap<string, BrioMesh> = new Map();
-    #materials: ReadonlyMap<string, BrioMaterial> = new Map();
+    #meshes: AssetsById<BrioMesh> = NO_ASSETS;
+    #materials: AssetsById<BrioMaterial> = NO_ASSETS;
     readonly #defaultMaterial = new BrioMaterial("mat_brio_default", { color: "#9ca3af" });
     readonly #defaultCamera = new BrioCamera2D("cam_brio_default");
     readonly #defaultCameraList: BrioCamera2D[] = [this.#defaultCamera];
@@ -189,13 +197,13 @@ export class BrioCompositor {
      * Sets the backend and asset registries used by the 3D passes.
      *
      * @param backend Initialized `RenderBackend` (3D passes are skipped while `undefined`)
-     * @param meshes Mesh registry keyed by `BrioMesh.name`
-     * @param materials Material registry keyed by `BrioMaterial.name`
+     * @param meshes Mesh registry indexed by asset id (`BrioAssetMap.byId`)
+     * @param materials Material registry indexed by asset id
      */
     public configure3D(
         backend: RenderBackend | undefined,
-        meshes: ReadonlyMap<string, BrioMesh>,
-        materials: ReadonlyMap<string, BrioMaterial>,
+        meshes: AssetsById<BrioMesh>,
+        materials: AssetsById<BrioMaterial>,
     ): void {
         this.#backend3D = backend;
         this.#meshes = meshes;
@@ -607,11 +615,11 @@ export class BrioCompositor {
         const opacity = parentOpacity * obj.transform.opacity;
         if (opacity <= 0) return;
         if (obj.mesh) {
-            const mesh = this.#meshes.get(obj.mesh);
+            const mesh = this.#meshes.byId(obj.meshId);
             if (mesh) {
                 const world = obj.transform.worldMatrix;
                 if (this.#isMeshVisible(mesh, world, camera)) {
-                    const material = this.#materials.get(obj.material) ?? this.#defaultMaterial;
+                    const material = this.#materials.byId(obj.materialId) ?? this.#defaultMaterial;
                     backend.renderMesh3D(
                         mesh,
                         material,

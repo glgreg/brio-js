@@ -1,4 +1,9 @@
-import { ComponentStorage, DirtyFlag, VISUAL_VISIBILITY_OFFSET } from "../ecs/ComponentStorage";
+import {
+    ComponentStorage,
+    DirtyFlag,
+    VISUAL_VISIBILITY_OFFSET,
+    type VisualSlotOwner,
+} from "../ecs/ComponentStorage";
 import { clamp } from "../math/BrioMath";
 import { BrioQuat, BrioVec3, Mat4, Matrix4, Quat, Quaternion, Vec3, Vector3 } from "../math/index";
 
@@ -89,6 +94,7 @@ export class BrioTransform3D implements Transform3D {
 
     #ecsStorage?: ComponentStorage;
     #entityId: number = -1;
+    #visualOwner?: VisualSlotOwner;
 
     /**
      * Creates a new `BrioTransform3D` instance.
@@ -176,6 +182,7 @@ export class BrioTransform3D implements Transform3D {
             buf[base + 14] = this.#depth;
             storage.visual[vis] = this.#visibility ? 1 : 0;
         }
+        this.#visualOwner?.writeVisualSlot(storage.visual, storage.getVisualOffset(entityId));
         return this;
     }
 
@@ -203,6 +210,36 @@ export class BrioTransform3D implements Transform3D {
         this.#ecsStorage = undefined;
         this.#entityId = -1;
         return this;
+    }
+
+    /**
+     * Registers the object whose asset ids and flags share this transform's `visual` slot; its `writeVisualSlot`
+     * runs on every `bindECS`.
+     *
+     * @internal
+     */
+    public attachVisualOwner(owner: VisualSlotOwner): void {
+        this.#visualOwner = owner;
+    }
+
+    /**
+     * `visual` buffer of the slot this transform is bound to (`undefined` while unbound).
+     *
+     * @internal
+     */
+    public get visualBuffer(): Uint32Array | undefined {
+        return this.#entityId >= 0 ? this.#ecsStorage?.visual : undefined;
+    }
+
+    /**
+     * Start index of this transform's slot in `visualBuffer` (`-1` while unbound).
+     *
+     * @internal
+     */
+    public get visualOffset(): number {
+        return this.#ecsStorage && this.#entityId >= 0
+            ? this.#ecsStorage.getVisualOffset(this.#entityId)
+            : -1;
     }
 
     /** Whether this transform is currently bound to an ECS slot. */

@@ -59,6 +59,9 @@ While the major version is `0`, minor releases may include breaking changes.
 - `transform.getWorldPosition(out)` on `BrioTransform2D`, allocation-free.
 - `e2e/heap.spec.ts`: an allocation budget for the game loop, and `e2e/tools/profile-allocations.mjs` to find
   allocation sites.
+- Asset ids in the ECS `visual` buffer (WP-07): `BrioAssetIdTable` interns sprite, mesh and material names
+  (`BrioAssetIdTable.shared`, id `0` for none); `BrioObject2D.spriteId`, `BrioObject3D.meshId` and `materialId`
+  expose them, and `VisualFlag` names the flag bits (flip X and Y, cast and receive shadow).
 
 ### Changed
 
@@ -73,6 +76,10 @@ While the major version is `0`, minor releases may include breaking changes.
   position (D-19).
 - The canvas claims touch gestures (`touch-action: none`), so dragging on a game no longer scrolls or zooms the page.
 - The Canvas2D fallback lights triangles with world-space normals (rotated objects used to keep their lighting).
+- The render path resolves sprites, meshes and materials by asset id instead of a `Map` lookup by name per object:
+  `game.assets.sprites`, `meshes` and `materials` are `BrioAssetMap`s, still plain `Map`s by name.
+- A bound object keeps `flip`, `castShadow`, `receiveShadow` and its asset ids in its ECS slot; a direct write
+  such as `transform.flip.x = true` now also redraws a cached `"static"` layer.
 
 ### Fixed
 

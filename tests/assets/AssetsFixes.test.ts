@@ -9,6 +9,7 @@ import { OBJLoader } from "../../src/assets/loaders/OBJLoader";
 import { configureModelLoaderLimits, ModelLimitError } from "../../src/assets/loaders/limits";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioSprite } from "../../src/assets/BrioSprite";
+import { BrioAssetMap } from "../../src/game/BrioAssetMap";
 import { BrioSpriteSheet } from "../../src/assets/BrioSpriteSheet";
 import { BrioAtlas } from "../../src/assets/BrioAtlas";
 import { TextureRegistry } from "../../src/assets/BrioTexture";
@@ -280,7 +281,7 @@ describe("Sprite source rectangles", () => {
         const game = { scale: 1, rendering: { mode: "smooth", smoothness: "high" } };
         const renderer = new BrioSpriteRenderer(
             game as any,
-            { sprites } as any,
+            { sprites: new BrioAssetMap(sprites) } as any,
             ctx,
             1,
             640,

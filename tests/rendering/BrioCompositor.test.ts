@@ -231,6 +231,32 @@ describe("BrioCompositor integration in BrioGame", () => {
         expect(renderMesh.mock.calls[0][1].name).toBe("mat_red");
     });
 
+    it("resolves meshes and materials by asset id, without a string lookup per object (WP-07)", async () => {
+        const game = new BrioGame(640, 480, container, "3d");
+        game.preload(() => [
+            BrioMesh.createBox("mesh_box", 1, 1, 1),
+            new BrioMaterial("mat_red", { color: "#ff0000" }),
+            new BrioMaterial("mat_blue", { color: "#0000ff" }),
+        ]);
+        await game.ready();
+        const crate = game.addObject(new BrioObject3D("obj_crate", "mesh_box", "mat_red"));
+        game.addCamera(new BrioCamera3D("cam_3d", { position: { x: 0, y: 0, z: 5 } }));
+        game.renderFrame();
+
+        const renderMesh = vi.spyOn(game.renderBackend!, "renderMesh3D");
+        const mapGet = vi.spyOn(Map.prototype, "get");
+        game.renderFrame();
+        const keys = mapGet.mock.calls.map((c) => c[0]);
+        mapGet.mockRestore();
+        expect(renderMesh).toHaveBeenCalledTimes(1);
+        expect(keys).not.toContain("mesh_box");
+        expect(keys).not.toContain("mat_red");
+
+        crate.material = "mat_blue";
+        game.renderFrame();
+        expect(renderMesh.mock.calls[1][1].name).toBe("mat_blue");
+    });
+
     it("composes the active BrioScene after the game content", () => {
         const game = new BrioGame(640, 480, container);
         const main = contexts[0];

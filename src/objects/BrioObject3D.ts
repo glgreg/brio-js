@@ -1,3 +1,11 @@
+import { BrioAssetIdTable } from "../ecs/BrioAssetIdTable";
+import {
+    VISUAL_ASSET_OFFSET,
+    VISUAL_FLAGS_OFFSET,
+    VISUAL_MATERIAL_OFFSET,
+    VisualFlag,
+    type VisualSlotOwner,
+} from "../ecs/ComponentStorage";
 import { CollisionListener, CollisionListeners } from "../physics/BrioCollisionEvents";
 import { Vec3 } from "../math/vec3";
 import { CollisionColliderType } from "./BrioObject2D";
@@ -61,10 +69,14 @@ function copyCollision3D(collision: Collision3DType | undefined): Collision3DTyp
  * crate.addCollider3D("box", "solid", { x: 0, y: 0, z: 0 }, { x: 2, y: 2, z: 2 });
  * ```
  */
-export class BrioObject3D {
+export class BrioObject3D implements VisualSlotOwner {
     #name: string;
     #mesh: string;
     #material: string;
+    #meshId: number = 0;
+    #materialId: number = 0;
+    #castShadow: boolean = true;
+    #receiveShadow: boolean = true;
     #transform: BrioTransform3D = new BrioTransform3D();
     #entityId: number = -1;
     #parent?: BrioObject3D;
@@ -76,10 +88,24 @@ export class BrioObject3D {
      * objects apart in collision callbacks without parsing names.
      */
     public tag: string = "";
+
     /** Whether this object casts shadows from a shadow-casting directional light (defaults to `true`). */
-    public castShadow: boolean = true;
+    public get castShadow(): boolean {
+        return this.#castShadow;
+    }
+    public set castShadow(value: boolean) {
+        this.#castShadow = value;
+        this.#writeFlags();
+    }
+
     /** Whether shadows are drawn on this object (defaults to `true`). */
-    public receiveShadow: boolean = true;
+    public get receiveShadow(): boolean {
+        return this.#receiveShadow;
+    }
+    public set receiveShadow(value: boolean) {
+        this.#receiveShadow = value;
+        this.#writeFlags();
+    }
 
     /** Collision listeners of this object (`undefined` until one is registered). */
     #collisionListeners?: CollisionListeners<BrioObject3D>;
@@ -182,7 +208,10 @@ export class BrioObject3D {
         this.#name = name;
         this.#mesh = mesh;
         this.#material = material;
+        this.#meshId = BrioAssetIdTable.shared.intern(mesh);
+        this.#materialId = BrioAssetIdTable.shared.intern(material);
         this.#transform.depth = Math.round(Math.abs(depth));
+        this.#transform.attachVisualOwner(this);
     }
 
     /** Unique identifier of this `BrioObject3D`. */
@@ -201,6 +230,17 @@ export class BrioObject3D {
     }
     public set mesh(value: string) {
         this.#mesh = value;
+        this.#meshId = BrioAssetIdTable.shared.intern(value);
+        const visual = this.#transform.visualBuffer;
+        if (visual) visual[this.#transform.visualOffset + VISUAL_ASSET_OFFSET] = this.#meshId;
+    }
+
+    /**
+     * Id of `mesh` in `BrioAssetIdTable.shared` (`0` for no mesh). The render path resolves the mesh through it, and
+     * a bound object keeps it in its ECS `visual` slot.
+     */
+    public get meshId(): number {
+        return this.#meshId;
     }
 
     /** Name of the 3D `BrioMaterial` asset attached to this entity. */
@@ -209,6 +249,43 @@ export class BrioObject3D {
     }
     public set material(value: string) {
         this.#material = value;
+        this.#materialId = BrioAssetIdTable.shared.intern(value);
+        const visual = this.#transform.visualBuffer;
+        if (visual)
+            visual[this.#transform.visualOffset + VISUAL_MATERIAL_OFFSET] = this.#materialId;
+    }
+
+    /** Id of `material` in `BrioAssetIdTable.shared` (`0` for no material), kept like `meshId`. */
+    public get materialId(): number {
+        return this.#materialId;
+    }
+
+    /**
+     * Writes the mesh and material ids and the shadow flags into the ECS `visual` slot this object's transform was
+     * bound to.
+     *
+     * @internal
+     */
+    public writeVisualSlot(visual: Uint32Array, offset: number): void {
+        visual[offset + VISUAL_ASSET_OFFSET] = this.#meshId;
+        visual[offset + VISUAL_MATERIAL_OFFSET] = this.#materialId;
+        visual[offset + VISUAL_FLAGS_OFFSET] = this.#flagBits(visual[offset + VISUAL_FLAGS_OFFSET]);
+    }
+
+    #flagBits(current: number): number {
+        const shadowBits = VisualFlag.CAST_SHADOW | VisualFlag.RECEIVE_SHADOW;
+        return (
+            (current & ~shadowBits) |
+            (this.#castShadow ? VisualFlag.CAST_SHADOW : 0) |
+            (this.#receiveShadow ? VisualFlag.RECEIVE_SHADOW : 0)
+        );
+    }
+
+    #writeFlags(): void {
+        const visual = this.#transform.visualBuffer;
+        if (!visual) return;
+        const at = this.#transform.visualOffset + VISUAL_FLAGS_OFFSET;
+        visual[at] = this.#flagBits(visual[at]);
     }
 
     /** Numeric entity ID allocated in `ECSWorld` (`-1` if unbound). */
@@ -342,8 +419,8 @@ export class BrioObject3D {
      * @param state State captured from this object
      */
     public restoreState(state: BrioObject3DState): void {
-        this.#mesh = state.mesh;
-        this.#material = state.material;
+        this.mesh = state.mesh;
+        this.material = state.material;
         this.tag = state.tag;
         this.collision = copyCollision3D(state.collision);
         for (let i = this.#children.length - 1; i >= 0; i--) {

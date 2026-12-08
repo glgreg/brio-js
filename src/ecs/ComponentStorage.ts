@@ -52,6 +52,48 @@ export const VISUAL_STRIDE = 4;
 export const VISUAL_VISIBILITY_OFFSET = 2;
 
 /**
+ * Index inside an entity's `visual` stride that holds the id of its drawn asset in `BrioAssetIdTable.shared`: the
+ * sprite of a `BrioObject2D`, the mesh of a `BrioObject3D` (`0` for none).
+ */
+export const VISUAL_ASSET_OFFSET = 0;
+
+/**
+ * Index inside an entity's `visual` stride that holds the id of its material in `BrioAssetIdTable.shared` (`0` for
+ * none, and always `0` for 2D objects).
+ */
+export const VISUAL_MATERIAL_OFFSET = 1;
+
+/** Index inside an entity's `visual` stride that holds its `VisualFlag` bits. */
+export const VISUAL_FLAGS_OFFSET = 3;
+
+/**
+ * Object that keeps its asset ids and flags in the `visual` slot of the entity its transform is bound to.
+ * `BrioTransform2D` and `BrioTransform3D` call `writeVisualSlot` on every `bindECS`.
+ *
+ * @internal
+ */
+export interface VisualSlotOwner {
+    /** Writes the owner's asset ids and flags into `visual`, starting at `offset`. */
+    writeVisualSlot(visual: Uint32Array, offset: number): void;
+}
+
+/**
+ * Bits of the `VISUAL_FLAGS_OFFSET` slot. Bits 0 to 7 are reserved for engine flags (frustum culling and the like);
+ * bits 8 to 31 are reserved for a layer mask.
+ */
+export enum VisualFlag {
+    NONE = 0,
+    /** 2D: mirrored horizontally. */
+    FLIP_X = 1 << 0,
+    /** 2D: mirrored vertically. */
+    FLIP_Y = 1 << 1,
+    /** 3D: casts shadows. */
+    CAST_SHADOW = 1 << 2,
+    /** 3D: receives shadows. */
+    RECEIVE_SHADOW = 1 << 3,
+}
+
+/**
  * Bit flags describing which spatial transform buffers a `ComponentStorage` allocates.
  * Stored in binary snapshots so a snapshot is only restored into a compatible storage layout.
  */
@@ -352,6 +394,8 @@ export class ComponentStorage {
         const v = entityId * VISUAL_STRIDE;
         this.visual.fill(0, v, v + VISUAL_STRIDE);
         this.visual[v + VISUAL_VISIBILITY_OFFSET] = 1; // default visibility = true
+        // Defaults of a new 3D object (shadows on); bound objects overwrite the slot with their own state
+        this.visual[v + VISUAL_FLAGS_OFFSET] = VisualFlag.CAST_SHADOW | VisualFlag.RECEIVE_SHADOW;
     }
 
     /**
