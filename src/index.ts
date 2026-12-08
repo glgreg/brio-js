@@ -35,6 +35,10 @@ import { BrioCamera2D as Camera2D } from "./cameras/BrioCamera2D";
 import { BrioCamera3D as Camera3D } from "./cameras/BrioCamera3D";
 import { BrioAudio as Audio } from "./assets/BrioAudio";
 import { BrioAudioMixer as AudioMixer } from "./audio/BrioAudioMixer";
+import {
+    BrioSpatialAudio as SpatialAudio,
+    BrioAudioEmitter as AudioEmitter,
+} from "./audio/BrioSpatialAudio";
 import { BrioLight as Light } from "./objects/BrioLight";
 import { BrioRandom as Random } from "./math/BrioRandom";
 import {
@@ -107,6 +111,12 @@ export type {
     BrioAudioOptions,
 } from "./assets/BrioAudio";
 export type { AudioBusName } from "./audio/BrioAudioMixer";
+export type {
+    BrioSpatialSoundOptions,
+    BrioAudioListenerPose,
+    BrioAudioListenerSource,
+    BrioSpatialTarget,
+} from "./audio/BrioSpatialAudio";
 export type { BrioLightType, BrioLightOptions } from "./objects/BrioLight";
 export type { LightingEnvironment } from "./rendering/lighting";
 export type { BrioRandomSeed } from "./math/BrioRandom";
@@ -264,6 +274,8 @@ export {
     Camera3D as BrioCamera3D,
     Audio as BrioAudio,
     AudioMixer as BrioAudioMixer,
+    SpatialAudio as BrioSpatialAudio,
+    AudioEmitter as BrioAudioEmitter,
     Light as BrioLight,
     Random as BrioRandom,
     configureModelLoaderLimits,
@@ -342,6 +354,8 @@ const Brio = {
     Camera3D,
     Audio,
     AudioMixer,
+    SpatialAudio,
+    AudioEmitter,
     Light,
     Random,
     Collision,

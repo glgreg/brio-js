@@ -86,7 +86,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-44 camera controllers | Pointer Lock done; controllers, follow, shake, render-target camera open | P-05 |
 | WP-45 input | Input map and injection done; virtual controls open | U-06 |
 | WP-46 physics | Open (D-21) | P-01 to P-04 |
-| WP-47 spatial audio | Open | S-01 to S-04 |
+| WP-47 spatial audio | Positional audio done (S-01); budget, music and effects open | S-02 to S-04 |
 | WP-48 profiler | Open | X-01 |
 | WP-49 to WP-51 demos | Lantern Courtyard and the showcase games exist; the three target demos do not | X-04 |
 | WP-52 benchmark, WP-53 release | Benchmark done; release open | F-03, X-03 |
@@ -746,7 +746,7 @@ Accept: decided when picked.
 
 ### Track S: sound
 
-#### S-01 Positional audio `[ ]`
+#### S-01 Positional audio `[x]`
 
 P1, M. Design: WP-47, extended. Stones: `audio`, `assets`, `objects`.
 
@@ -766,6 +766,14 @@ scene.audio.listener = camera;       // default: the first active camera of the 
 
 Engine: emitters, listener, update. Developer: ranges and which sounds are positional. Accept: fake Web Audio tests for both listener paths; a browser test that a source moving left to right changes the panner position.
 
+Done: `src/audio/BrioSpatialAudio.ts` (`game.audio`, `BrioAudioEmitter`), tests in `tests/audio/BrioSpatialAudio.test.ts` (both listener and panner paths, 2D, cones, fallback) and `e2e/spatial-audio.spec.ts` (real `PannerNode` and `StereoPannerNode` in Chromium). Decisions taken while building it:
+
+- The attachment is `game.audio.playOn(object, audio, options)` rather than an `object.audio` property, so objects need no reference to the game. The listener is per game (`game.audio.listener`), since a page has one `AudioContext` listener; its default reads the active scene's cameras first.
+- In 2D, distances are world pixels, so `refDistance` defaults to 100 there; with the platform's 1, a sound 100 pixels away would be nearly silent. 3D keeps the platform defaults.
+- The forward axis of an emitter is the object's local -Z (the camera convention), overridable with the `forward` option.
+- Emitters play on the audio's own bus; a per-call bus waits for the custom buses of S-02.
+- Not done here: emitter state in checkpoints. Checkpoints hold no audio state at all today, and S-02 tracks voice time for virtual voices, so it is moved to S-02.
+
 #### S-02 Voice budget and buses `[ ]`
 
 P1, M. Depends on S-01. Stones: `audio`.
@@ -773,6 +781,8 @@ P1, M. Depends on S-01. Stones: `audio`.
 - A global budget of real voices (default 32). Each voice has a `priority` and an audibility (gain after distance and bus volume). When the budget is exceeded, the least audible, lowest-priority voices become **virtual**: tracked in time but not played, and resumed when they become audible again. This is common practice in audio middleware; the implementation is original.
 - Custom buses: `BrioAudioMixer.addBus("ambience", { parent: "sfx" })`. `AudioBusName` widens from the three fixed names; the three stay as defaults.
 - `renderStats`-style counters: real and virtual voices, per bus.
+
+- Emitter state (sound, time, loop) restorable from checkpoints, moved here from S-01.
 
 Accept: 200 looping emitters with a budget of 32 produce at most 32 source nodes; a virtual voice resumes at the right offset.
 

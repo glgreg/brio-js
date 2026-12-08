@@ -67,7 +67,6 @@ Last updated: 2026-11-04 (v0.2.0).
 - PBR materials (metallic-roughness), image-based lighting, shadow maps, tone mapping, and GPU sprite batching.
 - glTF skinning and animation (`BrioAnimator3D`), tweens, and animation state machines.
 - 3D physics: collision resolution, rigid bodies, character controller, raycasts.
-- Positional audio (`PannerNode`) bound to `BrioCamera3D` / `BrioCamera2D`.
 - Particles, dialogue boxes, scene transitions.
 - Declarative scene documents (`BrioSceneDocument`) and the MCP server for agentic game authoring
   ([ADR-0006](./adr/0006-mcp-agentic-game-authoring.md)).

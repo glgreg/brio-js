@@ -13,6 +13,7 @@ import { BrioMouse } from "../input/BrioMouse";
 import { BrioTouch } from "../input/BrioTouch";
 import { BrioGamepad } from "../input/BrioGamepad";
 import { BrioInputMap } from "../input/BrioInputMap";
+import { BrioSpatialAudio } from "../audio/BrioSpatialAudio";
 import { BrioCamera2D } from "../cameras/BrioCamera2D";
 import { BrioCamera3D } from "../cameras/BrioCamera3D";
 import { BrioLayer } from "../core/BrioLayer";
@@ -514,6 +515,21 @@ export class BrioGame {
     #time: number = 0;
     /** Contact trackers behind `onCollisionEnter` / `onCollisionStay` / `onCollisionExit`. */
     readonly #systems = new BrioSystemScheduler();
+    readonly #spatialAudio: BrioSpatialAudio = new BrioSpatialAudio({
+        defaultListener: () => {
+            const scene = this.#activeScene?.compositorSource;
+            if (scene) {
+                if (scene.cameras3D.length > 0) return scene.cameras3D[0];
+                if (scene.cameras2D.length > 0) return scene.cameras2D[0];
+            }
+            const cameras3D = this.#assets.cameras3D.list;
+            if (cameras3D.length > 0) return cameras3D[0];
+            const cameras2D = this.#assets.cameras2D.list;
+            return cameras2D.length > 0 ? cameras2D[0] : undefined;
+        },
+        width: () => this.#width,
+        getAudio: (name: string) => this.#updater.getAudio(name),
+    });
     readonly #collisions2D = new CollisionEventSystem<BrioObject2D>(
         isColliding2D,
         colliderExtent2D,
@@ -1281,6 +1297,20 @@ export class BrioGame {
         return this.#input;
     }
 
+    /**
+     * Positional sound: `playAt()` a world point or `playOn()` an object, heard from `listener` (by default the
+     * first camera of the active scene, then of the game, 3D cameras first).
+     *
+     * @example
+     * ```ts
+     * game.audio.playAt("aud_explosion", { x: 400, y: 120 });
+     * const hum = game.audio.playOn(generator, "aud_hum", { loop: true, refDistance: 3, maxDistance: 40 });
+     * ```
+     */
+    public get audio(): BrioSpatialAudio {
+        return this.#spatialAudio;
+    }
+
     public get gamepad(): BrioGamepad {
         if (!this.#gamepadInstance) {
             throw this.#console.fatalError(
@@ -1879,6 +1909,7 @@ export class BrioGame {
         if (interpolating) this.#applyInterpolation();
         this.#runSystems("preRender", deltaTime);
         this.#playbackCommands();
+        this.#spatialAudio.update();
         this.renderFrame();
         if (interpolating) this.#restoreInterpolation();
 
@@ -2928,6 +2959,7 @@ export class BrioGame {
         }
 
         // Silencing this session's sounds, then releasing the mixer hold taken by pause()
+        this.#spatialAudio.stopAll();
         this.#assets.audios.forEach(stopAudio);
         this.#releaseAudio();
 
