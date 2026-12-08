@@ -39,6 +39,7 @@ import {
     BrioSpatialAudio as SpatialAudio,
     BrioAudioEmitter as AudioEmitter,
 } from "./audio/BrioSpatialAudio";
+import { BrioMusicPlayer as MusicPlayer } from "./audio/BrioMusicPlayer";
 import { BrioLight as Light } from "./objects/BrioLight";
 import { BrioRandom as Random } from "./math/BrioRandom";
 import {
@@ -110,7 +111,8 @@ export type {
     PlayTogetherConfig,
     BrioAudioOptions,
 } from "./assets/BrioAudio";
-export type { AudioBusName } from "./audio/BrioAudioMixer";
+export type { AudioBusName, BrioDuckOptions } from "./audio/BrioAudioMixer";
+export type { BrioMusicOptions } from "./audio/BrioMusicPlayer";
 export type {
     BrioSpatialSoundOptions,
     BrioAudioListenerPose,
@@ -276,6 +278,7 @@ export {
     AudioMixer as BrioAudioMixer,
     SpatialAudio as BrioSpatialAudio,
     AudioEmitter as BrioAudioEmitter,
+    MusicPlayer as BrioMusicPlayer,
     Light as BrioLight,
     Random as BrioRandom,
     configureModelLoaderLimits,
@@ -356,6 +359,7 @@ const Brio = {
     AudioMixer,
     SpatialAudio,
     AudioEmitter,
+    MusicPlayer,
     Light,
     Random,
     Collision,

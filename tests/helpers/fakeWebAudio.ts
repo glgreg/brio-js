@@ -1,6 +1,23 @@
 /** Minimal Web Audio API double: records the node graph and lets tests end sources manually. */
 export class FakeAudioParam {
+    /** Automation calls, in order: `["set", value, time]`, `["ramp", value, time]`, `["cancel", time]`. */
+    events: (string | number)[][] = [];
     constructor(public value = 1) {}
+    setValueAtTime(value: number, time: number): this {
+        this.events.push(["set", value, time]);
+        this.value = value;
+        return this;
+    }
+    /** Records the ramp; the value jumps to its target, as if the ramp had already run. */
+    linearRampToValueAtTime(value: number, time: number): this {
+        this.events.push(["ramp", value, time]);
+        this.value = value;
+        return this;
+    }
+    cancelScheduledValues(time: number): this {
+        this.events.push(["cancel", time]);
+        return this;
+    }
 }
 
 export class FakeNode {
@@ -94,8 +111,13 @@ export class FakeBufferSource extends FakeNode {
     start(when = 0, offset = 0): void {
         this.started = { when, offset };
     }
-    stop(): void {
-        this.stopped = true;
+    loopStart = 0;
+    loopEnd = 0;
+    /** Time passed to `stop(when)`; `stopped` is set only by an immediate stop. */
+    stopAt?: number;
+    stop(when?: number): void {
+        if (when !== undefined && when > 0) this.stopAt = when;
+        else this.stopped = true;
     }
     /** Simulates the natural end of playback. */
     finish(): void {
