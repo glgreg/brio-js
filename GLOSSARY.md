@@ -54,6 +54,14 @@ _Avoid_: Deferred Queue, Pending Changes
 
 **Snapshot**:
 A high-speed binary capture of a scene's complete entity and component state at a specific moment in time, used for instant checkpoints, scene restarts, or translation to persistent storage.
+
+**Storage Tier**:
+One place `BrioStorage` keeps data: `state` (memory), `session`, `local` (Web Storage), `db` (IndexedDB), `opfs` (origin private file system) or `file` (user-visible files).
+_Avoid_: Backend, Store (for the tier itself)
+
+**Storage Namespace (`BrioStorage.namespace(name)`)**:
+The storage tiers of one game, isolated from other games on the same origin by key prefix, database name and folder.
+_Avoid_: Profile, Bucket
 _Avoid_: Cache, Dump, StringifiedState
 
 ## Rendering, Cameras & Composition

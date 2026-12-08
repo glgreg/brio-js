@@ -75,7 +75,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-24 to WP-28 animation | Open | A-02 to A-06 |
 | WP-29 tweens, sprite animator | Done (D-13); state machine with WP-27 | T-06 |
 | WP-30 asset manager | `unloadAsset`, progress and reference counting on scene removal exist | C-01 |
-| WP-31 to WP-34 scenes, storage, saves | Open (D-15, D-16) | C-02 to C-05, U-01 |
+| WP-31 to WP-34 scenes, storage, saves | Storage v2 done (D-15, D-16); scenes and saves open | C-02, C-03, C-05, U-01 |
 | WP-35, WP-36 GPU 2D, 2D visuals | Open | T-01, T-02 |
 | WP-37 text | `BrioText` done; `FontFace` loading and bitmap fonts open | T-02 |
 | WP-38 tile maps | Chunks and Tiled import done; flips, animated tiles, several tilesets open (`ROADMAP.md`) | T-02 |
@@ -859,9 +859,16 @@ P1, M. Depends on C-01. Design: WP-31. Accept: as in WP-31.
 
 P2, S. Depends on C-02, R-06. Design: WP-32. Accept: as in WP-32.
 
-#### C-04 Storage v2 `[ ]`
+#### C-04 Storage v2 `[x]`
 
 P1, M. Design: WP-33. Fixes D-15, D-16. Accept: as in WP-33.
+
+Done: `src/storage/BrioStorage.ts`, `BrioStorageErrors.ts`, `BrioOPFSStorage.ts` and `BrioFileStorage.ts`. Fake IndexedDB tests in `tests/storage/BrioStorageV2.test.ts` cover commit timing, quota at commit and at `put`, batches, `versionchange` and namespaces. `e2e/storage.spec.ts` runs each adapter in Chromium: a real Web Storage quota failure, IndexedDB across a reload, OPFS with a simulated full disk (the previous file survives), download and file chooser, and `estimate()`. Decisions taken while building it:
+
+- The quota policy is global (`BrioStorage.quotaPolicy`, `"report"` by default), and every `set` returns `{ ok }`, so the default never throws into game code. Errors other than the quota still throw.
+- Namespaces use `brio@name:` for Web Storage keys, `brio_game_db@name` for the database and `brio@name` for the OPFS folder. The `@` keeps them out of the default tiers' `"brio:"` prefix, so `BrioStorage.local.clear()` leaves namespaces alone. Only the default tiers read keys written before prefixes existed.
+- OPFS writes use `createWritable()`, whose swap file replaces the target only on `close()`; that is the temp-file-and-rename behavior without a second file. Where the page cannot create writables (some Safari versions allow them only in workers), `opfs` uses the namespace's `db`.
+- Requests that hit `blocked` keep waiting; engine connections close on `versionchange`, so engine tabs do not block each other.
 
 #### C-05 Saves `[ ]`
 

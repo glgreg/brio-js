@@ -8,6 +8,12 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- Storage v2 (C-04): `BrioStorage.namespace(name)` gives a game its own `session`, `local`, `db` and `opfs`,
+  isolated from other games of the origin (D-16), with `db.migrateFrom(BrioStorage.db)` to move existing data.
+  `keys()` on every tier, `db.getMany()` and `db.setMany()` (one transaction). `BrioStorage.opfs` stores binary files
+  in the origin private file system (atomic replace, falling back to IndexedDB). `BrioStorage.file.exportFile()`
+  (save dialog or download) and `importFile()` (file picker), with native dialogs through
+  `PlatformAdapter.fileHooks`. `BrioStorage.requestPersistence()` and `BrioStorage.estimate()`.
 - `BrioSpriteAnimator` (T-06, D-13): plays a sprite clip on one object with its own frame, speed and pause, so
   objects sharing a `BrioAnimation` animate independently; register it with `game.systems.add(animator)`.
 - `BrioTween` and `game.tween(target, props, duration, ease)`: property animation on `game.timer` (stops while the
@@ -95,6 +101,10 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Fixed
 
+- `BrioStorage.db` writes resolve once the transaction has committed, not when the request succeeds, and a
+  connection closes on `versionchange` so other tabs can upgrade (D-15). A full store no longer throws into game
+  code: writes return `{ ok: false, reason: "quota" }`, or throw `BrioStorageQuotaError` with
+  `BrioStorage.quotaPolicy = "throw"`. `set` on every tier now returns that result instead of `undefined`.
 - glTF accessors decode correctly (D-02): signed bytes and shorts keep their sign, `normalized` components use the
   glTF formulas, `sparse` accessors are applied, byte and short matrices honor column padding, and quantized
   positions, normals and texture coordinates (`KHR_mesh_quantization`) load as floats instead of being dropped.
