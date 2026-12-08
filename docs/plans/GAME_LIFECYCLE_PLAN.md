@@ -183,7 +183,7 @@ WP-09 done the same day: `game.systems` with five phases and an explicit order (
 
 ### Track R: render core, materials, scale
 
-#### R-01 Render contract v2, render list, render targets `[ ]`
+#### R-01 Render contract v2, render list, render targets `[~]`
 
 P1, L. Depends on F-02. Design: WP-11. Stones: `rendering`, `scenes`, `game`.
 
@@ -196,6 +196,15 @@ P1, L. Depends on F-02. Design: WP-11. Stones: `rendering`, `scenes`, `game`.
 Slices: (1) list and keys behind the old contract; (2) new contract on WebGL2; (3) render targets; (4) Canvas2D.
 
 Accept: examples unchanged in golden tests; draw calls and CPU time recorded before and after with F-03.
+
+Done (slice 1, branch `feat/r-01-render-list`): `RenderList` and `packStateKey` in `src/rendering/gpu/RenderList.ts`,
+without `gl.*` calls. `WebGL2Backend` queues its draws there behind the old `renderMesh3D()` contract. The state key
+packs the feature bits and the material id (`features * 2^40 + material`), so the draw order is exactly the one of
+the former comparator, and depth stays an exact float tie-breaker instead of being quantized into the key. Golden
+tests unchanged. F-03 before and after (`--runs 3 --frames 200`, SwiftShader, same machine): `meshes-4k-static`
+median 58.1 ms then 54.4 ms, `meshes-2k-20` 87.3 ms then 91.6 ms, with a spread of 3 to 6 ms between run medians, so
+no measurable change; draw calls 4,000 and 2,000 in both. Slices 2 to 4 remain; slice 2 waits for V-00 phases 0 to 3
+as section 4 notes.
 
 #### R-02 Mesh and texture v2 `[ ]`
 
