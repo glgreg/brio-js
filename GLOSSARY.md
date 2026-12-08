@@ -176,7 +176,7 @@ _Avoid_: PhysicsBody, Mover
 ## Audio
 
 **Bus**:
-A named mixing stage of `BrioAudioMixer` (`master`, `bgm`, `sfx`) with its own volume and mute; every audio feeds one bus, and buses feed `master`.
+A named mixing stage of `BrioAudioMixer` (`master`, `bgm`, `sfx`, and those added with `addBus`) with its own volume and mute; every audio feeds one bus, and each bus feeds its parent up to `master`.
 _Avoid_: Channel, Track
 
 **Audio Emitter (`BrioAudioEmitter`)**:
@@ -185,6 +185,14 @@ _Avoid_: Sound Source, Speaker, 3D Sound
 
 **Ducking**:
 Lowering one bus while another plays, such as music under dialogue or effects (`BrioAudioMixer.duck`). The gain ramps down over the attack when the first voice of the trigger bus starts and back up over the release after its last voice.
+
+**Voice Budget**:
+The most sounds that play through a source node at once (`BrioAudioMixer.voiceBudget`, 32 by default). Over it, the sounds of lowest priority and then lowest audibility become **Virtual Voices**.
+_Avoid_: Channel Limit, Polyphony
+
+**Virtual Voice**:
+A playing sound over the **Voice Budget**: it keeps its place in time without a source node and plays again from there when it ranks within the budget.
+_Avoid_: Muted Voice, Paused Voice
 
 **Music Player (`game.music`)**:
 Plays one music track at a time, crossfading between tracks and looping a region after an optional intro.
