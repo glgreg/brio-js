@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>BrioJS - Lighthouse Night (visual novel example)</title>
+        <style>
+            body {
+                margin: 0;
+                min-height: 100vh;
+                display: grid;
+                place-items: center;
+                background: #020617;
+                color: #e2e8f0;
+                font-family: system-ui, sans-serif;
+            }
+            #game canvas {
+                display: block;
+                border-radius: 8px;
+            }
+            #help {
+                margin: 12px 0 0;
+                text-align: center;
+                font-size: 15px;
+            }
+            /* The dialogue interface lives in a DOM root over the canvas (game.ui.mount) */
+            .vn-box {
+                position: absolute;
+                left: 16px;
+                right: 16px;
+                bottom: 14px;
+                min-height: 92px;
+                padding: 10px 16px 12px;
+                border-radius: 10px;
+                background: rgba(15, 23, 42, 0.86);
+                border: 1px solid rgba(148, 163, 184, 0.35);
+                cursor: pointer;
+                font-size: 17px;
+                line-height: 1.45;
+            }
+            .vn-speaker {
+                font-weight: bold;
+                color: #fbbf24;
+                min-height: 22px;
+            }
+            .vn-choices {
+                position: absolute;
+                left: 50%;
+                top: 70px;
+                transform: translateX(-50%);
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+                min-width: 300px;
+            }
+            .vn-choices button,
+            .vn-tools button {
+                font: inherit;
+                color: #e2e8f0;
+                background: rgba(30, 41, 59, 0.92);
+                border: 1px solid rgba(148, 163, 184, 0.45);
+                border-radius: 8px;
+                padding: 8px 14px;
+                cursor: pointer;
+            }
+            .vn-choices button:focus-visible,
+            .vn-tools button:focus-visible {
+                outline: 2px solid #fbbf24;
+            }
+            .vn-tools {
+                position: absolute;
+                right: 16px;
+                top: 12px;
+                display: flex;
+                gap: 6px;
+                font-size: 13px;
+            }
+            .vn-tools button {
+                padding: 4px 10px;
+            }
+            .vn-tools button[aria-pressed="true"] {
+                border-color: #fbbf24;
+            }
+            .vn-log {
+                position: absolute;
+                inset: 48px 16px 14px;
+                overflow: auto;
+                padding: 12px 16px;
+                border-radius: 10px;
+                background: rgba(2, 6, 23, 0.94);
+                font-size: 15px;
+                line-height: 1.5;
+            }
+            .vn-log b {
+                color: #fbbf24;
+            }
+        </style>
+    </head>
+    <body>
+        <main>
+            <div id="game"></div>
+            <p id="help">Space, Enter or a click to continue. A: auto. L: log. S: save. O: load.</p>
+        </main>
+        <script type="module" src="./main.js"></script>
+    </body>
+</html>

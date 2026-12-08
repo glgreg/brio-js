@@ -143,7 +143,7 @@ export interface BrioDialogueOptions {
     /**
      * Publishes the dialogue to a game's interface (U-01): a state store named `name` with the current line and
      * options (`BrioDialogueStateValues`), and the requests `"<name>.advance"` and `"<name>.choose"` (payload: the
-     * option index). A canvas widget or a React component can then present it without holding the runner.
+     * position of the option in the store's `choices`). A canvas widget or a React component can then present it without holding the runner.
      */
     readonly publish?: {
         readonly game: { readonly ui: BrioUI; readonly state: BrioStateRegistry };
@@ -489,9 +489,11 @@ export class BrioDialogue {
         });
         this.#store = store;
         const offAdvance = game.ui.onRequest(`${name}.advance`, () => this.advance());
-        const offChoose = game.ui.onRequest<number>(`${name}.choose`, (index) =>
-            this.choose(index),
-        );
+        // The interface sees only the offered texts, so it chooses by position in that list
+        const offChoose = game.ui.onRequest<number>(`${name}.choose`, (position) => {
+            const option = this.#options[position];
+            if (option !== undefined) this.choose(option.index);
+        });
         this.#unpublish = () => {
             offAdvance();
             offChoose();
