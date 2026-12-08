@@ -254,7 +254,8 @@ versions (see the breaking changes in [`CHANGELOG.md`](./CHANGELOG.md)).
 | glTF / GLB / OBJ | Static meshes and textures; skinning and animation are planned |
 | Web Audio | Buses (custom too), autoplay unlock, positional 2D and 3D sound with directional cones, music crossfades and ducking, a voice budget with virtual voices (on `develop`) |
 | WebGPU backend | Planned for v0.3 |
-| UI widgets, particles, tweens | Planned |
+| Interface | State stores, requests and notices, and DOM roots over the canvas (on `develop`); canvas widgets and the React package are planned |
+| Particles | Planned |
 
 Known issues and the roadmap are tracked in [`docs/ROADMAP.md`](./docs/ROADMAP.md); release notes are in
 [`CHANGELOG.md`](./CHANGELOG.md).

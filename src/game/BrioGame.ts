@@ -677,6 +677,15 @@ export class BrioGame {
         this.ctx = this.#canvas.getContext("2d", this.#ctxSettings);
 
         container.appendChild(this.#canvas);
+        // DOM roots (game.ui.mount) follow this canvas inside the same container
+        this.#ui.attachView({
+            container,
+            canvas: this.#canvas,
+            width: () => this.#width,
+            height: () => this.#height,
+            displayScale: () => this.#displayScale,
+            isPressed: (action) => this.#input.isPressed(action),
+        });
         if (typeof document !== "undefined") {
             document.addEventListener("visibilitychange", this.#onVisibilityChange);
         }
@@ -1029,6 +1038,7 @@ export class BrioGame {
         if (this.#canvas.height !== backingHeight) this.#canvas.height = backingHeight;
         this.#canvas.style.width = `${this.#width * this.#displayScale}px`;
         this.#canvas.style.height = `${this.#height * this.#displayScale}px`;
+        this.#ui.layout();
     }
 
     /** Maps logical pixels to canvas pixels on the main context (start of every frame). */
@@ -1979,6 +1989,8 @@ export class BrioGame {
         this.#input.endFrame();
         this.#keyboardInstance?.endFrame();
         this.#mouseInstance?.endFrame();
+        this.#touchInstance?.endFrame();
+        this.#input.virtual.endFrame();
         this.#gamepadInstance?.endFrame();
         // Global key states (BrioKeyboard.globalIsUp) roll over at the same point as the per-instance ones
         BrioKeyboard.syncGlobalFrame();
@@ -2737,6 +2749,7 @@ export class BrioGame {
         }
         this.#activeScene = scene;
         scene.resume();
+        this.#ui.sceneChanged();
     }
 
     /**

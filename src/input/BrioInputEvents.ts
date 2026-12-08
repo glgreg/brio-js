@@ -8,6 +8,7 @@ export type BrioInputEvent =
     | BrioMouseInputEvent
     | BrioTouchInputEvent
     | BrioGamepadInputEvent
+    | BrioVirtualInputEvent
     | BrioRequestInputEvent;
 
 /** A key goes down or up (`key` as in `KeyboardEvent.key`). */
@@ -55,6 +56,19 @@ export interface BrioGamepadInputEvent {
     /** Whether each button is pressed. When omitted, a button is pressed from a value of `0.5`. */
     readonly pressed?: readonly boolean[];
     readonly axes: readonly number[];
+}
+
+/**
+ * The state of an on-screen control (`game.input.virtual`): held or not, and for a stick its deflection in
+ * `[-1, 1]` (positive `y` down).
+ */
+export interface BrioVirtualInputEvent {
+    readonly device: "virtual";
+    /** Control name, as in `{ device: "virtual", control }` bindings. */
+    readonly control: string;
+    readonly down: boolean;
+    readonly x?: number;
+    readonly y?: number;
 }
 
 /**

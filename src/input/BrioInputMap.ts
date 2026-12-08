@@ -7,6 +7,7 @@ import type { BrioMouse, MouseButton } from "./BrioMouse";
 import { MOUSE_BUTTON_NAMES } from "./BrioMouse";
 import type { BrioTouch } from "./BrioTouch";
 import type { BrioInputEvent, BrioInputListener, BrioInputRecording } from "./BrioInputEvents";
+import { BrioVirtualInput } from "./BrioVirtualInput";
 
 /**
  * Input device of an `InputBinding`.
@@ -16,7 +17,7 @@ import type { BrioInputEvent, BrioInputListener, BrioInputRecording } from "./Br
  * const devices: InputDevice[] = ["keyboard", "gamepad"];
  * ```
  */
-export type InputDevice = "keyboard" | "mouse" | "gamepad" | "touch";
+export type InputDevice = "keyboard" | "mouse" | "gamepad" | "touch" | "virtual";
 
 /**
  * Binds an action to a keyboard key (`KeyboardEvent.key`, the same values `BrioKeyboard` uses). Single letters
@@ -113,6 +114,32 @@ export interface TouchBinding {
 }
 
 /**
+ * Binds an action to an on-screen control of `game.input.virtual` (`BrioVirtualButton`, `BrioVirtualStick`): down
+ * while the control is held, or, with `axis` and `direction`, while the stick is pushed that way past `threshold`. Its
+ * `value()` is the deflection in that direction.
+ *
+ * @example
+ * ```ts
+ * const jump: VirtualBinding = { device: "virtual", control: "jump" };
+ * const left: VirtualBinding = { device: "virtual", control: "move", axis: 0, direction: -1 };
+ * ```
+ */
+export type VirtualBinding =
+    | { readonly device: "virtual"; readonly control: string }
+    | {
+          readonly device: "virtual";
+          readonly control: string;
+          /** `0` for x, `1` for y (positive down). */
+          readonly axis: 0 | 1;
+          readonly direction: 1 | -1;
+          /**
+           * Deflection in `(0, 1)` from which the action counts as down.
+           * @default 0.5
+           */
+          readonly threshold?: number;
+      };
+
+/**
  * One physical input that drives an action of a `BrioInputMap`, discriminated by `device`.
  *
  * @example
@@ -128,7 +155,8 @@ export type InputBinding =
     | MouseBinding
     | GamepadButtonBinding
     | GamepadAxisBinding
-    | TouchBinding;
+    | TouchBinding
+    | VirtualBinding;
 
 /**
  * An `InputBinding`, or a plain `KeyboardEvent.key` string as shorthand for a `KeyboardBinding`.
@@ -315,6 +343,29 @@ const normalizeBinding = (value: unknown): InputBinding => {
         }
         case "touch":
             return Object.freeze({ device: "touch" });
+        case "virtual": {
+            if (typeof value.control !== "string" || value.control.length === 0) {
+                throw new Error("virtual binding needs a non-empty `control`");
+            }
+            if (!("axis" in value))
+                return Object.freeze({ device: "virtual", control: value.control });
+            if (value.axis !== 0 && value.axis !== 1)
+                throw new Error("virtual `axis` must be 0 or 1");
+            if (value.direction !== 1 && value.direction !== -1) {
+                throw new Error("virtual `direction` must be 1 or -1");
+            }
+            const threshold = value.threshold ?? DEFAULT_AXIS_THRESHOLD;
+            if (typeof threshold !== "number" || !(threshold > 0 && threshold < 1)) {
+                throw new Error("virtual `threshold` must be a number in (0, 1)");
+            }
+            return Object.freeze({
+                device: "virtual",
+                control: value.control,
+                axis: value.axis,
+                direction: value.direction,
+                threshold,
+            });
+        }
         default:
             throw new Error(`unknown device ${JSON.stringify(value.device)}`);
     }
@@ -330,6 +381,17 @@ const sameBinding = (a: InputBinding, b: InputBinding): boolean => {
             return a.button === (b as MouseBinding).button;
         case "touch":
             return true;
+        case "virtual": {
+            const other = b as VirtualBinding;
+            if (a.control !== other.control) return false;
+            if (!("axis" in a)) return !("axis" in other);
+            return (
+                "axis" in other &&
+                a.axis === other.axis &&
+                a.direction === other.direction &&
+                a.threshold === other.threshold
+            );
+        }
         case "gamepad": {
             const other = b as GamepadButtonBinding | GamepadAxisBinding;
             if (a.pad !== other.pad) return false;
@@ -387,6 +449,7 @@ export class BrioInputMap<A extends string = string> {
     #mouse: BrioMouse | undefined;
     #gamepad: BrioGamepad | undefined;
     #touch: BrioTouch | undefined;
+    readonly #virtual = new BrioVirtualInput();
 
     readonly #states: Map<string, ActionState> = new Map();
     readonly #actionNames: A[] = [];
@@ -568,6 +631,14 @@ export class BrioInputMap<A extends string = string> {
     }
     public set gamepad(value: BrioGamepad | undefined) {
         this.#setControllers({ gamepad: value });
+    }
+
+    /**
+     * On-screen controls read by `{ device: "virtual" }` bindings. Always present: `BrioVirtualStick` and
+     * `BrioVirtualButton` report here, and `inject()` routes `"virtual"` events here.
+     */
+    public get virtual(): BrioVirtualInput {
+        return this.#virtual;
     }
 
     /** Touch controller read by touch bindings. */
@@ -894,6 +965,9 @@ export class BrioInputMap<A extends string = string> {
             case "touch":
                 this.#controller(this.#touch, "touch").inject(event);
                 break;
+            case "virtual":
+                this.#virtual.inject(event);
+                break;
             case "gamepad":
                 this.#controller(this.#gamepad, "gamepad").inject(event);
                 break;
@@ -1215,6 +1289,7 @@ export class BrioInputMap<A extends string = string> {
         if (this.#mouse) this.#mouse.inputListener = listener;
         if (this.#gamepad) this.#gamepad.inputListener = listener;
         if (this.#touch) this.#touch.inputListener = listener;
+        this.#virtual.inputListener = listener;
     }
 
     #controller<T>(controller: T | undefined, device: InputDevice): T {
@@ -1307,10 +1382,17 @@ export class BrioInputMap<A extends string = string> {
             }
             case "touch":
                 return this.#touch !== undefined && this.#touch.isTouching;
+            case "virtual":
+                if ("axis" in binding) {
+                    const deflection =
+                        this.#virtual.getAxis(binding.control, binding.axis) * binding.direction;
+                    return deflection >= (binding.threshold ?? DEFAULT_AXIS_THRESHOLD);
+                }
+                return this.#virtual.isDown(binding.control);
         }
     }
 
-    /** Latched press edge of the controller (taps shorter than one frame); axes and touch have none. */
+    /** Latched press edge of the controller (taps shorter than one frame); axes have none. */
     #bindingPressedEdge(binding: InputBinding, altKey: KeyboardKey | undefined): boolean {
         switch (binding.device) {
             case "keyboard": {
@@ -1330,11 +1412,18 @@ export class BrioInputMap<A extends string = string> {
                     this.#gamepad.isPressed(binding.button, binding.pad)
                 );
             case "touch":
-                return false;
+                return this.#touch !== undefined && this.#touch.isPressed;
+            case "virtual":
+                return !("axis" in binding) && this.#virtual.isPressed(binding.control);
         }
     }
 
     #bindingValue(binding: InputBinding, altKey: KeyboardKey | undefined): number {
+        if (binding.device === "virtual" && "axis" in binding) {
+            const deflection =
+                this.#virtual.getAxis(binding.control, binding.axis) * binding.direction;
+            return deflection > 0 ? deflection : 0;
+        }
         if (binding.device !== "gamepad") return this.#bindingDown(binding, altKey) ? 1 : 0;
         const gamepad = this.#gamepad;
         if (gamepad === undefined) return 0;
