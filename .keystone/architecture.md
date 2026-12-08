@@ -28,8 +28,9 @@ architecture, not of the current implementation. `docs/architecture/TARGET_ARCHI
   earlier version readable, optional JSON translation) and
   `BrioStorage` (memory, sessionStorage, localStorage, IndexedDB).
 - **Tooling**: Vitest 5 + jsdom 30 (Node 22+), Playwright (`e2e/`, real browsers against `examples/`), TypeDoc,
-  Prettier (4 spaces, width 100). CI on GitHub Actions (Node 22 and 24: typecheck, tests, build, package content
-  check; a separate job runs the Playwright suite in Chromium); every push to `main` publishes the
+  Prettier (4 spaces, width 100), esbuild (bundle size measurement in `benchmarks/` only). CI on GitHub Actions
+  (Node 22 and 24: typecheck, tests, build, package content check; separate jobs run the Playwright suite and the
+  benchmarks in Chromium, the latter keeping its JSON as an artifact); every push to `main` publishes the
   `package.json` version to npm with provenance and creates its `v<version>` tag and GitHub release, once
   (`.github/workflows/release.yml`).
 
@@ -49,7 +50,8 @@ architecture, not of the current implementation. `docs/architecture/TARGET_ARCHI
   - `audio/`, `input/` (keyboard, mouse, touch, gamepad, `BrioInputMap` actions), `physics/` (`BrioRigidBody`,
     `SpatialHash2D`, `SpatialOctree3D`, the collision event tracker), `math/`, `storage/`, `debugging/`, `tools/`
     (shared types, platform adapter).
-  - `tests/` mirrors `src/`; `e2e/` runs the examples in browsers; `examples/` holds runnable 2D and 3D projects with
+  - `tests/` mirrors `src/`; `e2e/` runs the examples in browsers; `benchmarks/` holds scripted performance scenes
+    and their runner (`npm run bench`); `examples/` holds runnable 2D and 3D projects with
     procedural assets.
   - `showcase/`: the public website (landing page, demo games, playground IDE), a separate Vite package that bundles
     the engine from `src/` and deploys to Vercel; see its stone. It is not part of the npm package.

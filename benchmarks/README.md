@@ -1,0 +1,62 @@
+# Benchmarks
+
+Scripted scenes that measure the engine the same way on every run (package F-03 of
+[`GAME_LIFECYCLE_PLAN.md`](../docs/plans/GAME_LIFECYCLE_PLAN.md)). A performance claim in a plan, a stone or a pull
+request cites a result file produced here.
+
+## Running
+
+```bash
+npm run bench
+```
+
+```bash
+node benchmarks/run.mjs --scenes sprites-10k,meshes-2k-20 --runs 3 --frames 300
+```
+
+`npm run bench` builds `dist/` first; `node benchmarks/run.mjs` expects it built. Options: `--scenes`, `--runs`
+(fresh page per run, default 5), `--frames` (measured frames per run, default 600), `--warmup` (default 120),
+`--out`, `--gpu` (use the machine's GPU instead of SwiftShader), `--browser-path` (another Chromium executable),
+`--no-bundles`.
+
+Results go to `benchmarks/results/<date>-<commit>.json` (ignored by Git). CI runs the suite on every push and pull
+request and keeps the JSON as the `benchmark-results` artifact for 90 days.
+
+## What is measured
+
+| Field                           | Meaning                                                                                                                                                           |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frameMs`                       | Main-thread time of `tick()` plus `game.step(1 / 60)` per frame, over all runs: median, p95, min, max, interquartile range, and the median of the per-run medians |
+| `runMedianSpreadMs`             | Largest minus smallest per-run median: how stable the machine was                                                                                                 |
+| `drawCalls`, `triangles`        | Counters of the 3D backend for the last frame (`null` for 2D scenes, drawn by the Canvas2D compositor)                                                            |
+| `objectsDrawn`, `objectsCulled` | `game.renderStats` for the last frame                                                                                                                             |
+| `heapGrowthBytesPerRun`         | Used JS heap after the measured frames minus before, both after a forced garbage collection                                                                       |
+| `bundles`                       | Minified size of a minimal game per preset (`2d`, `3d`, `hybrid`, from `bundle/`), raw and gzip, with the chunks loaded later through `import()` counted apart    |
+
+Each result records the machine, the browser and its renderer string, Node, the commit and whether `src/` had
+uncommitted changes. Scenes whose engine feature does not exist yet are listed with `pending` and the package that
+will make them measurable; nothing stands in for them.
+
+## Reading the numbers
+
+- **Compare results from the same machine and rendering mode only.** By default the browser renders with
+  SwiftShader, a CPU implementation of the GPU, so the numbers on a CI runner say more about the CPU than about a
+  GPU, and they include rasterization done on the CPU. Use `--gpu` on a desktop machine for numbers that resemble a
+  player's.
+- `frameMs` is CPU time of the main thread. WebGL work queued by a frame may finish later on the GPU process; the
+  2D composite of the WebGL canvas makes most of it synchronous in practice, but not all.
+- Allocation per frame is checked separately, with a stricter method, by `e2e/heap.spec.ts`.
+
+## Scenes
+
+Defined in [`scenes.js`](./scenes.js), built with the public API only:
+
+| Id                 | Content                                                | Notes                                 |
+| ------------------ | ------------------------------------------------------ | ------------------------------------- |
+| `sprites-10k`      | 10,000 moving sprites on one dynamic layer             | Canvas2D path until T-01              |
+| `meshes-4k-static` | 4,000 static lit cubes                                 | One draw per cube until R-08          |
+| `meshes-2k-20`     | 2,000 rotating objects over 20 meshes and 20 materials | The automatic instancing case of R-08 |
+| `skinned-16`       | 16 skinned characters                                  | Pending A-03                          |
+| `post-processed`   | One scene through the effect chain                     | Pending R-06                          |
+
+Add a scene when a package needs a measurement, and keep existing ids stable so results stay comparable.

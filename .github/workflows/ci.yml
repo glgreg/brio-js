@@ -66,3 +66,24 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 14
+
+  benchmark:
+    name: Benchmarks (Chromium, SwiftShader)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      # Software rendering on a shared runner: the numbers compare commits on this runner type only
+      - run: node benchmarks/run.mjs --runs 3 --frames 300 --out benchmark-results/benchmark.json
+      - name: Upload the benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark-results/benchmark.json
+          retention-days: 90
