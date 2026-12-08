@@ -55,7 +55,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | Earlier package | State at `995234a` | Here |
 | --- | --- | --- |
 | WP-00, WP-01 | Done (sprint S0) | None |
-| WP-02 rig and benchmarks | Rig done; benchmark harness and the 3D heap scenario open | F-02, F-03 |
+| WP-02 rig and benchmarks | Done (rig, 3D heap scenario, benchmark harness) | F-02, F-03 |
 | WP-03, WP-05 | Done (D-01, D-04, D-06, D-12, D-14, D-18, D-19, D-20) | None |
 | WP-04 glTF accessors | Open (D-02) | A-01 |
 | WP-07, WP-08, WP-09 ECS groundwork | Open | F-04 |
@@ -89,7 +89,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-47 spatial audio | Open | S-01 to S-04 |
 | WP-48 profiler | Open | X-01 |
 | WP-49 to WP-51 demos | Lantern Courtyard and the showcase games exist; the three target demos do not | X-04 |
-| WP-52 benchmark, WP-53 release | Open | F-03, X-03 |
+| WP-52 benchmark, WP-53 release | Benchmark done; release open | F-03, X-03 |
 
 ## 4. Order of work
 
@@ -154,7 +154,7 @@ Accept: `e2e/heap.spec.ts` passes for every scenario; all goldens enabled.
 
 Done on 2026-12-08: the 3D path allocates nothing per object (causes and rule in `PERFORMANCE_FOLLOWUPS.md`, P-1), every golden is enabled, and a failed built-in program draws with a magenta error material.
 
-#### F-03 Benchmark harness `[ ]`
+#### F-03 Benchmark harness `[x]`
 
 P1, M. Depends on F-02. Design: WP-02 (benchmark part) and WP-52.
 
@@ -163,6 +163,8 @@ P1, M. Depends on F-02. Design: WP-02 (benchmark part) and WP-52.
 - A comparison with three.js on matching scenes stays optional, as in WP-52.
 
 Why: every budget in these documents is a proposal until this exists. Accept: a CI job stores the JSON; the budgets in the render study, section 6, are replaced by measured numbers.
+
+Done on 2026-12-08: `npm run bench` (`benchmarks/run.mjs`) measures three scenes and the bundle size per preset, the CI job `benchmark` stores the JSON as an artifact, and the render study, section 6, holds the first measured baseline. The skinned and post-processed scenes are declared and report `pending` until A-03 and R-06 exist; the three.js comparison is not done.
 
 #### F-04 ECS groundwork `[ ]`
 

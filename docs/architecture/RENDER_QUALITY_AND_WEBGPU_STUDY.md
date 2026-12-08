@@ -145,7 +145,23 @@ scene (HDR, render scale, MSAA optional)
 
 ## 6. Optimization order for denser 3D scenes
 
-The target class is section 3.2 of the lifecycle study: thousands of props, several skinned characters of 5,000 to 10,000 triangles. Proposed budget for the reference machine, to be replaced by measurements from F-03: 300,000 to 500,000 triangles visible, under 500 draw calls, 16 skinned characters, 60 frames per second on integrated graphics at a render scale the game chooses.
+The target class is section 3.2 of the lifecycle study: thousands of props, several skinned characters of 5,000 to 10,000 triangles. Budget for the reference machine: 300,000 to 500,000 triangles visible, under 500 draw calls, 16 skinned characters, 60 frames per second on integrated graphics at a render scale the game chooses.
+
+### Measured baseline (F-03)
+
+`npm run bench` measures the scenes of `benchmarks/scenes.js` and writes one JSON file per run (format in [`benchmarks/README.md`](../../benchmarks/README.md)); CI stores the same file as the `benchmark-results` artifact. First baseline, commit `53e752e`, 5 runs of 600 frames after 120 warmup frames, 1280 x 720 at pixel ratio 1, Chromium 158 with SwiftShader (software rendering) on a 4-core Xeon at 2.1 GHz:
+
+| Scene | Frame time, median (p95) | Spread of run medians | Draw calls | Triangles | Heap growth per run |
+| --- | --- | --- | --- | --- | --- |
+| 10,000 moving sprites, Canvas 2D | 46.3 ms (51.9) | 2.45 ms | - | - | 79 KB |
+| 4,000 static lit cubes, WebGL2 | 31.1 ms (35.5) | 0.5 ms | 4,000 | 48,000 | 90 KB |
+| 2,000 rotating objects of 20 meshes, WebGL2 | 57.2 ms (63.2) | 1.4 ms | 2,000 | 364,000 | 90 KB |
+| 16 skinned characters | pending A-03 | | | | |
+| Post-processed scene | pending R-06 | | | | |
+
+Bundle size of an application importing one preset (esbuild, minified, gzip level 9): 155.5 KB (46.6 KB gzip) at entry plus 80.2 KB (31.1 KB gzip) in 14 lazy chunks, for each of the 2D, 3D and hybrid presets. The three entries differ by under 150 bytes: the 2D preset still pulls the 3D classes, which C-04 removes.
+
+What the numbers say against the budget: every draw call is one object, so the 4,000-object scene is eight times over the 500-draw budget before any GPU cost; rows 2 and 4 of the table below (render list, instancing) are the ones that move it. Heap growth does not rise from run to run (no per-frame garbage since F-02). The frame times are software rendering on a shared CPU and say nothing about integrated graphics: compare them only with runs on the same machine. A run on real hardware (`npm run bench -- --gpu`) replaces this table's absolute values when one is recorded; the draw-call, triangle and bundle columns do not depend on the machine.
 
 Ordered by expected gain per unit of work. Each row names the mechanism, why it comes at that position, and its package.
 

@@ -1,7 +1,7 @@
 # Performance follow-ups
 
-Status: **P-1 and P-3 closed on 2026-12-08** (package F-02 of `GAME_LIFECYCLE_PLAN.md`); P-2 moves to the
-benchmark harness, package F-03. Originally: open, to run on a desktop machine. Created 2026-11-05 during S1/S2 of
+Status: **closed on 2026-12-08.** P-1 and P-3 by package F-02 of `GAME_LIFECYCLE_PLAN.md`, P-2 by the benchmark
+harness of package F-03. Originally: open, to run on a desktop machine. Created 2026-11-05 during S1/S2 of
 [`TCC_FINAL_SPRINT.md`](./TCC_FINAL_SPRINT.md).
 
 The maintainer's notebook (5.6 GB RAM) crashes while Playwright runs several SwiftShader Chromium instances, so the
@@ -78,6 +78,10 @@ Done when `boxes3d` passes `e2e/heap.spec.ts`: remove its `test.fixme` line.
 
 ### P-2: frame time not measured
 
+**Closed on 2026-12-08 by package F-03**: `npm run bench` measures frame time, draw calls, heap growth and bundle size
+per preset (`benchmarks/README.md`), and CI keeps the results. Numbers on a GPU still need a desktop run with
+`--gpu`.
+
 No frame-time numbers exist yet for the TCC text (S13 asks for frame time per machine and bundle size per preset).
 Measure on the presentation machine, with the browser's own GPU (not SwiftShader), for example by stepping
 `game.step(1 / 60)` 1000 times per scenario and recording `performance.now()` per step, plus `game.renderStats`.
@@ -87,7 +91,6 @@ Measure on the presentation machine, with the browser's own GPU (not SwiftShader
 **Closed on 2026-12-08.** Every golden matches on Chromium build 1243 with SwiftShader; the Lantern Courtyard was
 opened, checked (lantern glow, spot sweep, moon shadows under the crates and pillars, water waves and foam, fog) and
 its golden generated, so its `test.fixme` is removed.
-
 
 The 3D work changes pixels in some cases. Regenerate the goldens on the desktop machine with
 `npm run test:e2e:update`, review the new images in the pull request, and check that CI (Ubuntu image) agrees.

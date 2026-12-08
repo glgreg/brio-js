@@ -34,6 +34,14 @@ npm run test:e2e:update  # updates the golden screenshots after an intended visu
 Run the end-to-end tests whenever a change affects rendering, input or the examples, and commit updated golden
 screenshots together with the change that explains them.
 
+Performance is measured with scripted scenes (see [`benchmarks/README.md`](./benchmarks/README.md)):
+
+```sh
+npm run bench            # builds, runs every scene in Chromium and writes benchmarks/results/<date>-<commit>.json
+```
+
+A pull request that claims a performance result cites a benchmark file from the same machine, before and after.
+
 ## Branches and Pull Requests
 
 - `main` holds released code; `develop` integrates finished work.
