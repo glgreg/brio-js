@@ -1,4 +1,46 @@
 import { ComponentMask, ComponentStorage, ComponentStorageLayout } from "./ComponentStorage";
+import { ECSCommandBuffer } from "./ECSCommandBuffer";
+
+/** Dense list of the alive entities whose mask contains `mask`, kept up to date on structural changes. */
+class QueryIndex {
+    readonly mask: number;
+    readonly ids: Int32Array;
+    /** Position of each entity in `ids`, or `-1` when absent. */
+    readonly positions: Int32Array;
+    count: number = 0;
+
+    constructor(mask: number, capacity: number) {
+        this.mask = mask;
+        this.ids = new Int32Array(capacity);
+        this.positions = new Int32Array(capacity).fill(-1);
+    }
+
+    sync(entityId: number, matches: boolean): void {
+        const at = this.positions[entityId];
+        if (matches) {
+            if (at < 0) {
+                this.positions[entityId] = this.count;
+                this.ids[this.count++] = entityId;
+            }
+        } else if (at >= 0) {
+            const last = this.ids[--this.count];
+            this.ids[at] = last;
+            this.positions[last] = at;
+            this.positions[entityId] = -1;
+        }
+    }
+
+    rebuild(alive: Uint8Array, masks: Uint32Array, limit: number): void {
+        this.positions.fill(-1);
+        this.count = 0;
+        for (let id = 0; id < limit; id++) {
+            if (alive[id] === 1 && (masks[id] & this.mask) === this.mask) {
+                this.positions[id] = this.count;
+                this.ids[this.count++] = id;
+            }
+        }
+    }
+}
 
 /**
  * Central Entity-Component-System (ECS) World managing entity lifecycles, component bitmasks,
@@ -22,6 +64,10 @@ export class ECSWorld {
     readonly #freeList: number[] = [];
     #nextEntityId: number = 0;
     #activeCount: number = 0;
+    readonly #queries = new Map<number, QueryIndex>();
+    readonly #queryList: QueryIndex[] = [];
+    #queriesStale: boolean = false;
+    readonly #commands: ECSCommandBuffer = new ECSCommandBuffer(this);
 
     /**
      * Creates a new `ECSWorld` with pre-allocated `ComponentStorage`.
@@ -37,6 +83,14 @@ export class ECSWorld {
     ) {
         this.#storage = new ComponentStorage(maxEntities, useSharedMemory, layout);
         this.#generations = new Uint32Array(this.#storage.capacity);
+    }
+
+    /**
+     * Queue of deferred structural changes (create, destroy, add and remove components), applied by
+     * `commands.playback()`. `BrioGame` plays it back after each system phase and at the end of every frame.
+     */
+    public get commands(): ECSCommandBuffer {
+        return this.#commands;
     }
 
     /** Underlying Structure-of-Arrays `ComponentStorage`. */
@@ -105,6 +159,7 @@ export class ECSWorld {
         this.#storage.aliveFlags[entityId] = 1;
         this.#storage.componentMasks[entityId] = initialMask;
         this.#activeCount++;
+        this.#syncQueries(entityId);
         return entityId;
     }
 
@@ -122,6 +177,7 @@ export class ECSWorld {
     public instantiateFrom(prefabEntityId: number): number {
         const instanceId = this.createEntity(this.#storage.componentMasks[prefabEntityId]);
         this.#storage.copyEntitySlot(prefabEntityId, instanceId);
+        this.#syncQueries(instanceId);
         return instanceId;
     }
 
@@ -150,6 +206,7 @@ export class ECSWorld {
         this.#generations[entityId]++;
         this.#freeList.push(entityId);
         this.#activeCount--;
+        this.#syncQueries(entityId);
         return true;
     }
 
@@ -186,6 +243,7 @@ export class ECSWorld {
      */
     public addComponent(entityId: number, mask: number): void {
         this.#storage.componentMasks[entityId] |= mask;
+        this.#syncQueries(entityId);
     }
 
     /**
@@ -200,6 +258,7 @@ export class ECSWorld {
      */
     public removeComponent(entityId: number, mask: number): void {
         this.#storage.componentMasks[entityId] &= ~mask;
+        this.#syncQueries(entityId);
     }
 
     /**
@@ -221,6 +280,12 @@ export class ECSWorld {
      * Returns all alive `entityId`s whose component bitmask includes `requiredMask`.
      * Pass a reusable `out` array inside the game loop to avoid a per-call allocation.
      *
+     * Each distinct `requiredMask` gets a dense index on its first query (one scan up to `highWaterMark`); after that
+     * the index is updated on structural changes only (create, destroy, add and remove components), so a query costs
+     * a copy of its matches. The order is the index order: entities in the order they started to match, with a
+     * removed entity's place taken by the last one. It is deterministic but not sorted by id. To change the world
+     * while iterating a result, use `commands`.
+     *
      * @param requiredMask Bitmask of required components
      * @param out Optional array that is cleared and filled with the results
      * @returns `out` (or a new array) with the matching `entityId` numbers
@@ -231,18 +296,55 @@ export class ECSWorld {
      * ```
      */
     public query(requiredMask: number, out: number[] = []): number[] {
-        const results = out;
-        results.length = 0;
-        const alive = this.#storage.aliveFlags;
-        const masks = this.#storage.componentMasks;
-        const limit = this.#nextEntityId;
+        const index = this.#queryIndex(requiredMask);
+        const ids = index.ids;
+        const count = index.count;
+        out.length = count;
+        for (let i = 0; i < count; i++) out[i] = ids[i];
+        return out;
+    }
 
-        for (let id = 0; id < limit; id++) {
-            if (alive[id] === 1 && (masks[id] & requiredMask) === requiredMask) {
-                results.push(id);
+    /**
+     * Returns the number of alive entities whose mask includes `requiredMask`, from the same index as `query()`.
+     *
+     * @param requiredMask Bitmask of required components
+     * @returns Number of matching entities
+     */
+    public count(requiredMask: number): number {
+        return this.#queryIndex(requiredMask).count;
+    }
+
+    #queryIndex(requiredMask: number): QueryIndex {
+        const storage = this.#storage;
+        if (this.#queriesStale) {
+            for (let i = 0; i < this.#queryList.length; i++) {
+                this.#queryList[i].rebuild(
+                    storage.aliveFlags,
+                    storage.componentMasks,
+                    this.#nextEntityId,
+                );
             }
+            this.#queriesStale = false;
         }
-        return results;
+        let index = this.#queries.get(requiredMask);
+        if (!index) {
+            index = new QueryIndex(requiredMask, storage.capacity);
+            index.rebuild(storage.aliveFlags, storage.componentMasks, this.#nextEntityId);
+            this.#queries.set(requiredMask, index);
+            this.#queryList.push(index);
+        }
+        return index;
+    }
+
+    #syncQueries(entityId: number): void {
+        const list = this.#queryList;
+        if (list.length === 0 || this.#queriesStale) return;
+        const alive = this.#storage.aliveFlags[entityId] === 1;
+        const mask = this.#storage.componentMasks[entityId];
+        for (let i = 0; i < list.length; i++) {
+            const index = list[i];
+            index.sync(entityId, alive && (mask & index.mask) === index.mask);
+        }
     }
 
     /**
@@ -275,6 +377,9 @@ export class ECSWorld {
         for (let i = 0; i < freeList.length; i++) {
             this.#freeList.push(freeList[i]);
         }
+        // The serializer wrote masks and alive flags straight into the buffers
+        this.#queriesStale = true;
+        this.#commands.clear();
     }
 
     /**
@@ -305,5 +410,7 @@ export class ECSWorld {
         this.#freeList.length = 0;
         this.#nextEntityId = 0;
         this.#activeCount = 0;
+        this.#queriesStale = true;
+        this.#commands.clear();
     }
 }
