@@ -173,6 +173,20 @@ _Avoid_: Hit, Callback (as the concept), OnTrigger
 An optional physical simulation profile attached to an object that governs velocity, acceleration, gravity, mass, friction, and restitution.
 _Avoid_: PhysicsBody, Mover
 
+## Audio
+
+**Bus**:
+A named mixing stage of `BrioAudioMixer` (`master`, `bgm`, `sfx`) with its own volume and mute; every audio feeds one bus, and buses feed `master`.
+_Avoid_: Channel, Track
+
+**Audio Emitter (`BrioAudioEmitter`)**:
+One playing positional sound, at a fixed world point (`game.audio.playAt`) or following an object (`game.audio.playOn`), whose panning and gain follow its distance and direction from the **Audio Listener**. Directional emitters shape the sound with cones around their forward axis.
+_Avoid_: Sound Source, Speaker, 3D Sound
+
+**Audio Listener**:
+The pose (position, forward, up) positional sound is heard from: a camera by default (`game.audio.listener`), or a pose set by code such as an XR head.
+_Avoid_: Ear, Microphone
+
 ## Input
 
 **Action**:

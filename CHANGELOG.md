@@ -14,6 +14,11 @@ While the major version is `0`, minor releases may include breaking changes.
   in the origin private file system (atomic replace, falling back to IndexedDB). `BrioStorage.file.exportFile()`
   (save dialog or download) and `importFile()` (file picker), with native dialogs through
   `PlatformAdapter.fileHooks`. `BrioStorage.requestPersistence()` and `BrioStorage.estimate()`.
+- Positional audio (S-01): `game.audio.playAt(audio, position, options)` and `game.audio.playOn(object, audio,
+  options)` return a `BrioAudioEmitter`. 3D sounds use a Web Audio `PannerNode` (distance model, `refDistance`,
+  `maxDistance`, `rolloffFactor`, `"HRTF"` panning) whose cones follow the object's forward axis; 2D sounds pan by the
+  horizontal offset to the camera and fade with distance. `game.audio.listener` takes a camera or a pose and defaults
+  to the first camera of the active scene, then of the game. Without Web Audio, sounds fade by volume only.
 - Input injection and replay (X-05): `game.input.inject(event)` applies keyboard, mouse, touch and gamepad events
   without DOM events (also `inject()` on each controller); `game.input.record()` captures the time of each frame and
   every input event, and `replay(recording)` feeds them back, so a recorded run with the same seed reaches the same
