@@ -137,6 +137,15 @@ export type {
     InputCaptureOptions,
 } from "./input/BrioInputMap";
 export type { InputLogicalSize } from "./input/InputSpace";
+export type {
+    BrioInputEvent,
+    BrioKeyboardInputEvent,
+    BrioMouseInputEvent,
+    BrioTouchInputEvent,
+    BrioGamepadInputEvent,
+    BrioInputListener,
+    BrioInputRecording,
+} from "./input/BrioInputEvents";
 export type { SnapshotInfo } from "./storage/BrioSerializer";
 // Types referenced by the public API (so the generated reference can link them); they are covered by the
 // public surface review planned before 1.0 (docs/ROADMAP.md)

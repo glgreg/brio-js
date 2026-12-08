@@ -1,3 +1,4 @@
+import type { BrioInputListener, BrioMouseInputEvent } from "./BrioInputEvents";
 import { BrioCamera2D, CameraScreenSpace2D } from "../cameras/BrioCamera2D";
 import { BrioVec2, Vec2 } from "../math/vec2";
 import { InputLogicalSize, mapClientToTarget } from "./InputSpace";
@@ -74,6 +75,7 @@ export class BrioMouse {
     /** Buttons that went up since the last `endFrame()`. */
     readonly #releasedEdges = new Set<number>();
 
+    #inputListener?: BrioInputListener;
     readonly #onMouseMove: (e: MouseEvent) => void;
     readonly #onMouseDown: (e: MouseEvent) => void;
     readonly #onMouseUp: (e: MouseEvent) => void;
@@ -105,41 +107,24 @@ export class BrioMouse {
         this.#onMouseMove = (e: MouseEvent) => {
             if (this.#pointerLocked) {
                 // Locked: the cursor is hidden and clientX/Y are frozen, only relative motion is meaningful
-                this.#delta.set(
-                    this.#delta.x + (e.movementX || 0),
-                    this.#delta.y + (e.movementY || 0),
-                );
+                this.#moveBy(e.movementX || 0, e.movementY || 0);
                 return;
             }
             const mapped = this.#mapped;
             mapClientToTarget(this.#target, this.#logicalSize, e.clientX, e.clientY, mapped);
-            if (this.#resyncPosition) {
-                this.#resyncPosition = false;
-            } else {
-                this.#delta.set(
-                    this.#delta.x + (mapped.x - this.#position.x),
-                    this.#delta.y + (mapped.y - this.#position.y),
-                );
-            }
-            this.#position.set(mapped.x, mapped.y);
+            this.#moveTo(mapped.x, mapped.y);
         };
 
         this.#onMouseDown = (e: MouseEvent) => {
-            if (this.#currentButtons.get(e.button) !== true) {
-                this.#pressedEdges.add(e.button);
-            }
-            this.#currentButtons.set(e.button, true);
+            this.#button(e.button, true);
         };
 
         this.#onMouseUp = (e: MouseEvent) => {
-            if (this.#currentButtons.get(e.button) === true) {
-                this.#releasedEdges.add(e.button);
-            }
-            this.#currentButtons.set(e.button, false);
+            this.#button(e.button, false);
         };
 
         this.#onWheel = (e: WheelEvent) => {
-            this.#wheelDelta += e.deltaY;
+            this.#wheel(e.deltaY);
         };
 
         this.#onContextMenu = (e: MouseEvent) => {
@@ -483,5 +468,76 @@ export class BrioMouse {
         if (BrioMouse.#activeByTarget.get(this.#target) === this) {
             BrioMouse.#activeByTarget.delete(this.#target);
         }
+    }
+
+    /**
+     * Applies a mouse event without a DOM event, exactly as a real one would: `"move"` takes a logical position
+     * (the space of `position`), `"moveBy"` a relative motion as under pointer lock. `game.input.inject()` and
+     * replays use it.
+     *
+     * @param event Mouse event to apply
+     * @example
+     * ```ts
+     * game.mouse.inject({ device: "mouse", type: "move", x: 120, y: 80 });
+     * game.mouse.inject({ device: "mouse", type: "down", button: 0 });
+     * ```
+     */
+    public inject(event: BrioMouseInputEvent): void {
+        switch (event.type) {
+            case "move":
+                this.#moveTo(event.x, event.y);
+                break;
+            case "moveBy":
+                this.#moveBy(event.dx, event.dy);
+                break;
+            case "wheel":
+                this.#wheel(event.deltaY);
+                break;
+            default:
+                this.#button(event.button, event.type === "down");
+        }
+    }
+
+    /**
+     * Receives every mouse event this controller applies (DOM or injected), for input recording.
+     *
+     * @internal
+     */
+    public set inputListener(listener: BrioInputListener | undefined) {
+        this.#inputListener = listener;
+    }
+
+    #moveTo(x: number, y: number): void {
+        this.#inputListener?.({ device: "mouse", type: "move", x, y });
+        if (this.#resyncPosition) {
+            this.#resyncPosition = false;
+        } else {
+            this.#delta.set(
+                this.#delta.x + (x - this.#position.x),
+                this.#delta.y + (y - this.#position.y),
+            );
+        }
+        this.#position.set(x, y);
+    }
+
+    #moveBy(dx: number, dy: number): void {
+        this.#inputListener?.({ device: "mouse", type: "moveBy", dx, dy });
+        this.#delta.set(this.#delta.x + dx, this.#delta.y + dy);
+    }
+
+    #button(button: number, down: boolean): void {
+        this.#inputListener?.({ device: "mouse", type: down ? "down" : "up", button });
+        if (down) {
+            if (this.#currentButtons.get(button) !== true) this.#pressedEdges.add(button);
+            this.#currentButtons.set(button, true);
+        } else {
+            if (this.#currentButtons.get(button) === true) this.#releasedEdges.add(button);
+            this.#currentButtons.set(button, false);
+        }
+    }
+
+    #wheel(deltaY: number): void {
+        this.#inputListener?.({ device: "mouse", type: "wheel", deltaY });
+        this.#wheelDelta += deltaY;
     }
 }

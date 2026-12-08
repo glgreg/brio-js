@@ -1,4 +1,5 @@
 import { Vec2 } from "../math/vec2";
+import type { BrioGamepadInputEvent, BrioInputListener } from "./BrioInputEvents";
 
 /**
  * Canonical W3C Standard Gamepad button names.
@@ -81,6 +82,16 @@ interface PadState {
     readonly axes: Float32Array;
 }
 
+/** What `poll()` reads from a pad: a browser `Gamepad`, or a state set by `inject()`. */
+interface PadSource {
+    readonly connected: boolean;
+    readonly buttons: readonly (
+        | { readonly pressed: boolean; readonly value: number }
+        | undefined
+    )[];
+    readonly axes: readonly number[];
+}
+
 const createPadState = (): PadState => ({
     connected: false,
     buttonCount: 0,
@@ -118,6 +129,11 @@ export class BrioGamepad {
     readonly #pads: (PadState | undefined)[] = [];
     /** Becomes `true` on the first `endFrame()`; edges then survive until `endFrame()` instead of `poll()`. */
     #frameSynced: boolean = false;
+    /** States set by `inject()`, which replace the browser's pad of the same slot. */
+    readonly #injected: (PadSource | undefined)[] = [];
+    #inputListener: BrioInputListener | undefined = undefined;
+    /** Makes the next `poll()` report every connected pad to the listener, changed or not. */
+    #reportAll: boolean = false;
 
     /**
      * Creates a new `BrioGamepad` controller.
@@ -155,27 +171,38 @@ export class BrioGamepad {
             typeof navigator !== "undefined" && typeof navigator.getGamepads === "function"
                 ? navigator.getGamepads()
                 : null;
-        const count = source ? Math.min(source.length, MAX_PADS) : 0;
+        const injected = this.#injected;
+        const count = Math.min(Math.max(source ? source.length : 0, injected.length), MAX_PADS);
+        const listener = this.#inputListener;
+        const reportAll = this.#reportAll;
+        this.#reportAll = false;
 
         for (let padIdx = 0; padIdx < count; padIdx++) {
-            const pad = source![padIdx];
+            const pad: PadSource | null | undefined = injected[padIdx] ?? source?.[padIdx];
             if (!pad || !pad.connected) {
                 const state = pads[padIdx];
-                if (state?.connected) this.#disconnect(state);
+                if (state?.connected) {
+                    this.#disconnect(state);
+                    if (listener) listener(this.#describe(padIdx, state));
+                }
                 continue;
             }
             const state = pads[padIdx] ?? (pads[padIdx] = createPadState());
+            let changed = !state.connected;
             state.connected = true;
 
             const buttonCount = Math.min(pad.buttons.length, MAX_BUTTONS);
+            if (buttonCount !== state.buttonCount) changed = true;
             for (let b = 0; b < buttonCount; b++) {
                 const btn = pad.buttons[b];
                 const isDown = btn ? btn.pressed : false;
                 const wasDown = state.down[b] === 1;
                 if (isDown && !wasDown) state.pressed[b] = 1;
                 else if (!isDown && wasDown) state.released[b] = 1;
+                const value = btn ? Math.max(0, Math.min(1, btn.value)) : 0;
+                if (isDown !== wasDown || Math.fround(value) !== state.values[b]) changed = true;
                 state.down[b] = isDown ? 1 : 0;
-                state.values[b] = btn ? Math.max(0, Math.min(1, btn.value)) : 0;
+                state.values[b] = value;
             }
             // Buttons beyond the new count (a remapped device) go up instead of staying stuck
             for (let b = buttonCount; b < state.buttonCount; b++) {
@@ -186,18 +213,81 @@ export class BrioGamepad {
             state.buttonCount = buttonCount;
 
             const axisCount = Math.min(pad.axes.length, MAX_AXES);
+            if (axisCount !== state.axisCount) changed = true;
             for (let a = 0; a < axisCount; a++) {
                 const v = pad.axes[a];
-                state.axes[a] = Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0;
+                const axis = Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0;
+                if (Math.fround(axis) !== state.axes[a]) changed = true;
+                state.axes[a] = axis;
             }
             for (let a = axisCount; a < state.axisCount; a++) state.axes[a] = 0;
             state.axisCount = axisCount;
+
+            if (listener && (changed || reportAll)) listener(this.#describe(padIdx, state));
         }
         // Pads beyond the reported list (or every pad when the API is missing) are disconnected
         for (let padIdx = count; padIdx < pads.length; padIdx++) {
             const state = pads[padIdx];
-            if (state?.connected) this.#disconnect(state);
+            if (state?.connected) {
+                this.#disconnect(state);
+                if (listener) listener(this.#describe(padIdx, state));
+            }
         }
+    }
+
+    /**
+     * Replaces what the browser reports for one pad slot with `event`'s state, from the next `poll()` on: for
+     * tests, bots, input replay and accessibility remapping. The slot keeps the injected state (a disconnected one
+     * included) until `clearInjected()`.
+     *
+     * @param event Full state of the slot
+     * @example
+     * ```ts
+     * gamepad.inject({ device: "gamepad", index: 0, connected: true, buttons: [1], axes: [0, 0, 0, 0] });
+     * gamepad.poll();
+     * gamepad.isDown("south"); // true
+     * ```
+     */
+    public inject(event: BrioGamepadInputEvent): void {
+        const index = event.index;
+        if (!Number.isInteger(index) || index < 0 || index >= MAX_PADS) {
+            throw new RangeError(
+                `BrioGamepad.inject: pad index must be an integer in [0, ${MAX_PADS - 1}]`,
+            );
+        }
+        const values = event.buttons;
+        const pressed = event.pressed;
+        const buttons: { pressed: boolean; value: number }[] = [];
+        for (let b = 0; b < values.length; b++) {
+            const value = values[b];
+            buttons.push({ pressed: pressed ? pressed[b] === true : value >= 0.5, value });
+        }
+        this.#injected[index] = { connected: event.connected, buttons, axes: event.axes.slice() };
+    }
+
+    /**
+     * Gives every slot back to the browser's `navigator.getGamepads()` after `inject()`.
+     *
+     * @param index Slot to release; every slot when omitted
+     * @example
+     * ```ts
+     * gamepad.clearInjected();
+     * ```
+     */
+    public clearInjected(index?: number): void {
+        if (index === undefined) this.#injected.length = 0;
+        else this.#injected[index] = undefined;
+    }
+
+    /**
+     * Receives the state of each pad whose snapshot changes in `poll()`. Set by `BrioInputMap.record()`.
+     *
+     * @internal
+     */
+    public set inputListener(listener: BrioInputListener | undefined) {
+        this.#inputListener = listener;
+        // A new listener first receives every connected pad, so a recording starts from the full state
+        this.#reportAll = listener !== undefined;
     }
 
     /**
@@ -390,6 +480,19 @@ export class BrioGamepad {
             pad.pressed.fill(0);
             pad.released.fill(0);
         }
+    }
+
+    /** Builds the input event that reproduces `state` (recording only, so it may allocate). */
+    #describe(index: number, state: PadState): BrioGamepadInputEvent {
+        const buttons: number[] = [];
+        const pressed: boolean[] = [];
+        for (let b = 0; b < state.buttonCount; b++) {
+            buttons.push(state.values[b]);
+            pressed.push(state.down[b] === 1);
+        }
+        const axes: number[] = [];
+        for (let a = 0; a < state.axisCount; a++) axes.push(state.axes[a]);
+        return { device: "gamepad", index, connected: state.connected, buttons, pressed, axes };
     }
 
     #disconnect(state: PadState): void {

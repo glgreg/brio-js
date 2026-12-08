@@ -1825,7 +1825,8 @@ export class BrioGame {
         // Debug FPS calculation uses the real (unclamped) frame time
         this.#gameLastFPS = this.#renderer.gameLastFPS = rawDeltaTime > 0 ? 1 / rawDeltaTime : 60;
 
-        // Poll gamepads and advance frame-synchronized timers
+        // Open the input frame (recording or replay), poll gamepads and advance frame-synchronized timers
+        this.#input.beginFrame(rawDeltaTime);
         this.#gamepadInstance?.poll();
         this.#timer.update(deltaTime);
         this.#time += deltaTime;

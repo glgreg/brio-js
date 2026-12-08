@@ -6,6 +6,7 @@ import { otherLetterCase } from "./BrioKeyboard";
 import type { BrioMouse, MouseButton } from "./BrioMouse";
 import { MOUSE_BUTTON_NAMES } from "./BrioMouse";
 import type { BrioTouch } from "./BrioTouch";
+import type { BrioInputEvent, BrioInputListener, BrioInputRecording } from "./BrioInputEvents";
 
 /**
  * Input device of an `InputBinding`.
@@ -391,6 +392,15 @@ export class BrioInputMap<A extends string = string> {
     readonly #actionNames: A[] = [];
     #capture: CaptureRequest | undefined = undefined;
     readonly #snapshot: (state: ActionState) => void;
+    #recording:
+        | { version: 1; deltas: number[]; events: { frame: number; event: BrioInputEvent }[] }
+        | undefined = undefined;
+    /** Frame (index in `deltas`) that the events recorded now belong to. */
+    #recordFrame: number = 0;
+    #replay: { recording: BrioInputRecording; frame: number; next: number } | undefined = undefined;
+    readonly #recordEvent: BrioInputListener = (event) => {
+        this.#recording?.events.push({ frame: this.#recordFrame, event });
+    };
 
     /**
      * Creates an empty input map reading `controllers`. Controllers can also be assigned later
@@ -520,7 +530,7 @@ export class BrioInputMap<A extends string = string> {
         return this.#keyboard;
     }
     public set keyboard(value: BrioKeyboard | undefined) {
-        this.#keyboard = value;
+        this.#setControllers({ keyboard: value });
     }
 
     /** Mouse controller read by mouse bindings. */
@@ -528,7 +538,7 @@ export class BrioInputMap<A extends string = string> {
         return this.#mouse;
     }
     public set mouse(value: BrioMouse | undefined) {
-        this.#mouse = value;
+        this.#setControllers({ mouse: value });
     }
 
     /** Gamepad controller read by gamepad bindings. */
@@ -536,7 +546,7 @@ export class BrioInputMap<A extends string = string> {
         return this.#gamepad;
     }
     public set gamepad(value: BrioGamepad | undefined) {
-        this.#gamepad = value;
+        this.#setControllers({ gamepad: value });
     }
 
     /** Touch controller read by touch bindings. */
@@ -544,7 +554,7 @@ export class BrioInputMap<A extends string = string> {
         return this.#touch;
     }
     public set touch(value: BrioTouch | undefined) {
-        this.#touch = value;
+        this.#setControllers({ touch: value });
     }
 
     /**
@@ -558,10 +568,7 @@ export class BrioInputMap<A extends string = string> {
      * ```
      */
     public setControllers(controllers: InputMapControllers): void {
-        if ("keyboard" in controllers) this.#keyboard = controllers.keyboard;
-        if ("mouse" in controllers) this.#mouse = controllers.mouse;
-        if ("gamepad" in controllers) this.#gamepad = controllers.gamepad;
-        if ("touch" in controllers) this.#touch = controllers.touch;
+        this.#setControllers(controllers);
     }
 
     // #endregion
@@ -818,6 +825,11 @@ export class BrioInputMap<A extends string = string> {
      * ```
      */
     public endFrame(): void {
+        // Events that arrive between frames belong to the next one
+        if (this.#recording !== undefined) this.#recordFrame = this.#recording.deltas.length;
+        const replay = this.#replay;
+        if (replay !== undefined && replay.frame >= replay.recording.deltas.length)
+            this.stopReplay();
         this.#states.forEach(this.#snapshot);
         const capture = this.#capture;
         if (capture === undefined) return;
@@ -830,6 +842,156 @@ export class BrioInputMap<A extends string = string> {
             this.#endCapture(capture);
             capture.resolve(binding);
         }
+    }
+
+    // #endregion
+
+    // #region --> INJECTION AND REPLAY
+
+    /**
+     * Applies an input event as if the device had produced it, through the same path as DOM events: for tests,
+     * bots, tutorials and accessibility remapping. Keyboard, mouse and touch events take effect at once; a gamepad
+     * state from the next `gamepad.poll()` (the start of the next frame).
+     *
+     * @param event Event to apply
+     * @throws Error when the controller of `event.device` is missing (see `game.useKeyboard()` and the like)
+     * @example
+     * ```ts
+     * game.input.inject({ device: "keyboard", type: "down", key: " " });
+     * game.step(1 / 60);
+     * game.input.inject({ device: "keyboard", type: "up", key: " " });
+     * ```
+     */
+    public inject(event: BrioInputEvent): void {
+        switch (event.device) {
+            case "keyboard":
+                this.#controller(this.#keyboard, "keyboard").inject(event);
+                break;
+            case "mouse":
+                this.#controller(this.#mouse, "mouse").inject(event);
+                break;
+            case "touch":
+                this.#controller(this.#touch, "touch").inject(event);
+                break;
+            case "gamepad":
+                this.#controller(this.#gamepad, "gamepad").inject(event);
+                break;
+            default:
+                throw new TypeError(
+                    `BrioInputMap.inject: unknown device "${(event as { device: unknown }).device}"`,
+                );
+        }
+    }
+
+    /** Whether `record()` is capturing input. */
+    public get isRecording(): boolean {
+        return this.#recording !== undefined;
+    }
+
+    /** Whether a `replay()` still has frames to feed. */
+    public get isReplaying(): boolean {
+        return this.#replay !== undefined;
+    }
+
+    /**
+     * Starts recording every input event the controllers apply (DOM or injected) and the time of each frame, so
+     * that `replay()` reproduces the run: with the same seed (`game.random`) and the same starting state, the game
+     * reaches the same state. Keys and buttons already held when recording starts are not captured, except
+     * gamepads, whose full state is recorded at the first poll.
+     *
+     * @throws Error when a recording or a replay is already running
+     * @example
+     * ```ts
+     * game.input.record();
+     * // ...play...
+     * const recording = game.input.stopRecording();
+     * localStorage.setItem("bug-123", JSON.stringify(recording));
+     * ```
+     */
+    public record(): void {
+        if (this.#recording !== undefined)
+            throw new Error("BrioInputMap.record: already recording");
+        if (this.#replay !== undefined) throw new Error("BrioInputMap.record: a replay is running");
+        this.#recording = { version: 1, deltas: [], events: [] };
+        this.#recordFrame = 0;
+        this.#attachListener(this.#recordEvent);
+    }
+
+    /**
+     * Stops recording and returns what was captured since `record()`.
+     *
+     * @returns The recording (plain JSON)
+     * @throws Error when no recording is running
+     * @example
+     * ```ts
+     * const recording = game.input.stopRecording();
+     * ```
+     */
+    public stopRecording(): BrioInputRecording {
+        const recording = this.#recording;
+        if (recording === undefined) throw new Error("BrioInputMap.stopRecording: not recording");
+        this.#recording = undefined;
+        this.#attachListener(undefined);
+        return recording;
+    }
+
+    /**
+     * Feeds a recording back, frame by frame: each frame that starts (`game.step` or the animation loop) first
+     * applies the events recorded for it. Step the game with the recorded times for an exact reproduction (the
+     * animation loop uses real time instead). Live input keeps working during a replay, so leave the devices alone.
+     * The replay ends with the frame of its last recorded time, which also releases the injected gamepad states.
+     *
+     * @param recording Recording from `stopRecording()` (or its JSON)
+     * @throws Error when the recording is malformed or a recording is running
+     * @example
+     * ```ts
+     * game.input.replay(recording);
+     * for (const dt of recording.deltas) game.step(dt);
+     * ```
+     */
+    public replay(recording: BrioInputRecording): void {
+        if (this.#recording !== undefined)
+            throw new Error("BrioInputMap.replay: a recording is running");
+        if (
+            recording === null ||
+            typeof recording !== "object" ||
+            recording.version !== 1 ||
+            !Array.isArray(recording.deltas) ||
+            !Array.isArray(recording.events)
+        ) {
+            throw new Error("BrioInputMap.replay: not a version 1 input recording");
+        }
+        this.#replay = { recording, frame: 0, next: 0 };
+    }
+
+    /** Stops a running `replay()` early and releases the injected gamepad states. */
+    public stopReplay(): void {
+        if (this.#replay === undefined) return;
+        this.#replay = undefined;
+        this.#gamepad?.clearInjected();
+    }
+
+    /**
+     * Opens an input frame: records its time while recording, or applies the replayed events of the frame.
+     * `BrioGame` calls it at the start of each step, before polling gamepads.
+     *
+     * @internal
+     * @param deltaTime Unclamped seconds of the frame (what `game.step` received)
+     */
+    public beginFrame(deltaTime: number): void {
+        const recording = this.#recording;
+        if (recording !== undefined) {
+            this.#recordFrame = recording.deltas.length;
+            recording.deltas.push(deltaTime);
+        }
+        const replay = this.#replay;
+        if (replay === undefined) return;
+        const events = replay.recording.events;
+        while (replay.next < events.length && events[replay.next].frame <= replay.frame) {
+            this.inject(events[replay.next].event);
+            replay.next++;
+        }
+        replay.frame++;
     }
 
     // #endregion
@@ -1008,6 +1170,33 @@ export class BrioInputMap<A extends string = string> {
     // #endregion
 
     // #region --> INTERNALS
+
+    #setControllers(controllers: InputMapControllers): void {
+        const listener = this.#recording !== undefined ? this.#recordEvent : undefined;
+        if (listener) this.#attachListener(undefined);
+        if ("keyboard" in controllers) this.#keyboard = controllers.keyboard;
+        if ("mouse" in controllers) this.#mouse = controllers.mouse;
+        if ("gamepad" in controllers) this.#gamepad = controllers.gamepad;
+        if ("touch" in controllers) this.#touch = controllers.touch;
+        if (listener) this.#attachListener(listener);
+    }
+
+    #attachListener(listener: BrioInputListener | undefined): void {
+        if (this.#keyboard) this.#keyboard.inputListener = listener;
+        if (this.#mouse) this.#mouse.inputListener = listener;
+        if (this.#gamepad) this.#gamepad.inputListener = listener;
+        if (this.#touch) this.#touch.inputListener = listener;
+    }
+
+    #controller<T>(controller: T | undefined, device: InputDevice): T {
+        if (controller === undefined) {
+            const use = `use${device[0].toUpperCase()}${device.slice(1)}`;
+            throw new Error(
+                `BrioInputMap.inject: no ${device} controller (call game.${use}() first)`,
+            );
+        }
+        return controller;
+    }
 
     #normalizeAll(action: string, inputs: readonly InputBindingLike[]): InputBinding[] {
         if (typeof action !== "string" || action.length === 0) {
