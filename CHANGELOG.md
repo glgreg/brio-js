@@ -8,6 +8,14 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- Voice budget and custom buses (S-02): at most `BrioAudioMixer.voiceBudget` (32 by default) sounds play through
+  source nodes at once. Over it, the sounds of lowest `priority` (`BrioAudio` option and property, or the emitter
+  option), then the quietest (volume, bus volumes and distance), become virtual: they keep their place in time and play
+  again from there when they rank within the budget, and virtual one-shots end when their sound would have. Music
+  ranks above effects. `BrioAudioMixer.addBus("ambience", { parent: "sfx" })` adds a bus with volume, mute and ducking
+  like the default ones; `BrioAudioMixer.voiceStats` counts real and virtual voices per bus, and `audio.realVoices`
+  counts an audio's. Positional sounds are part of checkpoints, snapshots and `restart()`: they play again from the
+  time they had reached.
 - Music (S-03): `game.music.play(audio, { fade, loopStart, loopEnd, volume })` crossfades from the current track,
   plays an intro once and then loops the region between `loopStart` and `loopEnd`, and `game.music.stop(fade)` fades
   out. `BrioAudioMixer.duck("bgm", { by: "sfx", amount, attack, release })` lowers one bus while another plays.
