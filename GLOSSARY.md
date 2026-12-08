@@ -86,6 +86,10 @@ _Avoid_: Color Grading, HDR (for the curve itself)
 The number of canvas pixels per logical pixel. Game code, cameras and input always use logical pixels; the backing store is scaled by the pixel ratio (device pixel ratio times the fit scale).
 _Avoid_: Resolution, DPI, Zoom (for this factor)
 
+**Render List (`RenderList`)**:
+The draws a backend queued for one pass, pooled and split into opaque (sorted by a packed state key, then front-to-back) and transparent (back-to-front). It makes no graphics API call, so every GPU backend shares it.
+_Avoid_: Draw Queue, Command Buffer (for the list itself)
+
 **Layer (`BrioLayer`)**:
 A discrete rendering plane with a defined update policy (`static`, `parallax`, `dynamic`, or `ui`) and ordering index, used to isolate redraw costs and stack gameplay graphics, dialogue boxes, and HUD overlays.
 _Avoid_: Z-Index, Depth, Priority
