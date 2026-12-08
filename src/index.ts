@@ -43,6 +43,7 @@ import { BrioLight as Light } from "./objects/BrioLight";
 import { BrioUI as UI } from "./ui/BrioUI";
 import { BrioStateStore as StateStore } from "./ui/BrioStateStore";
 import { BrioStateRegistry as StateRegistry } from "./ui/BrioStateRegistry";
+import { BrioDOMRoot as DOMRoot } from "./ui/BrioDOMRoot";
 import { BrioRandom as Random } from "./math/BrioRandom";
 import {
     configureModelLoaderLimits,
@@ -127,7 +128,9 @@ export type {
     BrioNoticeListener,
     BrioRequestOptions,
     BrioUIOwner,
+    BrioFocusNavigation,
 } from "./ui/BrioUI";
+export type { BrioDOMRootOptions } from "./ui/BrioDOMRoot";
 export type {
     BrioStateTier,
     BrioStateValues,
@@ -315,6 +318,7 @@ export {
     UI as BrioUI,
     StateStore as BrioStateStore,
     StateRegistry as BrioStateRegistry,
+    DOMRoot as BrioDOMRoot,
     Light as BrioLight,
     Random as BrioRandom,
     configureModelLoaderLimits,
@@ -399,6 +403,7 @@ const Brio = {
     UI,
     StateStore,
     StateRegistry,
+    DOMRoot,
     Light,
     Random,
     Collision,

@@ -1,4 +1,5 @@
 import { BrioStateRegistry } from "./BrioStateRegistry";
+import { BrioDOMRoot, type BrioDOMRootOptions, type BrioDOMRootView } from "./BrioDOMRoot";
 
 /** Handles a request the interface sent. */
 export type BrioRequestHandler<P = unknown> = (payload: P) => void;
@@ -33,6 +34,32 @@ export interface BrioUIHost {
     /** Records a handled request while `game.input.record()` runs. */
     recordRequest(name: string, payload: unknown): void;
 }
+
+/**
+ * Input-map actions that move DOM focus between the interactive elements of the shown roots, for gamepads and
+ * keyboards (`game.ui.focusNavigation`). Directions move to the nearest focusable element on that side; `accept`
+ * clicks the focused element. Bind `accept` to gamepad buttons: Enter and Space already activate a focused button.
+ */
+export interface BrioFocusNavigation {
+    readonly up?: string;
+    readonly down?: string;
+    readonly left?: string;
+    readonly right?: string;
+    readonly accept?: string;
+}
+
+/**
+ * What DOM roots need from the game: the canvas to follow and the input map for focus navigation.
+ *
+ * @internal
+ */
+export interface BrioUIView extends BrioDOMRootView {
+    /** Whether an input-map action was pressed this frame. */
+    isPressed(action: string): boolean;
+}
+
+const FOCUSABLE =
+    'a[href],button,input,select,textarea,summary,[tabindex]:not([tabindex="-1"]),[contenteditable=""],[contenteditable="true"]';
 
 interface QueuedMessage {
     readonly name: string;
@@ -91,6 +118,13 @@ export class BrioUI {
     #requests: QueuedMessage[] = [];
     #notices: QueuedMessage[] = [];
     readonly #warned = new Set<string>();
+    readonly #roots: BrioDOMRoot[] = [];
+    #view: BrioUIView | undefined = undefined;
+    #resizeObserver: ResizeObserver | undefined = undefined;
+    #paused = false;
+    #rootCount = 0;
+    /** Focus navigation actions, or `undefined` (the default) to leave focus to the browser. */
+    public focusNavigation: BrioFocusNavigation | undefined = undefined;
     #inFrame = false;
     #idle = false;
     #pumpScheduled = false;
@@ -215,8 +249,185 @@ export class BrioUI {
      */
     public set idle(value: boolean) {
         this.#idle = value;
+        this.#paused = value;
+        for (const root of this.#roots) root.setPaused(value);
         if (value) this.#schedule();
     }
+
+    // #region --> DOM ROOTS
+
+    /**
+     * Creates a DOM root over the canvas (`<div data-brio-ui="name">`), or adopts an existing element as one. The
+     * root is sized and scaled so that one CSS pixel is one logical game pixel, follows the canvas when it resizes,
+     * gets `data-brio-paused` while the game is paused, and is removed by `game.end()`. The game container becomes
+     * the positioning parent of its roots (`position: relative` when it was static).
+     *
+     * @param nameOrElement Root name, or an element to adopt (moved into the game container)
+     * @param options Stacking order, owning scene, and the name of an adopted element
+     * @returns The root
+     * @throws Error without a document (headless runs, workers) or when a root with that name exists
+     * @example
+     * ```ts
+     * const menu = game.ui.mount("menu", { order: 10, scene: titleScene });
+     * menu.element.innerHTML = `<button>Play</button>`;
+     * menu.element.querySelector("button")!.onclick = () => game.ui.send("play");
+     * ```
+     */
+    public mount(
+        nameOrElement: string | HTMLElement,
+        options: BrioDOMRootOptions = {},
+    ): BrioDOMRoot {
+        const view = this.#view;
+        if (view === undefined || typeof document === "undefined") {
+            throw new Error("BrioUI.mount: DOM roots need a document and a game canvas");
+        }
+        let element: HTMLElement;
+        let name: string;
+        if (typeof nameOrElement === "string") {
+            name = nameOrElement;
+            element = view.container.ownerDocument.createElement("div");
+        } else {
+            element = nameOrElement;
+            name =
+                options.name ??
+                element.getAttribute("data-brio-ui") ??
+                (element.id !== "" ? element.id : `root${++this.#rootCount}`);
+        }
+        if (this.getRoot(name) !== undefined) {
+            throw new Error(`BrioUI.mount: a root named '${name}' is already mounted`);
+        }
+        const container = view.container;
+        if (getComputedStyle(container).position === "static")
+            container.style.position = "relative";
+        const root = new BrioDOMRoot(name, element, options, (removed) => {
+            const i = this.#roots.indexOf(removed);
+            if (i >= 0) this.#roots.splice(i, 1);
+        });
+        container.appendChild(element);
+        this.#roots.push(root);
+        root.layout(view);
+        root.setPaused(this.#paused);
+        if (options.scene !== undefined)
+            root.setSceneActive(options.scene === this.#host.activeScene());
+        this.#observeContainer();
+        return root;
+    }
+
+    /**
+     * Returns the mounted root named `name`.
+     *
+     * @param name Root name
+     * @returns The root, or `undefined`
+     */
+    public getRoot(name: string): BrioDOMRoot | undefined {
+        return this.#roots.find((root) => root.name === name);
+    }
+
+    /** The mounted roots, in mount order. */
+    public get roots(): readonly BrioDOMRoot[] {
+        return this.#roots;
+    }
+
+    /**
+     * Connects the game canvas, so roots can be mounted.
+     *
+     * @internal Called by `BrioGame` once its canvas exists.
+     */
+    public attachView(view: BrioUIView): void {
+        this.#view = view;
+    }
+
+    /**
+     * Places every root over the canvas again.
+     *
+     * @internal Called by `BrioGame` when the canvas size or display scale changes.
+     */
+    public layout(): void {
+        const view = this.#view;
+        if (view === undefined) return;
+        for (const root of this.#roots) root.layout(view);
+    }
+
+    /**
+     * Shows the roots of the active scene and hides those of other scenes.
+     *
+     * @internal Called by `BrioGame` when the active scene changes.
+     */
+    public sceneChanged(): void {
+        const active = this.#host.activeScene();
+        for (const root of this.#roots) {
+            if (root.scene !== undefined) root.setSceneActive(root.scene === active);
+        }
+    }
+
+    #observeContainer(): void {
+        if (this.#resizeObserver !== undefined || typeof ResizeObserver === "undefined") return;
+        // The canvas moves inside the container when the page lays out again (a centered "fit" canvas, a resized
+        // window), without the game resizing it
+        this.#resizeObserver = new ResizeObserver(() => this.layout());
+        this.#resizeObserver.observe(this.#view!.container);
+    }
+
+    #navigateFocus(): void {
+        const nav = this.focusNavigation;
+        const view = this.#view;
+        if (nav === undefined || view === undefined || this.#roots.length === 0) return;
+        const pressed = (action: string | undefined): boolean =>
+            action !== undefined && view.isPressed(action);
+        if (pressed(nav.accept)) {
+            const focused = this.#focusedInRoots();
+            if (focused !== undefined) focused.click();
+        }
+        const dx = (pressed(nav.right) ? 1 : 0) - (pressed(nav.left) ? 1 : 0);
+        const dy = (pressed(nav.down) ? 1 : 0) - (pressed(nav.up) ? 1 : 0);
+        if (dx === 0 && dy === 0) return;
+        const candidates: HTMLElement[] = [];
+        for (const root of this.#roots) {
+            if (!root.isShown) continue;
+            root.element.querySelectorAll<HTMLElement>(FOCUSABLE).forEach((el) => {
+                if (!(el as HTMLButtonElement).disabled && !el.closest("[hidden],[inert]"))
+                    candidates.push(el);
+            });
+        }
+        if (candidates.length === 0) return;
+        const current = this.#focusedInRoots();
+        if (current === undefined) {
+            candidates[0].focus();
+            return;
+        }
+        const from = current.getBoundingClientRect();
+        const cx = from.left + from.width / 2;
+        const cy = from.top + from.height / 2;
+        let best: HTMLElement | undefined;
+        let bestScore = Infinity;
+        for (const el of candidates) {
+            if (el === current) continue;
+            const r = el.getBoundingClientRect();
+            const ox = r.left + r.width / 2 - cx;
+            const oy = r.top + r.height / 2 - cy;
+            // Distance along the direction, plus twice the sideways offset, as in spatial navigation
+            const along = ox * dx + oy * dy;
+            if (along <= 0.5) continue;
+            const score = along + 2 * Math.abs(ox * dy - oy * dx);
+            if (score < bestScore) {
+                bestScore = score;
+                best = el;
+            }
+        }
+        best?.focus();
+    }
+
+    #focusedInRoots(): HTMLElement | undefined {
+        const active = typeof document !== "undefined" ? document.activeElement : null;
+        if (!(active instanceof HTMLElement)) return undefined;
+        for (const root of this.#roots) {
+            if (root.isShown && root.element.contains(active) && active !== root.element)
+                return active;
+        }
+        return undefined;
+    }
+
+    // #endregion
 
     /**
      * Runs the handlers of the requests queued before this frame. Requests sent by the handlers wait for the next
@@ -227,6 +438,7 @@ export class BrioUI {
     public beginFrame(): void {
         this.#inFrame = true;
         this.#handleRequests();
+        this.#navigateFocus();
     }
 
     /**
@@ -250,6 +462,10 @@ export class BrioUI {
         this.#requests = [];
         this.#notices = [];
         this.#warned.clear();
+        for (const root of [...this.#roots]) root.remove();
+        this.#resizeObserver?.disconnect();
+        this.#resizeObserver = undefined;
+        this.focusNavigation = undefined;
         return this.#state.dispose();
     }
 
