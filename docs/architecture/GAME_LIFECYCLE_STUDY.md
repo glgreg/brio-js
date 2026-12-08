@@ -235,6 +235,7 @@ A package that depends on an open decision says so in its header. **Do not start
 | DL-08 | Adopt `GAME_LIFECYCLE_PLAN.md` as the current plan and repoint `CLAUDE.md` and `.keystone/identity.md`; work follows branch, `develop`, `main`, and the `tcc` branch is frozen after a last merge of `main` | Yes | Confirmed 2026-11-16; `CLAUDE.md` | None |
 | DL-09 | Default ECS capacity and whether dense 3D scenes use one entity per static prop or an instanced static batch | Keep 4096 as default, document the cost per slot, and add static instanced batches that do not consume one slot per prop | Open | R-08 |
 | DL-10 | Scene documents as an optional authoring format (code stays first-class) | Optional; required only by the MCP authoring tools | Open | C-06, M-05 |
+| DL-11 | Virtual and mixed reality through WebXR as a separate runtime package, `@brio-js/xr` in `packages/xr` (same layout as DL-07), with zero runtime dependencies and only general-purpose hooks in core (frame driver, external views, external presentation target, input sources, listener pose) | Decide after phases 0 to 3 of [`XR_STUDY_PLAN.md`](../plans/XR_STUDY_PLAN.md), which measure the device and list the core changes; requested by the maintainer on 2026-12-08 | Open | V-01 onward |
 
 ## 9. Third-party sources for the new areas
 

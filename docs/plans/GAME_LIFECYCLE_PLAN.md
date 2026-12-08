@@ -6,9 +6,10 @@ Goal: every tool a developer or an agent needs to take a 2D or 3D game from prot
 
 Evidence and reasons:
 
-- [`GAME_LIFECYCLE_STUDY.md`](../architecture/GAME_LIFECYCLE_STUDY.md): state of the engine, target capability classes, engine and developer responsibility, decisions DL-01 to DL-10, third-party sources.
+- [`GAME_LIFECYCLE_STUDY.md`](../architecture/GAME_LIFECYCLE_STUDY.md): state of the engine, target capability classes, engine and developer responsibility, decisions DL-01 to DL-11, third-party sources.
 - [`RENDER_QUALITY_AND_WEBGPU_STUDY.md`](../architecture/RENDER_QUALITY_AND_WEBGPU_STUDY.md): WebGPU, shader languages, upscaling, optimization order, low-fidelity rendering.
 - [`MCP_PACKAGE_PLAN.md`](./MCP_PACKAGE_PLAN.md): the `@brio-js/mcp` package, track M.
+- [`XR_STUDY_PLAN.md`](./XR_STUDY_PLAN.md): the study of virtual and mixed reality through WebXR, track V (decision DL-11, open).
 - [`ENGINE_COMPLETION_PLAN.md`](./ENGINE_COMPLETION_PLAN.md): the detailed design of the work packages WP-00 to WP-54. This plan **does not repeat those designs**. A package here that says "Design: WP-25" is implemented from that section, with the scope and changes written here.
 
 ## 1. How to run a session
@@ -104,11 +105,13 @@ L7 Authoring        A-06 A-07 A-08 A-09 A-10 A-11 C-06
 L8 WebGPU           G-01 G-02 G-03 G-04 G-05 Q-04
 L9 Delivery         X-01 X-02 X-03 X-04 X-05 P-04 P-05 C-03 C-07 U-07
 MCP                 M-01 to M-09, in parallel from L0 (see MCP_PACKAGE_PLAN.md)
+XR                  V-00 study, phases 0 to 3 in parallel from L0 and before R-01 slice 2; V-01 onward after DL-11
 ```
 
 Notes on the order:
 
 - L2 lanes do not share files and can run in parallel sessions. The animation lane needs R-02 for vertex attributes.
+- V-00 needs no package of this plan for its first phases, and its findings change the contract of R-01 (external presentation target, per-view matrices). Running it before R-01 slice 2 avoids reworking that contract.
 - L5 is independent of the GPU work except U-02, which draws through T-01 when it exists and through Canvas2D before.
 - L8 can start as soon as R-01 is merged, but each visual feature added after G-03 must then land on both backends. Starting it late is cheaper; starting it before the features stabilize is not recommended.
 - The **shortest path to each target class** of study section 3:
@@ -330,6 +333,7 @@ Accept: one golden per technique; the example runs on WebGL2 and degrades on Can
 ### Track A: animation, skinning, rigging
 
 Bones are indices in a pose pool, never entities (plan decision 4). The loader, the authoring API and the binder all produce the same data structures.
+
 
 #### A-01 glTF accessor completeness `[ ]`
 
@@ -921,6 +925,19 @@ P1, S. Design: WP-45, injection part. Also a prerequisite of the MCP package.
 - `game.input.record()` and `replay(recording)`: timestamped by fixed step, so a replay with the same seed reproduces a run.
 
 Accept: a recorded run replays to an identical snapshot.
+
+### Track V: virtual and mixed reality
+
+Decision DL-11 is open. Only the study runs until it is Confirmed.
+
+#### V-00 XR study `[ ]`
+
+P2, M. No dependencies; needs a headset (the maintainer's Meta Quest 3S). Plan: [`XR_STUDY_PLAN.md`](./XR_STUDY_PLAN.md).
+
+- Phases 0 to 3 first: development loop on the device, capability probe, raw WebGL2 budget spike, engine spike on a throwaway branch. Report to the maintainers with the proposed core hooks and review notes on R-01.
+- Then the remaining phases, as the packages they depend on exist.
+
+Accept: `docs/architecture/XR_STUDY.md` with measured capabilities and budgets of the device, ADR 0009 proposed, and track V filled with packages that replace the draft of the study plan, section 6.
 
 ## 6. Stones and glossary
 
