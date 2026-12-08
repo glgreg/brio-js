@@ -1,3 +1,5 @@
+import type { BrioFileHooks } from "../storage/BrioFileStorage";
+
 /**
  * Runtime host platform type detected by `PlatformAdapter`.
  */
@@ -38,6 +40,17 @@ export interface PlatformCapabilities {
 export class PlatformAdapter {
     /** Cached result of the last capability probe (probing creates WebGL contexts, which browsers cap at ~16). */
     static #cachedCapabilities?: PlatformCapabilities;
+
+    /**
+     * Native file dialogs of a desktop or mobile shell (Electron, Capacitor), used by `BrioStorage.file` before the
+     * browser's own paths. `undefined` in a plain browser.
+     *
+     * @example
+     * ```ts
+     * PlatformAdapter.fileHooks = { exportFile: (name, data) => window.desktop.saveFile(name, data) };
+     * ```
+     */
+    public static fileHooks: BrioFileHooks | undefined = undefined;
     /**
      * Detects the host runtime platform (`"browser"`, `"electron"`, `"capacitor"`, or `"headless"`).
      *

@@ -11,6 +11,12 @@ While the major version is `0`, minor releases may include breaking changes.
 - Music (S-03): `game.music.play(audio, { fade, loopStart, loopEnd, volume })` crossfades from the current track,
   plays an intro once and then loops the region between `loopStart` and `loopEnd`, and `game.music.stop(fade)` fades
   out. `BrioAudioMixer.duck("bgm", { by: "sfx", amount, attack, release })` lowers one bus while another plays.
+- Storage v2 (C-04): `BrioStorage.namespace(name)` gives a game its own `session`, `local`, `db` and `opfs`,
+  isolated from other games of the origin (D-16), with `db.migrateFrom(BrioStorage.db)` to move existing data.
+  `keys()` on every tier, `db.getMany()` and `db.setMany()` (one transaction). `BrioStorage.opfs` stores binary files
+  in the origin private file system (atomic replace, falling back to IndexedDB). `BrioStorage.file.exportFile()`
+  (save dialog or download) and `importFile()` (file picker), with native dialogs through
+  `PlatformAdapter.fileHooks`. `BrioStorage.requestPersistence()` and `BrioStorage.estimate()`.
 - Positional audio (S-01): `game.audio.playAt(audio, position, options)` and `game.audio.playOn(object, audio,
   options)` return a `BrioAudioEmitter`. 3D sounds use a Web Audio `PannerNode` (distance model, `refDistance`,
   `maxDistance`, `rolloffFactor`, `"HRTF"` panning) whose cones follow the object's forward axis; 2D sounds pan by the
@@ -109,6 +115,10 @@ While the major version is `0`, minor releases may include breaking changes.
 
 - Without Web Audio, pausing the game pauses the `HTMLAudioElement` fallback too, and resuming restarts only the
   sounds that were playing.
+- `BrioStorage.db` writes resolve once the transaction has committed, not when the request succeeds, and a
+  connection closes on `versionchange` so other tabs can upgrade (D-15). A full store no longer throws into game
+  code: writes return `{ ok: false, reason: "quota" }`, or throw `BrioStorageQuotaError` with
+  `BrioStorage.quotaPolicy = "throw"`. `set` on every tier now returns that result instead of `undefined`.
 - glTF accessors decode correctly (D-02): signed bytes and shorts keep their sign, `normalized` components use the
   glTF formulas, `sparse` accessors are applied, byte and short matrices honor column padding, and quantized
   positions, normals and texture coordinates (`KHR_mesh_quantization`) load as floats instead of being dropped.
