@@ -22,6 +22,9 @@ export interface BrioAnimationOptions {
  * Time-based sequence of sprite frames (`BrioAnimation`) driven by scene `deltaTime`.
  * Supports standard looping, one-shot playback with `onComplete` callback, and `pingPong` oscillation.
  *
+ * The clip also keeps one playback position of its own (`update`, `apply`), shared by every object it is applied
+ * to. To play one clip on several objects independently, give each object a `BrioSpriteAnimator`.
+ *
  * @example
  * ```ts
  * const runAnim = new BrioAnimation({

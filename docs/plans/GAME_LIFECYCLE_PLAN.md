@@ -73,7 +73,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-21, WP-22 shader API | `surface()` and `vertex()` hooks, `TIME`, parameters, hot reload | R-04 |
 | WP-23 canvas domain, shader lab | Open | T-01, X-04 |
 | WP-24 to WP-28 animation | Open | A-02 to A-06 |
-| WP-29 tweens, sprite animator | Open (D-13) | T-06 |
+| WP-29 tweens, sprite animator | Done (D-13); state machine with WP-27 | T-06 |
 | WP-30 asset manager | `unloadAsset`, progress and reference counting on scene removal exist | C-01 |
 | WP-31 to WP-34 scenes, storage, saves | Open (D-15, D-16) | C-02 to C-05, U-01 |
 | WP-35, WP-36 GPU 2D, 2D visuals | Open | T-01, T-02 |
@@ -507,9 +507,11 @@ game.shaderGlobals.set("uWind", 0.4);
 
 Engine: mesh sprites, the field, the include. Developer: which objects react and how. Accept: golden of a bent sprite; the field upload is one buffer write per frame regardless of object count.
 
-#### T-06 Sprite animator and tweens `[ ]`
+#### T-06 Sprite animator and tweens `[x]`
 
 P1, S. Design: WP-29. Fixes D-13. Accept: as in WP-29.
+
+Done on 2026-12-08: `BrioSpriteAnimator` (a `BrioSystem`), `BrioTween` on `BrioTimer` and `game.tween()`, and `BrioEasing` adapted from Godot with Penner's notice. `BrioAnimation` stays as the clip and keeps its single-object playback, documented as such, since dropping it gains nothing. The state machine of WP-27 that drives sprite clips is not part of this package; it arrives with the state machine package that depends on A-04 (WP-27).
 
 #### T-07 Mixing 2D and 3D `[ ]`
 

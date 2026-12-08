@@ -8,6 +8,11 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- `BrioSpriteAnimator` (T-06, D-13): plays a sprite clip on one object with its own frame, speed and pause, so
+  objects sharing a `BrioAnimation` animate independently; register it with `game.systems.add(animator)`.
+- `BrioTween` and `game.tween(target, props, duration, ease)`: property animation on `game.timer` (stops while the
+  game is paused), with parallel (`and`) and chained (`to`, `wait`, `call`) steps, pause, resume and cancel.
+  `BrioEasing` has `linear` plus the in, out, in-out and out-in forms of ten curves from Robert Penner's equations.
 - `showcase/`: the project website, rebuilt for the TCC presentation (English and Portuguese). A landing page with a
   live WebGL2 scene, four demo games that use only the WebGL2 backend (Lumen Vigil, a pixel-art survivor drawn as lit
   GPU quads; Araucária Run, a low-poly glTF runner; Prism Stack, a neon stacker; Comet Garden, a risograph-style
@@ -70,6 +75,8 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Changed
 
+- `BrioTimer`: a task scheduled from inside a timer callback starts with the next `update` instead of also
+  receiving the current frame's time.
 - 2D hierarchy is rendered (D-01): a child is drawn inside its ancestors' frames (position, rotation and skew around
   the pivot, scale). `worldPosition` follows the same math, so it now rotates around the parent's pivot; camera
   follow, culling, collision tests and collision events use world positions.
