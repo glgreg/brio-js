@@ -88,6 +88,9 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Fixed
 
+- glTF accessors decode correctly (D-02): signed bytes and shorts keep their sign, `normalized` components use the
+  glTF formulas, `sparse` accessors are applied, byte and short matrices honor column padding, and quantized
+  positions, normals and texture coordinates (`KHR_mesh_quantization`) load as floats instead of being dropped.
 - 2D culling stays on with a rotated camera, any `game.scale` and parallax layers (D-12).
 - Assigning the current sprite again no longer redraws `"static"` layers (D-14).
 - A `BrioCamera3D` without objects clears its viewport to its clear color.

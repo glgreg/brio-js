@@ -164,10 +164,329 @@ function bufferForView(
     return buffer;
 }
 
+/** Typed array an accessor decodes to. */
+export type GLTFAccessorArray = Float32Array | Uint16Array | Uint32Array;
+
+/** Validated byte layout of one element of an accessor (matrix columns are 4-byte aligned, as the spec requires). */
+interface ElementLayout {
+    readonly numComponents: number;
+    readonly componentType: number;
+    readonly componentSize: number;
+    /** Bytes of one element, padding included. */
+    readonly elementSize: number;
+    /** Rows of a matrix type (`0` for vectors and scalars). */
+    readonly rows: number;
+    /** Bytes between matrix columns. */
+    readonly columnStride: number;
+}
+
+function elementLayout(accessorIndex: number, type: unknown, componentType: number): ElementLayout {
+    const numComponents = TYPE_COMPONENTS[type as string];
+    const componentSize = COMPONENT_SIZES[componentType];
+    if (numComponents === undefined || componentSize === undefined) {
+        throw new ModelLimitError(
+            `glTF accessor ${accessorIndex} has an unsupported type '${String(type)}' / componentType ${componentType}.`,
+        );
+    }
+    const rows = type === "MAT2" ? 2 : type === "MAT3" ? 3 : type === "MAT4" ? 4 : 0;
+    if (rows === 0) {
+        return {
+            numComponents,
+            componentType,
+            componentSize,
+            elementSize: numComponents * componentSize,
+            rows,
+            columnStride: 0,
+        };
+    }
+    const columnStride = Math.ceil((rows * componentSize) / 4) * 4;
+    return {
+        numComponents,
+        componentType,
+        componentSize,
+        elementSize: rows * columnStride,
+        rows,
+        columnStride,
+    };
+}
+
+/** Byte offset of component `c` inside one element. */
+function componentOffset(layout: ElementLayout, c: number): number {
+    if (layout.rows === 0) return c * layout.componentSize;
+    return (
+        Math.floor(c / layout.rows) * layout.columnStride + (c % layout.rows) * layout.componentSize
+    );
+}
+
 /**
- * Reads and unpacks a typed array from glTF binary accessors and bufferViews.
- * Handles both tightly-packed and interleaved buffers with arbitrary byte alignment, and reads from the
- * buffer selected by `bufferView.buffer`.
+ * Reads one component. With `normalized`, integer values map to `[0, 1]` (unsigned) or `[-1, 1]` (signed) by the
+ * glTF formulas: `c / 255`, `c / 65535`, `max(c / 127, -1)` and `max(c / 32767, -1)`.
+ */
+function readComponent(
+    view: DataView,
+    at: number,
+    componentType: number,
+    normalized: boolean,
+): number {
+    switch (componentType) {
+        case 5126:
+            return view.getFloat32(at, true);
+        case 5121: {
+            const v = view.getUint8(at);
+            return normalized ? v / 255 : v;
+        }
+        case 5123: {
+            const v = view.getUint16(at, true);
+            return normalized ? v / 65535 : v;
+        }
+        case 5120: {
+            const v = view.getInt8(at);
+            return normalized ? Math.max(v / 127, -1) : v;
+        }
+        case 5122: {
+            const v = view.getInt16(at, true);
+            return normalized ? Math.max(v / 32767, -1) : v;
+        }
+        default:
+            return view.getUint32(at, true);
+    }
+}
+
+/** Reads `count` elements starting at `byteOffset` into `out` (element `i` goes to `out[i * numComponents]`). */
+function readElements(
+    view: DataView,
+    byteOffset: number,
+    stride: number,
+    count: number,
+    layout: ElementLayout,
+    normalized: boolean,
+    out: GLTFAccessorArray,
+): void {
+    const n = layout.numComponents;
+    let outIdx = 0;
+    for (let i = 0; i < count; i++) {
+        const base = byteOffset + i * stride;
+        for (let c = 0; c < n; c++) {
+            out[outIdx++] = readComponent(
+                view,
+                base + componentOffset(layout, c),
+                layout.componentType,
+                normalized,
+            );
+        }
+    }
+}
+
+/** Resolves and bounds-checks a bufferView range of `byteLength` bytes starting `byteOffset` bytes into it. */
+function viewRange(
+    json: any,
+    buffers: GLTFBinaryBuffers,
+    viewIndex: unknown,
+    accessorIndex: number,
+): { buffer: ArrayBuffer; offset: number; length: number; byteStride: number | undefined } {
+    const bufferView = json.bufferViews?.[viewIndex as number];
+    if (!bufferView) {
+        throw new ModelLimitError(
+            `glTF accessor ${accessorIndex} references a missing bufferView.`,
+        );
+    }
+    const buffer = bufferForView(buffers, bufferView, viewIndex as number);
+    const offset = bufferView.byteOffset ?? 0;
+    const length = bufferView.byteLength;
+    if (
+        !Number.isInteger(offset) ||
+        !Number.isInteger(length) ||
+        offset < 0 ||
+        length < 0 ||
+        offset + length > buffer.byteLength
+    ) {
+        throw new ModelLimitError(
+            `glTF bufferView ${String(viewIndex)} lies outside its ${buffer.byteLength}-byte buffer.`,
+        );
+    }
+    return { buffer, offset, length, byteStride: bufferView.byteStride };
+}
+
+/**
+ * Decodes glTF accessor `accessorIndex`: dense data from its bufferView (or zeros without one), then the `sparse`
+ * substitutions. Every size comes from the (untrusted) file and is validated before allocating or reading.
+ */
+function decodeAccessor(
+    json: any,
+    buffers: GLTFBinaryBuffers,
+    accessorIndex: number,
+    asFloat: boolean,
+): GLTFAccessorArray {
+    const accessor = json.accessors?.[accessorIndex];
+    if (!accessor) return new Float32Array(0);
+
+    const count = accessor.count;
+    if (!Number.isInteger(count) || count < 0) {
+        throw new ModelLimitError(
+            `glTF accessor ${accessorIndex} has an invalid count (${count}).`,
+        );
+    }
+    const componentType = accessor.componentType;
+    const layout = elementLayout(accessorIndex, accessor.type, componentType);
+    const totalElements = count * layout.numComponents;
+    const maxComponents = getModelLoaderLimits().maxAccessorComponents;
+    if (totalElements > maxComponents) {
+        throw new ModelLimitError(
+            `glTF accessor ${accessorIndex} declares ${totalElements} components, above the limit of ${maxComponents}.`,
+        );
+    }
+    // Normalization only applies to integer components (the spec forbids it on floats and 32-bit integers)
+    const normalized =
+        accessor.normalized === true && componentType !== 5126 && componentType !== 5125;
+
+    // Floats for every float, signed or normalized type; unsigned integers stay integers for indices and joints
+    const floatOut =
+        asFloat ||
+        componentType === 5126 ||
+        componentType === 5120 ||
+        componentType === 5122 ||
+        normalized;
+    let out: GLTFAccessorArray;
+
+    if (accessor.bufferView === undefined) {
+        // No bufferView: the spec defines the data as zeros
+        out = floatOut
+            ? new Float32Array(totalElements)
+            : componentType === 5125
+              ? new Uint32Array(totalElements)
+              : new Uint16Array(totalElements);
+    } else {
+        const range = viewRange(json, buffers, accessor.bufferView, accessorIndex);
+        const stride = range.byteStride || layout.elementSize;
+        const accessorOffset = accessor.byteOffset ?? 0;
+        if (
+            !Number.isInteger(stride) ||
+            stride < layout.elementSize ||
+            !Number.isInteger(accessorOffset) ||
+            accessorOffset < 0
+        ) {
+            throw new ModelLimitError(
+                `glTF accessor ${accessorIndex} has an invalid byteStride or byteOffset.`,
+            );
+        }
+        if (
+            count > 0 &&
+            accessorOffset + (count - 1) * stride + layout.elementSize > range.length
+        ) {
+            throw new ModelLimitError(
+                `glTF accessor ${accessorIndex} reads past the end of its bufferView.`,
+            );
+        }
+        const byteOffset = range.offset + accessorOffset;
+        const packed =
+            stride === layout.elementSize &&
+            layout.elementSize === layout.numComponents * layout.componentSize &&
+            byteOffset % layout.componentSize === 0;
+        const byteLength = totalElements * layout.componentSize;
+
+        // Fast paths: tightly packed, aligned, and stored in the output type already
+        if (packed && componentType === 5126) {
+            out = new Float32Array(range.buffer.slice(byteOffset, byteOffset + byteLength));
+        } else if (packed && !floatOut && componentType === 5123) {
+            out = new Uint16Array(range.buffer.slice(byteOffset, byteOffset + byteLength));
+        } else if (packed && !floatOut && componentType === 5125) {
+            out = new Uint32Array(range.buffer.slice(byteOffset, byteOffset + byteLength));
+        } else {
+            out = floatOut
+                ? new Float32Array(totalElements)
+                : componentType === 5125
+                  ? new Uint32Array(totalElements)
+                  : new Uint16Array(totalElements);
+            readElements(
+                new DataView(range.buffer),
+                byteOffset,
+                stride,
+                count,
+                layout,
+                normalized,
+                out,
+            );
+        }
+    }
+
+    if (accessor.sparse !== undefined)
+        applySparse(json, buffers, accessorIndex, accessor, layout, normalized, out);
+    return out;
+}
+
+/** Replaces the elements listed by `accessor.sparse` (indices and tightly packed values) in `out`. */
+function applySparse(
+    json: any,
+    buffers: GLTFBinaryBuffers,
+    accessorIndex: number,
+    accessor: any,
+    layout: ElementLayout,
+    normalized: boolean,
+    out: GLTFAccessorArray,
+): void {
+    const sparse = accessor.sparse;
+    const sparseCount = sparse?.count;
+    if (!Number.isInteger(sparseCount) || sparseCount < 1 || sparseCount > accessor.count) {
+        throw new ModelLimitError(
+            `glTF accessor ${accessorIndex} has an invalid sparse count (${String(sparseCount)}).`,
+        );
+    }
+    const indexType = sparse.indices?.componentType;
+    const indexSize = indexType === 5121 ? 1 : indexType === 5123 ? 2 : indexType === 5125 ? 4 : 0;
+    if (indexSize === 0) {
+        throw new ModelLimitError(
+            `glTF accessor ${accessorIndex} has sparse indices of unsupported componentType ${String(indexType)}.`,
+        );
+    }
+    const indices = viewRange(json, buffers, sparse.indices.bufferView, accessorIndex);
+    const values = viewRange(json, buffers, sparse.values?.bufferView, accessorIndex);
+    const indexOffset = sparse.indices.byteOffset ?? 0;
+    const valueOffset = sparse.values.byteOffset ?? 0;
+    if (
+        !Number.isInteger(indexOffset) ||
+        !Number.isInteger(valueOffset) ||
+        indexOffset < 0 ||
+        valueOffset < 0 ||
+        indexOffset + sparseCount * indexSize > indices.length ||
+        valueOffset + sparseCount * layout.elementSize > values.length
+    ) {
+        throw new ModelLimitError(
+            `glTF accessor ${accessorIndex} has sparse data outside its bufferViews.`,
+        );
+    }
+    const indexView = new DataView(indices.buffer, indices.offset + indexOffset);
+    const valueView = new DataView(values.buffer, values.offset + valueOffset);
+    const n = layout.numComponents;
+    for (let i = 0; i < sparseCount; i++) {
+        const target =
+            indexSize === 1
+                ? indexView.getUint8(i)
+                : indexSize === 2
+                  ? indexView.getUint16(i * 2, true)
+                  : indexView.getUint32(i * 4, true);
+        if (target >= accessor.count) {
+            throw new ModelLimitError(
+                `glTF accessor ${accessorIndex} has a sparse index (${target}) past its ${accessor.count} elements.`,
+            );
+        }
+        const base = i * layout.elementSize;
+        for (let c = 0; c < n; c++) {
+            out[target * n + c] = readComponent(
+                valueView,
+                base + componentOffset(layout, c),
+                layout.componentType,
+                normalized,
+            );
+        }
+    }
+}
+
+/**
+ * Reads glTF accessor `accessorIndex` into a typed array, following its bufferView (packed or interleaved, any
+ * byte alignment, from the buffer selected by `bufferView.buffer`) and its `sparse` substitutions.
+ *
+ * Float, signed and `normalized` accessors decode to `Float32Array` (normalized values by the glTF formulas);
+ * unsigned bytes and shorts decode to `Uint16Array` and unsigned ints to `Uint32Array`, as indices and joints need.
  *
  * @param json Decoded glTF JSON root
  * @param buffers Binary buffers indexed like `json.buffers` (a single `ArrayBuffer` is buffer 0)
@@ -178,152 +497,26 @@ export function extractGLTFAccessor(
     json: any,
     buffers: GLTFBinaryBuffers,
     accessorIndex: number,
-): Float32Array | Uint16Array | Uint32Array {
-    const accessor = json.accessors?.[accessorIndex];
-    if (!accessor) {
-        return new Float32Array(0);
-    }
+): GLTFAccessorArray {
+    return decodeAccessor(json, buffers, accessorIndex, false);
+}
 
-    // Every size below comes from the (untrusted) file: validate it before allocating or reading
-    const count = accessor.count;
-    const numComponents = TYPE_COMPONENTS[accessor.type];
-    const componentType = accessor.componentType;
-    const componentSize = COMPONENT_SIZES[componentType];
-    if (!Number.isInteger(count) || count < 0) {
-        throw new ModelLimitError(
-            `glTF accessor ${accessorIndex} has an invalid count (${count}).`,
-        );
-    }
-    if (numComponents === undefined || componentSize === undefined) {
-        throw new ModelLimitError(
-            `glTF accessor ${accessorIndex} has an unsupported type '${accessor.type}' / componentType ${componentType}.`,
-        );
-    }
-    const totalElements = count * numComponents;
-    const maxComponents = getModelLoaderLimits().maxAccessorComponents;
-    if (totalElements > maxComponents) {
-        throw new ModelLimitError(
-            `glTF accessor ${accessorIndex} declares ${totalElements} components, above the limit of ${maxComponents}.`,
-        );
-    }
-
-    // No bufferView: the spec defines the data as zeros
-    if (accessor.bufferView === undefined) {
-        if (componentType === 5126) return new Float32Array(totalElements);
-        if (componentType === 5125) return new Uint32Array(totalElements);
-        return new Uint16Array(totalElements);
-    }
-
-    const bufferView = json.bufferViews?.[accessor.bufferView];
-    if (!bufferView) {
-        throw new ModelLimitError(
-            `glTF accessor ${accessorIndex} references a missing bufferView.`,
-        );
-    }
-    const binBuffer = bufferForView(buffers, bufferView, accessor.bufferView);
-    const viewOffset = bufferView.byteOffset ?? 0;
-    const viewLength = bufferView.byteLength;
-    if (
-        !Number.isInteger(viewOffset) ||
-        !Number.isInteger(viewLength) ||
-        viewOffset < 0 ||
-        viewLength < 0 ||
-        viewOffset + viewLength > binBuffer.byteLength
-    ) {
-        throw new ModelLimitError(
-            `glTF bufferView ${accessor.bufferView} lies outside its ${binBuffer.byteLength}-byte buffer.`,
-        );
-    }
-
-    const elementSize = numComponents * componentSize;
-    const stride = bufferView.byteStride || elementSize;
-    const accessorOffset = accessor.byteOffset ?? 0;
-    if (
-        !Number.isInteger(stride) ||
-        stride < elementSize ||
-        !Number.isInteger(accessorOffset) ||
-        accessorOffset < 0
-    ) {
-        throw new ModelLimitError(
-            `glTF accessor ${accessorIndex} has an invalid byteStride or byteOffset.`,
-        );
-    }
-    if (count > 0 && accessorOffset + (count - 1) * stride + elementSize > viewLength) {
-        throw new ModelLimitError(
-            `glTF accessor ${accessorIndex} reads past the end of its bufferView.`,
-        );
-    }
-    const byteOffset = viewOffset + accessorOffset;
-
-    // Fast path: tightly packed and aligned
-    if (stride === elementSize && byteOffset % componentSize === 0) {
-        const byteLength = totalElements * componentSize;
-        if (componentType === 5126) {
-            return new Float32Array(binBuffer.slice(byteOffset, byteOffset + byteLength));
-        }
-        if (componentType === 5123) {
-            return new Uint16Array(binBuffer.slice(byteOffset, byteOffset + byteLength));
-        }
-        if (componentType === 5125) {
-            return new Uint32Array(binBuffer.slice(byteOffset, byteOffset + byteLength));
-        }
-        if (componentType === 5121) {
-            const rawBytes = new Uint8Array(binBuffer.slice(byteOffset, byteOffset + byteLength));
-            const out = new Uint16Array(totalElements);
-            for (let i = 0; i < totalElements; i++) out[i] = rawBytes[i];
-            return out;
-        }
-    }
-
-    // Safe path: unaligned or interleaved buffers via DataView
-    const view = new DataView(binBuffer);
-
-    if (componentType === 5126) {
-        const out = new Float32Array(totalElements);
-        let outIdx = 0;
-        for (let i = 0; i < count; i++) {
-            const offset = byteOffset + i * stride;
-            for (let c = 0; c < numComponents; c++) {
-                out[outIdx++] = view.getFloat32(offset + c * 4, true);
-            }
-        }
-        return out;
-    }
-
-    if (componentType === 5123) {
-        const out = new Uint16Array(totalElements);
-        let outIdx = 0;
-        for (let i = 0; i < count; i++) {
-            const offset = byteOffset + i * stride;
-            for (let c = 0; c < numComponents; c++) {
-                out[outIdx++] = view.getUint16(offset + c * 2, true);
-            }
-        }
-        return out;
-    }
-
-    if (componentType === 5125) {
-        const out = new Uint32Array(totalElements);
-        let outIdx = 0;
-        for (let i = 0; i < count; i++) {
-            const offset = byteOffset + i * stride;
-            for (let c = 0; c < numComponents; c++) {
-                out[outIdx++] = view.getUint32(offset + c * 4, true);
-            }
-        }
-        return out;
-    }
-
-    // 5121: UNSIGNED_BYTE -> promoted to Uint16Array
-    const out = new Uint16Array(totalElements);
-    let outIdx = 0;
-    for (let i = 0; i < count; i++) {
-        const offset = byteOffset + i * stride;
-        for (let c = 0; c < numComponents; c++) {
-            out[outIdx++] = view.getUint8(offset + c);
-        }
-    }
-    return out;
+/**
+ * Reads glTF accessor `accessorIndex` as floats, whatever its component type: positions, normals, texture
+ * coordinates and animation values stored quantized (`KHR_mesh_quantization`, normalized or not) come out as the
+ * values the spec defines.
+ *
+ * @param json Decoded glTF JSON root
+ * @param buffers Binary buffers indexed like `json.buffers` (a single `ArrayBuffer` is buffer 0)
+ * @param accessorIndex Index of the glTF accessor
+ * @returns Decoded `Float32Array`
+ */
+export function extractGLTFAccessorAsFloat(
+    json: any,
+    buffers: GLTFBinaryBuffers,
+    accessorIndex: number,
+): Float32Array {
+    return decodeAccessor(json, buffers, accessorIndex, true) as Float32Array;
 }
 
 /**
@@ -680,19 +873,20 @@ export class GLBLoader {
                         continue;
                     }
 
-                    const positions = extractGLTFAccessor(
-                        json,
-                        binBuffer,
-                        attrs.POSITION,
-                    ) as Float32Array;
+                    const positions = extractGLTFAccessorAsFloat(json, binBuffer, attrs.POSITION);
                     const numVertices = positions.length / 3;
 
                     // Extract or generate indices
                     let indices: Uint16Array | Uint32Array;
                     if (prim.indices !== undefined) {
-                        indices = extractGLTFAccessor(json, binBuffer, prim.indices) as
-                            | Uint16Array
-                            | Uint32Array;
+                        const raw = extractGLTFAccessor(json, binBuffer, prim.indices);
+                        if (raw instanceof Float32Array) {
+                            warnings.push(
+                                `Primitive ${pIdx} of mesh ${mIdx} skipped: its indices are not unsigned integers.`,
+                            );
+                            continue;
+                        }
+                        indices = raw;
                     } else {
                         // Generate sequential indices
                         indices =
@@ -716,30 +910,16 @@ export class GLBLoader {
                     // Extract or generate normals (also when the attribute does not match the vertex count)
                     let normals: Float32Array | undefined;
                     if (attrs.NORMAL !== undefined) {
-                        normals = extractGLTFAccessor(
-                            json,
-                            binBuffer,
-                            attrs.NORMAL,
-                        ) as Float32Array;
-                        if (
-                            !(normals instanceof Float32Array) ||
-                            normals.length !== positions.length
-                        ) {
-                            normals = undefined;
-                        }
+                        normals = extractGLTFAccessorAsFloat(json, binBuffer, attrs.NORMAL);
+                        if (normals.length !== positions.length) normals = undefined;
                     }
                     normals ??= computeFlatNormals(positions, indices);
 
                     // Extract or generate UVs
                     let uvs: Float32Array | undefined;
                     if (attrs.TEXCOORD_0 !== undefined) {
-                        uvs = extractGLTFAccessor(
-                            json,
-                            binBuffer,
-                            attrs.TEXCOORD_0,
-                        ) as Float32Array;
-                        if (!(uvs instanceof Float32Array) || uvs.length !== numVertices * 2)
-                            uvs = undefined;
+                        uvs = extractGLTFAccessorAsFloat(json, binBuffer, attrs.TEXCOORD_0);
+                        if (uvs.length !== numVertices * 2) uvs = undefined;
                     }
                     uvs ??= new Float32Array(numVertices * 2);
 
