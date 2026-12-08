@@ -15,8 +15,8 @@ import { BrioObject3D } from "../objects/BrioObject3D";
  * ```
  */
 export class SpatialOctree3D {
-    readonly #cellSize: number;
-    readonly #invCellSize: number;
+    readonly #cellSize: number = 0;
+    readonly #invCellSize: number = 0;
     readonly #cells = new Map<string, BrioObject3D[]>();
     /** Insertion index of each object since the last `clear()`, used for identity-based pair keys. */
     readonly #indices = new Map<BrioObject3D, number>();

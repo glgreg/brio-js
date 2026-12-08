@@ -36,7 +36,7 @@ export interface BrioAnimationOptions {
 export class BrioAnimation {
     readonly #name: string;
     readonly #frames: string[];
-    #fps: number;
+    #fps: number = 0;
     #loop: boolean;
     #pingPong: boolean;
     #onComplete?: () => void;

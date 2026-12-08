@@ -48,12 +48,17 @@ export interface Vec3Bool {
  * ```
  */
 export class BrioVec3 implements Vec3 {
-    #x: number;
-    #y: number;
-    #z: number;
+    #x: number = 0;
+    #y: number = 0;
+    #z: number = 0;
     #buffer?: Float32Array;
     #offset: number = 0;
     #onChange?: (x: number, y: number, z: number) => void;
+    /**
+     * Whether the listener declares parameters. A listener without parameters is called without arguments, so no
+     * floating-point value is boxed for it on every write (hot path of the 3D transforms).
+     */
+    #notifyWithValues: boolean = false;
 
     /** Horizontal (X-axis) component of the vector. */
     declare public x: number;
@@ -82,6 +87,7 @@ export class BrioVec3 implements Vec3 {
         this.#y = y;
         this.#z = z;
         this.#onChange = onChange;
+        this.#notifyWithValues = (onChange?.length ?? 0) > 0;
 
         // Own enumerable accessors keep `{ ...v }`, `JSON.stringify` and deep equality working like
         // a plain `Vec3`, while the descriptor functions are shared by every instance (no closures).
@@ -90,7 +96,10 @@ export class BrioVec3 implements Vec3 {
 
     /** Fires the change listener with the current components. */
     #notify(): void {
-        if (this.#onChange) this.#onChange(this.x, this.y, this.z);
+        const onChange = this.#onChange;
+        if (!onChange) return;
+        if (this.#notifyWithValues) onChange(this.x, this.y, this.z);
+        else (onChange as () => void)();
     }
 
     /** Accessor descriptors shared by all instances; created once per class, not per instance. */
@@ -203,8 +212,38 @@ export class BrioVec3 implements Vec3 {
             this.#buffer[this.#offset + 1] = y;
             this.#buffer[this.#offset + 2] = z;
         }
-        if (this.#onChange) this.#onChange(x, y, z);
+        const onChange = this.#onChange;
+        if (onChange) {
+            if (this.#notifyWithValues) onChange(x, y, z);
+            else (onChange as () => void)();
+        }
         return this;
+    }
+
+    /**
+     * Writes `x`, `y`, and `z` into `out` and returns it. Reads the components without going through the
+     * accessors, so hot paths can copy a vector without boxing floating-point values.
+     *
+     * @param out Destination vector
+     * @returns `out`
+     * @example
+     * ```ts
+     * const plain = position.copyTo({ x: 0, y: 0, z: 0 });
+     * ```
+     */
+    public copyTo<T extends Vec3>(out: T): T {
+        const buffer = this.#buffer;
+        if (buffer) {
+            const o = this.#offset;
+            out.x = buffer[o];
+            out.y = buffer[o + 1];
+            out.z = buffer[o + 2];
+        } else {
+            out.x = this.#x;
+            out.y = this.#y;
+            out.z = this.#z;
+        }
+        return out;
     }
 
     /**
@@ -218,7 +257,22 @@ export class BrioVec3 implements Vec3 {
      * ```
      */
     public copy(v: Vec3): this {
-        return this.set(v.x, v.y, v.z);
+        // Writes the fields here instead of calling `set()`, so no number is passed as an argument (boxing)
+        const x = v.x;
+        const y = v.y;
+        const z = v.z;
+        this.#x = x;
+        this.#y = y;
+        this.#z = z;
+        const buffer = this.#buffer;
+        if (buffer) {
+            const o = this.#offset;
+            buffer[o] = x;
+            buffer[o + 1] = y;
+            buffer[o + 2] = z;
+        }
+        this.#notify();
+        return this;
     }
 }
 

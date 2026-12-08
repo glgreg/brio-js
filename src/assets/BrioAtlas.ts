@@ -26,8 +26,8 @@ export interface Atlas {
  */
 export class BrioAtlas {
     #name: string;
-    #width: number;
-    #height: number;
+    #width: number = 0;
+    #height: number = 0;
     #src: string;
     #texture: BrioTexture;
     readonly #regions = new Map<string, SpriteSourceRect>();

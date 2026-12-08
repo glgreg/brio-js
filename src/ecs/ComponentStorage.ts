@@ -90,9 +90,9 @@ export interface ComponentStorageLayout {
  * ```
  */
 export class ComponentStorage {
-    readonly #capacity: number;
+    readonly #capacity: number = 0;
     readonly #isSharedMemory: boolean;
-    readonly #layoutFlags: number;
+    readonly #layoutFlags: number = 0;
 
     /** Bitmask of active `ComponentMask` flags per entity (`Uint32Array(capacity)`). */
     public readonly componentMasks: Uint32Array;

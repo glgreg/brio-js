@@ -41,6 +41,12 @@
 - **Types**: strict TypeScript; template literal types, discriminated unions and generics where they improve
   autocompletion.
 - **Performance**: zero allocation in the game loop; dense arrays and module-level comparators in hot paths.
+- **Numbers in hot paths**: numeric private fields have an initializer (`#x: number = 0`), because a field declared
+  without one starts as `undefined` and V8 then boxes every floating-point write to it. Code that runs per object
+  per frame passes objects or typed arrays between functions instead of loose floating-point arguments and return
+  values, which are boxed whenever the call is not inlined. Lists reused every frame keep their length and track a
+  count (`length = 0` drops their storage). `e2e/heap.spec.ts` and `e2e/tools/profile-allocations.mjs` find
+  violations.
 - **Paths**: relative references (`./`, `../`) in code and docs, never machine-local absolute paths.
 - No emojis in code or documentation.
 - **Third-party code**: adapted files carry the header defined in ADR 0007, and their notice lives in

@@ -49,7 +49,7 @@ export interface BrioLayerOptions {
  */
 export class BrioLayer {
     readonly #name: string;
-    #order: number;
+    #order: number = 0;
     #policy: LayerPolicy;
     readonly #scrollFactor: BrioVec2;
     #visible: boolean;

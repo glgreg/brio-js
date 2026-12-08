@@ -94,13 +94,13 @@ function getMeasureContext(): TextDrawContext | null {
  */
 export class BrioText extends BrioObject2D {
     #text: string = "";
-    #size: number;
+    #size: number = 0;
     #font: string;
     #weight: "normal" | "bold" | number;
     #style: "normal" | "italic";
     #align: TextAlign;
-    #lineHeight: number;
-    #maxWidth: number;
+    #lineHeight: number = 0;
+    #maxWidth: number = 0;
     #lines: string[] = [];
     #lineWidths: number[] = [];
     #fontString: string = "";

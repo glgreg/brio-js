@@ -114,7 +114,7 @@ const createPadState = (): PadState => ({
  * ```
  */
 export class BrioGamepad {
-    #deadzone: number;
+    #deadzone: number = 0;
     readonly #pads: (PadState | undefined)[] = [];
     /** Becomes `true` on the first `endFrame()`; edges then survive until `endFrame()` instead of `poll()`. */
     #frameSynced: boolean = false;

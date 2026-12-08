@@ -40,10 +40,10 @@ export class BrioRigidBody {
     /** Gravity acceleration vector applied each step. */
     public readonly gravity: BrioVec3;
 
-    #mass: number;
-    #invMass: number;
-    #friction: number;
-    #restitution: number;
+    #mass: number = 0;
+    #invMass: number = 0;
+    #friction: number = 0;
+    #restitution: number = 0;
     #isStatic: boolean;
 
     /**

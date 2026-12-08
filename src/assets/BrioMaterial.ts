@@ -75,10 +75,10 @@ export class BrioMaterial {
     public wireframe: boolean;
     public texture?: BrioTexture;
     public doubleSided: boolean;
-    #opacity: number;
-    #alphaCutoff: number;
-    #roughness: number;
-    #metalness: number;
+    #opacity: number = 0;
+    #alphaCutoff: number = 0;
+    #roughness: number = 0;
+    #metalness: number = 0;
     /** Light emitted by the surface (`"#000000"` for none). */
     public emissive: CSSColor;
     /** Multiplier of `emissive`. */
