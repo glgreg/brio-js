@@ -7,7 +7,8 @@ export type BrioInputEvent =
     | BrioKeyboardInputEvent
     | BrioMouseInputEvent
     | BrioTouchInputEvent
-    | BrioGamepadInputEvent;
+    | BrioGamepadInputEvent
+    | BrioRequestInputEvent;
 
 /** A key goes down or up (`key` as in `KeyboardEvent.key`). */
 export interface BrioKeyboardInputEvent {
@@ -54,6 +55,17 @@ export interface BrioGamepadInputEvent {
     /** Whether each button is pressed. When omitted, a button is pressed from a value of `0.5`. */
     readonly pressed?: readonly boolean[];
     readonly axes: readonly number[];
+}
+
+/**
+ * A request of the interface (`game.ui.send()`), recorded when the game handled it, so a replay drives menus too.
+ * Injecting one queues the request for the next frame.
+ */
+export interface BrioRequestInputEvent {
+    readonly device: "request";
+    readonly name: string;
+    /** Plain-data payload. */
+    readonly payload?: unknown;
 }
 
 /** Receives every input event a controller applies, DOM or injected. */
