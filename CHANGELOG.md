@@ -42,6 +42,10 @@ While the major version is `0`, minor releases may include breaking changes.
 - A shader program that fails to compile or link is logged once instead of throwing inside the frame (D-07), and its
   meshes are drawn with a solid magenta error material, so the broken variant is visible (a failed `BrioShader` keeps
   falling back to the built-in shader). The draws are skipped only if the error material fails too.
+- `benchmarks/`: scripted scenes (10,000 sprites, 4,000 static meshes, 2,000 objects over 20 meshes) driven by
+  `game.step(1 / 60)` in Chromium, with frame time, draw calls, heap growth and bundle size per preset written as
+  JSON with the machine, browser and commit (`npm run bench`). CI keeps the results as an artifact. Not part of the
+  npm package.
 - `tests/rendering/ShaderSources.test.ts` compiles every WebGL2 program variant offline with `glslangValidator`
   when it is installed.
 
