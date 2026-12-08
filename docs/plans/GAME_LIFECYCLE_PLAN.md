@@ -57,7 +57,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-00, WP-01 | Done (sprint S0) | None |
 | WP-02 rig and benchmarks | Done (rig, 3D heap scenario, benchmark harness) | F-02, F-03 |
 | WP-03, WP-05 | Done (D-01, D-04, D-06, D-12, D-14, D-18, D-19, D-20) | None |
-| WP-04 glTF accessors | Open (D-02) | A-01 |
+| WP-04 glTF accessors | Done (D-02) | A-01 |
 | WP-07, WP-08, WP-09 ECS groundwork | WP-07 done; WP-08 and WP-09 open | F-04 |
 | WP-10 snapshot with name table | Format v3 exists; restore after reload open (D-17) | C-05 |
 | WP-11 contract v2 | Open | R-01 |
@@ -342,9 +342,11 @@ Bones are indices in a pose pool, never entities (plan decision 4). The loader, 
 
 State at `c4a8825` (review of 2026-12-08): a skinned glTF mesh loads and renders in its bind pose; skins, joints and animations are ignored (`src/assets/loaders/GLBLoader.ts`, `collectMeshWorldMatrices`). `BrioAnimation` is the sprite-frame clip only. The first skinned character on screen needs F-02, R-01, R-02, F-03, F-04, A-02 and A-03; A-01 has no dependency and can start at any time.
 
-#### A-01 glTF accessor completeness `[ ]`
+#### A-01 glTF accessor completeness `[x]`
 
 P1, S. Design: WP-04. Fixes D-02. Stone: `assets`. Accept: as in WP-04.
+
+Done on 2026-12-08: all six component types, `normalized`, `sparse` and matrix column padding decode as the spec defines; positions, normals and texture coordinates load through `extractGLTFAccessorAsFloat`. Acceptance is checked on the decoded vertices instead of a golden frame: a quantized triangle (short positions, normalized byte normals, normalized unsigned short texture coordinates) loads to exactly the float version's arrays, so the rendered frames cannot differ.
 
 #### A-02 glTF scene tree `[ ]`
 
