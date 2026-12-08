@@ -574,7 +574,7 @@ should, M. Depends on WP-26. Stone: `animation`.
 
 Accept: Khronos `AnimatedMorphCube` golden test.
 
-#### WP-29 Tweens and sprite animator `[ ]`
+#### WP-29 Tweens and sprite animator `[x]`
 
 must, S. Fixes D-13. Stones: `animation`, `assets`, `scenes`.
 

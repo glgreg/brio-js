@@ -151,7 +151,10 @@ export class BrioTimer {
     public update(dt: number): void {
         if (this.#paused || dt <= 0 || this.#tasks.length === 0) return;
 
-        for (let i = 0; i < this.#tasks.length; i++) {
+        // Tasks registered by a callback during this update start with the next one, so a chained task does not get
+        // the time of the frame that scheduled it
+        const scheduled = this.#tasks.length;
+        for (let i = 0; i < scheduled; i++) {
             const task = this.#tasks[i];
             if (task.cancelled || task.paused) continue;
 
