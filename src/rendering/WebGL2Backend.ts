@@ -1,4 +1,5 @@
 import { BrioMaterial } from "../assets/BrioMaterial";
+import { packStateKey, RenderList, type RenderItem } from "./gpu/RenderList";
 import { BrioMesh } from "../assets/BrioMesh";
 import { BrioTexture } from "../assets/BrioTexture";
 import type { BrioShader } from "../assets/BrioShader";
@@ -13,7 +14,6 @@ import {
     SHADOW_CAST,
     SHADOW_RECEIVE,
 } from "./contracts/RenderBackend";
-import { sortInPlace } from "../tools/sort";
 import {
     buildLightingEnvironment,
     createLightingEnvironment,
@@ -518,16 +518,14 @@ interface DepthProgramInfo {
     uWorld: WebGLUniformLocation | null;
 }
 
-/** One queued `renderMesh3D()` call, sorted and drawn by `endFrame()`. */
-interface DrawItem {
+/** One queued `renderMesh3D()` call, sorted by the render list and drawn by `endFrame()`. */
+interface DrawItem extends RenderItem {
     mesh: BrioMesh;
     material: BrioMaterial;
     world: Float32Array;
     viewProj: Float32Array;
     features: number;
     materialId: number;
-    /** Clip-space `w` of the object origin (view depth), used for sorting. */
-    depth: number;
     /** Object opacity (`transform.opacity`), multiplied with `material.opacity`. */
     opacity: number;
     /** Whether the item is drawn into the shadow map. */
@@ -536,16 +534,20 @@ interface DrawItem {
     shader: BrioShader | undefined;
 }
 
-/** Opaque items: group by program and material (fewer state changes), then front-to-back (early-z). */
-function compareOpaque(a: DrawItem, b: DrawItem): number {
-    if (a.features !== b.features) return a.features - b.features;
-    if (a.materialId !== b.materialId) return a.materialId - b.materialId;
-    return a.depth - b.depth;
-}
-
-/** Transparent items: back-to-front so blending composes correctly. */
-function compareTransparent(a: DrawItem, b: DrawItem): number {
-    return b.depth - a.depth;
+function createDrawItem(): DrawItem {
+    return {
+        stateKey: 0,
+        depth: 0,
+        mesh: undefined as unknown as BrioMesh,
+        material: undefined as unknown as BrioMaterial,
+        world: new Float32Array(16),
+        viewProj: new Float32Array(16),
+        features: 0,
+        materialId: 0,
+        opacity: 1,
+        castsShadow: false,
+        shader: undefined,
+    };
 }
 
 /**
@@ -593,15 +595,8 @@ export class WebGL2Backend implements RenderBackend {
     #materialIds = new WeakMap<BrioMaterial, number>();
     #nextMaterialId = 1;
 
-    readonly #itemPool: DrawItem[] = [];
-    readonly #opaque: DrawItem[] = [];
-    readonly #transparent: DrawItem[] = [];
-    // The lists keep their length and are filled up to these counts: `length = 0` would drop the backing store,
-    // so every frame would grow it again with allocations proportional to the object count.
-    #opaqueCount = 0;
-    #transparentCount = 0;
-    readonly #sortScratch: DrawItem[] = [];
-    #itemCount = 0;
+    /** Draws queued in the current pass (shared, API-free list: `src/rendering/gpu/RenderList.ts`). */
+    readonly #list = new RenderList<DrawItem>(createDrawItem);
 
     // Pixel rect of the current pass (top-left origin, as on the 2D canvas)
     #px = 0;
@@ -814,9 +809,7 @@ export class WebGL2Backend implements RenderBackend {
      * @param clearColor Optional CSS clear color; without it the viewport stays transparent
      */
     public beginFrame(viewport: ViewportRect, clearColor?: string): void {
-        this.#opaqueCount = 0;
-        this.#transparentCount = 0;
-        this.#itemCount = 0;
+        this.#list.reset();
         const gl = this.#gl;
         if (!gl || !this.#surface || !this.#glCanvas || this.#contextLost) return;
 
@@ -875,23 +868,7 @@ export class WebGL2Backend implements RenderBackend {
     ): void {
         if (!this.#gl || this.#contextLost || mesh.indices.length === 0 || opacity <= 0) return;
 
-        let item = this.#itemPool[this.#itemCount];
-        if (!item) {
-            item = {
-                mesh,
-                material,
-                world: new Float32Array(16),
-                viewProj: new Float32Array(16),
-                features: 0,
-                materialId: 0,
-                depth: 0,
-                opacity: 1,
-                castsShadow: false,
-                shader: undefined,
-            };
-            this.#itemPool.push(item);
-        }
-        this.#itemCount++;
+        const item = this.#list.next();
         item.mesh = mesh;
         item.material = material;
         item.world.set(worldMatrix);
@@ -917,9 +894,10 @@ export class WebGL2Backend implements RenderBackend {
         ) {
             item.features |= FEATURE_SHADOW;
         }
+        // Grouped by program (features), then material: the order of the former two-field comparison
+        item.stateKey = packStateKey(item.features, item.materialId);
 
-        if (material.opacity * opacity < 1) this.#transparent[this.#transparentCount++] = item;
-        else this.#opaque[this.#opaqueCount++] = item;
+        this.#list.push(item, material.opacity * opacity < 1);
     }
 
     /**
@@ -942,29 +920,25 @@ export class WebGL2Backend implements RenderBackend {
             this.#passDirty = false;
         }
         // Unlike Array.prototype.sort, allocates no work buffer per frame
-        sortInPlace(this.#opaque, this.#opaqueCount, compareOpaque, this.#sortScratch);
-        sortInPlace(
-            this.#transparent,
-            this.#transparentCount,
-            compareTransparent,
-            this.#sortScratch,
-        );
+        const list = this.#list;
+        list.sort();
 
         if (this.#shadowLight >= 0) this.#renderShadowMap(gl);
 
         this.#setBlend(false);
         this.#setDepthMask(true);
-        for (let i = 0; i < this.#opaqueCount; i++) this.#draw(gl, this.#opaque[i]);
+        const opaque = list.opaque;
+        for (let i = 0; i < list.opaqueCount; i++) this.#draw(gl, opaque[i]);
 
-        if (this.#transparentCount > 0) {
+        if (list.transparentCount > 0) {
             this.#setBlend(true);
             this.#setDepthMask(false);
-            for (let i = 0; i < this.#transparentCount; i++) this.#draw(gl, this.#transparent[i]);
+            const transparent = list.transparent;
+            for (let i = 0; i < list.transparentCount; i++) this.#draw(gl, transparent[i]);
             this.#setDepthMask(true);
         }
 
-        this.#opaqueCount = 0;
-        this.#transparentCount = 0;
+        list.reset();
         this.#composite();
     }
 
@@ -1508,7 +1482,8 @@ export class WebGL2Backend implements RenderBackend {
      */
     #renderShadowMap(gl: WebGL2RenderingContext): void {
         let casters = 0;
-        for (let i = 0; i < this.#opaqueCount; i++) if (this.#opaque[i].castsShadow) casters++;
+        const list = this.#list;
+        for (let i = 0; i < list.opaqueCount; i++) if (list.opaque[i].castsShadow) casters++;
         if (casters === 0 || this.#shadowsUnsupported || !this.#ensureShadowResources(gl)) return;
 
         const settings = this.#shadowSettings;
@@ -1549,8 +1524,8 @@ export class WebGL2Backend implements RenderBackend {
         // Slope-scaled depth offset against shadow acne
         gl.enable(gl.POLYGON_OFFSET_FILL);
         gl.polygonOffset(1.5, 2);
-        for (let i = 0; i < this.#opaqueCount; i++) {
-            const item = this.#opaque[i];
+        for (let i = 0; i < list.opaqueCount; i++) {
+            const item = list.opaque[i];
             if (!item.castsShadow || item.material.wireframe) continue;
             const geometry = this.#geometryFor(gl, item.mesh);
             const mirrored = this.#computeNormalMatrix(item.world);
