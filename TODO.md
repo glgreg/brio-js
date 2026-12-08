@@ -318,7 +318,7 @@ This file consolidates every feature, bug fix, architectural refactor and perfor
 - [ ] PWA (offline, manifest) and documented Electron/Capacitor packaging
 - [ ] Accessibility: control remapping, subtitles, color-blindness modes, reduced motion
 - [ ] Localization (i18n) of UI text
-- [ ] WebXR (VR/AR) as a future phase on top of the GPU backends
+- [ ] WebXR (VR/AR): study planned in `docs/plans/XR_STUDY_PLAN.md` (track V, decision DL-11)
 
 ---
 

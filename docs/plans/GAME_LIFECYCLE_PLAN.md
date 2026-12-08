@@ -6,9 +6,10 @@ Goal: every tool a developer or an agent needs to take a 2D or 3D game from prot
 
 Evidence and reasons:
 
-- [`GAME_LIFECYCLE_STUDY.md`](../architecture/GAME_LIFECYCLE_STUDY.md): state of the engine, target capability classes, engine and developer responsibility, decisions DL-01 to DL-10, third-party sources.
+- [`GAME_LIFECYCLE_STUDY.md`](../architecture/GAME_LIFECYCLE_STUDY.md): state of the engine, target capability classes, engine and developer responsibility, decisions DL-01 to DL-11, third-party sources.
 - [`RENDER_QUALITY_AND_WEBGPU_STUDY.md`](../architecture/RENDER_QUALITY_AND_WEBGPU_STUDY.md): WebGPU, shader languages, upscaling, optimization order, low-fidelity rendering.
 - [`MCP_PACKAGE_PLAN.md`](./MCP_PACKAGE_PLAN.md): the `@brio-js/mcp` package, track M.
+- [`XR_STUDY_PLAN.md`](./XR_STUDY_PLAN.md): the study of virtual and mixed reality through WebXR, track V (decision DL-11, open).
 - [`ENGINE_COMPLETION_PLAN.md`](./ENGINE_COMPLETION_PLAN.md): the detailed design of the work packages WP-00 to WP-54. This plan **does not repeat those designs**. A package here that says "Design: WP-25" is implemented from that section, with the scope and changes written here.
 
 ## 1. How to run a session
@@ -104,11 +105,13 @@ L7 Authoring        A-06 A-07 A-08 A-09 A-10 A-11 C-06
 L8 WebGPU           G-01 G-02 G-03 G-04 G-05 Q-04
 L9 Delivery         X-01 X-02 X-03 X-04 X-05 P-04 P-05 C-03 C-07 U-07
 MCP                 M-01 to M-09, in parallel from L0 (see MCP_PACKAGE_PLAN.md)
+XR                  V-00 study, phases 0 to 3 in parallel from L0 and before R-01 slice 2; V-01 onward after DL-11
 ```
 
 Notes on the order:
 
 - L2 lanes do not share files and can run in parallel sessions. The animation lane needs R-02 for vertex attributes.
+- V-00 needs no package of this plan for its first phases, and its findings change the contract of R-01 (external presentation target, per-view matrices). Running it before R-01 slice 2 avoids reworking that contract.
 - L5 is independent of the GPU work except U-02, which draws through T-01 when it exists and through Canvas2D before.
 - L8 can start as soon as R-01 is merged, but each visual feature added after G-03 must then land on both backends. Starting it late is cheaper; starting it before the features stabilize is not recommended.
 - The **shortest path to each target class** of study section 3:
@@ -331,6 +334,8 @@ Accept: one golden per technique; the example runs on WebGL2 and degrades on Can
 
 Bones are indices in a pose pool, never entities (plan decision 4). The loader, the authoring API and the binder all produce the same data structures.
 
+State at `c4a8825` (review of 2026-12-08): a skinned glTF mesh loads and renders in its bind pose; skins, joints and animations are ignored (`src/assets/loaders/GLBLoader.ts`, `collectMeshWorldMatrices`). `BrioAnimation` is the sprite-frame clip only. The first skinned character on screen needs F-02, R-01, R-02, F-03, F-04, A-02 and A-03; A-01 has no dependency and can start at any time.
+
 #### A-01 glTF accessor completeness `[ ]`
 
 P1, S. Design: WP-04. Fixes D-02. Stone: `assets`. Accept: as in WP-04.
@@ -461,6 +466,9 @@ P1, M. Depends on T-01 for 2D, R-08 for 3D. Design: WP-40. Tier: opt-in module. 
 - Settings: rate, bursts, lifetime, speed, direction and spread, gravity, drag, size, color and opacity over life, rotation, world or local space, blend mode, sprite-sheet frames over life, emission shapes (point, circle, box, cone).
 - Emitters attach to objects and bones (`animator.attach`).
 - Determinism: an emitter's state is its seed and time, so replays match; particles are not in snapshots by default.
+- 3D billboards face the camera in the vertex shader, from the view matrix of the pass, never from orientations computed on the CPU per camera. This keeps one particle buffer valid for every camera of a frame, for both eyes in XR and for multiview (XR study plan, section 7).
+- 3D particles with `"blend"` go through the back-to-front transparent list of R-03; additive particles need no sort. Soft particles (fading near opaque geometry) read the depth target of R-01 and are optional, off by default.
+- Not in this package, recorded for later: trails and ribbons, sub-emitters, and collision of particles with the scene through P-02 queries.
 - GPU simulation is a WebGPU extra (G-05).
 
 Accept: 10,000 particles within the frame budget of F-03; no allocation once running; identical frames across two replays.
@@ -738,9 +746,11 @@ scene.audio.listener = camera;       // default: the first active camera of the 
 
 - An emitter per playing voice follows its object's world position each frame. 3D uses `PannerNode`; 2D uses `StereoPannerNode` for pan from the horizontal offset to the camera, and gain from distance.
 - Options map to the node's properties: `panningModel` (`"equalpower"` by default, `"HRTF"` optional), `distanceModel` (`"inverse"` by default, `"linear"`, `"exponential"`), `refDistance` (1), `maxDistance` (10000), `rolloffFactor` (1), cone angles (360) and outer gain (0). Defaults in parentheses are the platform's.
-- The listener follows a camera. Feature-detect its parameters: MDN notes that the deprecated `setPosition()` and `setOrientation()` "are currently the only way to set the orientation and position in Firefox" (bug 1283029), so use `positionX` and its siblings when present and the methods otherwise.
+- **Directional emitters**: the panner's orientation (`orientationX`, `orientationY`, `orientationZ`) follows the emitting object's world forward axis every frame, so the cone options (`coneInnerAngle`, `coneOuterAngle`, `coneOuterGain`) shape the sound around a speaker, an engine or a turret. With the default 360 degree cones, orientation costs nothing audible and is not written.
+- The listener reads a pose (position, forward, up). A camera is the default source; XR sets it from the head pose (XR study plan, section 7). Feature-detect its parameters: MDN notes that the deprecated `setPosition()` and `setOrientation()` "are currently the only way to set the orientation and position in Firefox" (bug 1283029), so use `positionX` and its siblings when present and the methods otherwise.
 - Updates write `AudioParam` values without allocating. Emitter state (sound, time, loop) is restorable from checkpoints.
 - `HTMLAudioElement` fallback: distance attenuation by volume only, no panning.
+- No Doppler shift: the Web Audio API offers none (check the current specification when starting). A game that wants it changes `playbackRate` from the relative velocity; this is a recipe, not part of S-01.
 
 Engine: emitters, listener, update. Developer: ranges and which sounds are positional. Accept: fake Web Audio tests for both listener paths; a browser test that a source moving left to right changes the panner position.
 
@@ -922,13 +932,38 @@ P1, S. Design: WP-45, injection part. Also a prerequisite of the MCP package.
 
 Accept: a recorded run replays to an identical snapshot.
 
+### Track V: virtual and mixed reality
+
+Decision DL-11 is open. Only the study runs until it is Confirmed.
+
+#### V-00 XR study `[ ]`
+
+P2, M. No dependencies; needs a headset (the maintainer's Meta Quest 3S). Plan: [`XR_STUDY_PLAN.md`](./XR_STUDY_PLAN.md).
+
+- Phases 0 to 3 first: development loop on the device, capability probe, raw WebGL2 budget spike, engine spike on a throwaway branch. Report to the maintainers with the proposed core hooks and review notes on R-01.
+- Then the remaining phases, as the packages they depend on exist.
+
+Accept: `docs/architecture/XR_STUDY.md` with measured capabilities and budgets of the device, ADR 0009 proposed, and track V filled with packages that replace the draft of the study plan, section 6.
+
 ## 6. Stones and glossary
 
 Create stones when the first package touches the area: `animation` (`src/animation`), `shaders` (`src/shaders`), `ui` (`src/ui`), `particles` (`src/particles`), and `gpu` if `src/rendering/gpu` grows its own invariants.
 
 Glossary terms to add with their packages, in addition to section 8 of the earlier plan: Request, Notice, Canvas Widget, Shader Variant, Level of Detail, Sector, Static Batch, Instanced Mesh, Render Scale, Upscaler, Mesh Sprite, Interaction Field, Influence, Skin Binder, Pose, Emitter (audio), Listener, Virtual Voice, Character Body, Query, State Store, DOM Root, Dialogue, Text Reveal, Scene Document, Recipe.
 
-## 7. Risks
+## 7. Capabilities outside this plan
+
+Found missing in the review of 2026-12-08. None is planned; each needs a maintainer decision before it becomes a package.
+
+| Capability | Target class that would need it | Note |
+| --- | --- | --- |
+| Navigation meshes and path finding | Dense 3D action; any game with enemies that move through a level | Builds on P-04 geometry and P-02 queries. Usually an opt-in module |
+| Decals | Dense 3D action (impacts, marks) | Needs the depth target of R-01 or projected geometry |
+| Particle trails and ribbons | Both action classes | Listed under T-03 as later work |
+| Terrain (height maps, splat materials) | Open-world 3D | Overlaps with R-09 and C-07 |
+| Networked play | Not a target class today | `TODO.md` section 9.7; ECS snapshots are the natural basis |
+
+## 8. Risks
 
 | Risk | Mitigation |
 | --- | --- |
