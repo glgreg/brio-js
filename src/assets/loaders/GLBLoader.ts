@@ -1,4 +1,5 @@
 import { BrioMesh } from "../BrioMesh";
+import { applyModelExtensions, applyModelExtensionsSync } from "./extensions";
 import { BrioMaterial } from "../BrioMaterial";
 import { BrioTexture } from "../BrioTexture";
 import { ParsedModelData, PendingTexture } from "./OBJLoader";
@@ -803,6 +804,9 @@ export class GLBLoader {
         binBuffer: GLTFBinaryBuffers,
         modelName: string,
     ): ParsedModelData {
+        // Extensions rewrite the document into core glTF first (already done by the asynchronous load path)
+        if (!Array.isArray(binBuffer)) binBuffer = [binBuffer as ArrayBuffer];
+        applyModelExtensionsSync(json, binBuffer as ArrayBuffer[]);
         const materials: BrioMaterial[] = [];
         const meshes: BrioMesh[] = [];
         const meshMaterials: string[] = [];
@@ -1080,11 +1084,9 @@ export class GLBLoader {
         const baseUrl = url.substring(0, url.lastIndexOf("/") + 1);
         const { json, bin } = GLBLoader.#readContainer(buffer);
         const external = await fetchGLTFExternalBuffers(json, baseUrl);
-        const data = GLBLoader.extractModelData(
-            json,
-            GLBLoader.#buffersFor(json, bin, external),
-            resolvedName,
-        );
+        const buffers = GLBLoader.#buffersFor(json, bin, external);
+        await applyModelExtensions(json, buffers);
+        const data = GLBLoader.extractModelData(json, buffers, resolvedName);
         const failures = await GLBLoader.decodeTextures(data, baseUrl);
         data.warnings = [...(data.warnings ?? []), ...failures];
         return data;

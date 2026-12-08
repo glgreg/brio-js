@@ -13,6 +13,8 @@ export interface ModelLoaderLimits {
     maxImageDimension: number;
     /** Maximum glTF node hierarchy depth (defaults to 128). */
     maxNodeDepth: number;
+    /** Maximum bytes that glTF extension handlers may decode for one model (defaults to 512 MiB). */
+    maxDecodedBytes: number;
 }
 
 /** Error thrown when a model exceeds a `ModelLoaderLimits` value or references data outside its buffers. */
@@ -29,6 +31,7 @@ const DEFAULT_LIMITS: ModelLoaderLimits = {
     maxAccessorComponents: 64 * 1024 * 1024,
     maxImageDimension: 8192,
     maxNodeDepth: 128,
+    maxDecodedBytes: 512 * 1024 * 1024,
 };
 
 const activeLimits: ModelLoaderLimits = { ...DEFAULT_LIMITS };
