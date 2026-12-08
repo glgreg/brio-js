@@ -59,6 +59,8 @@ export function createRecordingContext(): {
             calls.push({ name, args });
         });
     }
+    // Monospace estimate, enough for layout code that sizes boxes around text
+    ctx.measureText = vi.fn((text: string) => ({ width: String(text).length * 6 }));
     return {
         ctx: ctx as unknown as CanvasRenderingContext2D,
         calls,

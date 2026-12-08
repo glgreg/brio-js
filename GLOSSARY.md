@@ -249,3 +249,17 @@ _Avoid_: Virtual Joystick, Touch Button, On-Screen Gamepad
 **Input Recording (`BrioInputRecording`)**:
 The time of each frame and the input events applied before it, captured by `game.input.record()` and fed back by `replay()`; with the same seed and starting state, a replay reproduces the run.
 _Avoid_: Demo, Macro, Input Log
+
+## Debugging
+
+**Profiler (`game.debugging.profile`)**:
+The per-frame timing of the parts of a step (fixed, update, collisions, render, the whole frame), of each system and, where the browser allows it, of the GPU, smoothed over frames. It runs only while the **Stats Overlay** is on.
+_Avoid_: Tracer, Benchmark (for the in-game timing)
+
+**Stats Overlay (`game.debugging.stats`)**:
+The panel drawn over the canvas with the **Profiler** times, draw counts and the slowest systems.
+_Avoid_: HUD, Performance Monitor
+
+**Frame Capture (`game.captureFrame()`)**:
+The canvas encoded as an image (PNG by default) as the last step drew it, with every backend; DOM roots are not part of it.
+_Avoid_: Screenshot (for the engine call; screenshots of the page include DOM roots)

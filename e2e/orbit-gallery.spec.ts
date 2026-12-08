@@ -41,6 +41,53 @@ test.describe("3d-orbit-gallery", () => {
         });
     }
 
+    test("captures the golden frame with game.captureFrame()", async ({ page }) => {
+        await openExample(page, PAGE, { frozen: true });
+        await advanceFrames(page, 60);
+        const base64 = await page.evaluate(async () => {
+            const blob = await window.brioGame!.captureFrame();
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            let binary = "";
+            for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+            return { type: blob.type, data: btoa(binary) };
+        });
+        expect(base64.type).toBe("image/png");
+        // Same golden and tolerances as the screenshot of the same step
+        expect(Buffer.from(base64.data, "base64")).toMatchSnapshot("scene-webgl2.png", {
+            maxDiffPixelRatio: 0.02,
+            threshold: 0.05,
+        });
+    });
+
+    test("times frames and draws the 3D debug views", async ({ page }) => {
+        await openExample(page, PAGE, { frozen: true });
+        await advanceFrames(page, 10);
+        const plain = await canvasStats(page);
+        const report = await page.evaluate(() => {
+            const game = window.brioGame!;
+            game.debugging.stats.enabled = true;
+            game.debugging.render.wireframe3D = true;
+            game.debugging.render.showBounds3D = true;
+            for (let i = 0; i < 10; i++) game.step(1 / 60);
+            const profile = game.debugging.profile;
+            return {
+                frames: profile.frames,
+                frame: profile.section("frame"),
+                render: profile.section("render"),
+                drawCalls: game.renderStats.drawCalls3D,
+                triangles: game.renderStats.triangles3D,
+            };
+        });
+        expect(report.frames).toBe(10);
+        // The frozen clock also stops performance.now(), so times may read 0 here
+        expect(report.frame).toBeGreaterThanOrEqual(report.render);
+        expect(report.drawCalls).toBeGreaterThan(0);
+        expect(report.triangles).toBeGreaterThan(0);
+        // Wireframes leave most of the background visible
+        const debug = await canvasStats(page);
+        expect(debug.dominantRatio).toBeGreaterThan(plain.dominantRatio);
+    });
+
     test("renders again after the WebGL context is lost and restored", async ({ page }) => {
         await recordWebGL2Contexts(page);
         await openExample(page, PAGE, { frozen: true });

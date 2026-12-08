@@ -583,6 +583,12 @@ export class WebGL2Backend implements RenderBackend {
     #gl: WebGL2RenderingContext | null = null;
     #contextLost = false;
     #anisotropy: { ext: any; max: number } | null = null;
+    /** `EXT_disjoint_timer_query_webgl2`, looked up on first use (`null` when unavailable). */
+    #timerExt: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null | undefined;
+    /** Queries in flight, oldest first, and the one being recorded. */
+    readonly #pendingQueries: WebGLQuery[] = [];
+    #activeQuery: WebGLQuery | null = null;
+    #gpuTime: number | undefined;
 
     #geometries = new WeakMap<BrioMesh, GpuGeometry>();
     #textures = new WeakMap<BrioTexture, WebGLTexture>();
@@ -803,6 +809,65 @@ export class WebGL2Backend implements RenderBackend {
     }
 
     /**
+     * GPU milliseconds of the latest frame measured between `beginGpuTimer()` and `endGpuTimer()` whose result has
+     * arrived; `undefined` without `EXT_disjoint_timer_query_webgl2` or before the first result.
+     */
+    public get gpuTime(): number | undefined {
+        return this.#gpuTime;
+    }
+
+    /**
+     * Starts a GPU time query around the following passes. Results are read without stalling, a few frames later;
+     * at most four queries are in flight, so frames past that are not measured.
+     */
+    public beginGpuTimer(): void {
+        const gl = this.#gl;
+        if (!gl || this.#contextLost || this.#activeQuery) return;
+        if (this.#timerExt === undefined) {
+            this.#timerExt = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+        }
+        const ext = this.#timerExt;
+        if (!ext) return;
+        this.#collectGpuQueries(gl, ext);
+        if (this.#pendingQueries.length >= 4) return;
+        const query = gl.createQuery();
+        if (!query) return;
+        gl.beginQuery(ext.TIME_ELAPSED_EXT, query);
+        this.#activeQuery = query;
+    }
+
+    /** Ends the query started by `beginGpuTimer()`. */
+    public endGpuTimer(): void {
+        const gl = this.#gl;
+        const query = this.#activeQuery;
+        if (!gl || !query || !this.#timerExt) return;
+        this.#activeQuery = null;
+        if (this.#contextLost) return;
+        gl.endQuery(this.#timerExt.TIME_ELAPSED_EXT);
+        this.#pendingQueries.push(query);
+    }
+
+    /** Reads the queries whose results arrived, oldest first; a disjoint event (GPU reset, throttling) drops them all. */
+    #collectGpuQueries(
+        gl: WebGL2RenderingContext,
+        ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number },
+    ): void {
+        const pending = this.#pendingQueries;
+        if (pending.length === 0) return;
+        const disjoint = gl.getParameter(ext.GPU_DISJOINT_EXT) === true;
+        let read = 0;
+        while (read < pending.length) {
+            const query = pending[read];
+            if (!disjoint && !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) break;
+            if (!disjoint)
+                this.#gpuTime = (gl.getQueryParameter(query, gl.QUERY_RESULT) as number) / 1e6;
+            gl.deleteQuery(query);
+            read++;
+        }
+        if (read > 0) pending.splice(0, read);
+    }
+
+    /**
      * Begins a pass: restricts drawing to `viewport` and clears its color (or transparency) and depth.
      *
      * @param viewport Normalized viewport `[0..1]`
@@ -995,6 +1060,8 @@ export class WebGL2Backend implements RenderBackend {
             if (this.#shadowFramebuffer) gl.deleteFramebuffer(this.#shadowFramebuffer);
             if (this.#depthProgram) gl.deleteProgram(this.#depthProgram.program);
             if (this.#errorProgram) gl.deleteProgram(this.#errorProgram.program);
+            for (const query of this.#pendingQueries) gl.deleteQuery(query);
+            if (this.#activeQuery) gl.deleteQuery(this.#activeQuery);
         }
         this.#resetResources();
         this.#gl = null;
@@ -1038,6 +1105,11 @@ export class WebGL2Backend implements RenderBackend {
     }
 
     #resetResources(): void {
+        // Queries of a lost context are gone; the extension is looked up again on the new one
+        this.#pendingQueries.length = 0;
+        this.#activeQuery = null;
+        this.#timerExt = undefined;
+        this.#gpuTime = undefined;
         this.#geometries = new WeakMap();
         this.#textures = new WeakMap();
         this.#ownedBuffers = [];
