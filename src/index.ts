@@ -41,6 +41,9 @@ import {
 } from "./audio/BrioSpatialAudio";
 import { BrioMusicPlayer as MusicPlayer } from "./audio/BrioMusicPlayer";
 import { BrioLight as Light } from "./objects/BrioLight";
+import { BrioUI as UI } from "./ui/BrioUI";
+import { BrioStateStore as StateStore } from "./ui/BrioStateStore";
+import { BrioStateRegistry as StateRegistry } from "./ui/BrioStateRegistry";
 import { BrioRandom as Random } from "./math/BrioRandom";
 import {
     configureModelLoaderLimits,
@@ -121,6 +124,20 @@ export type {
     BrioSpatialTarget,
 } from "./audio/BrioSpatialAudio";
 export type { BrioLightType, BrioLightOptions } from "./objects/BrioLight";
+export type {
+    BrioRequestHandler,
+    BrioNoticeListener,
+    BrioRequestOptions,
+    BrioUIOwner,
+} from "./ui/BrioUI";
+export type {
+    BrioStateTier,
+    BrioStateValues,
+    BrioStateMigrations,
+    BrioStateStoreOptions,
+    BrioStateListener,
+    BrioStateFrameListener,
+} from "./ui/BrioStateStore";
 export type { LightingEnvironment } from "./rendering/lighting";
 export type { BrioRandomSeed } from "./math/BrioRandom";
 export type { RandomSource } from "./math/BrioMath";
@@ -159,6 +176,7 @@ export type {
     BrioMouseInputEvent,
     BrioTouchInputEvent,
     BrioGamepadInputEvent,
+    BrioRequestInputEvent,
     BrioInputListener,
     BrioInputRecording,
 } from "./input/BrioInputEvents";
@@ -297,6 +315,9 @@ export {
     SpatialAudio as BrioSpatialAudio,
     AudioEmitter as BrioAudioEmitter,
     MusicPlayer as BrioMusicPlayer,
+    UI as BrioUI,
+    StateStore as BrioStateStore,
+    StateRegistry as BrioStateRegistry,
     Light as BrioLight,
     Random as BrioRandom,
     configureModelLoaderLimits,
@@ -379,6 +400,9 @@ const Brio = {
     SpatialAudio,
     AudioEmitter,
     MusicPlayer,
+    UI,
+    StateStore,
+    StateRegistry,
     Light,
     Random,
     Collision,

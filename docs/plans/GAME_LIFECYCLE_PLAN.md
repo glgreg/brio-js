@@ -75,7 +75,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-24 to WP-28 animation | Open | A-02 to A-06 |
 | WP-29 tweens, sprite animator | Done (D-13); state machine with WP-27 | T-06 |
 | WP-30 asset manager | `unloadAsset`, progress and reference counting on scene removal exist | C-01 |
-| WP-31 to WP-34 scenes, storage, saves | Storage v2 done (D-15, D-16); scenes and saves open | C-02, C-03, C-05, U-01 |
+| WP-31 to WP-34 scenes, storage, saves | Storage v2 (D-15, D-16) and state stores (U-01) done; scenes and saves open | C-02, C-03, C-05 |
 | WP-35, WP-36 GPU 2D, 2D visuals | Open | T-01, T-02 |
 | WP-37 text | `BrioText` done; `FontFace` loading and bitmap fonts open | T-02 |
 | WP-38 tile maps | Chunks and Tiled import done; flips, animated tiles, several tilesets open (`ROADMAP.md`) | T-02 |
@@ -622,7 +622,7 @@ Accept: each extra has a measured gain in F-03 and a fallback path.
 
 ### Track U: interface
 
-#### U-01 Interface contract: state stores, requests, notices `[ ]`
+#### U-01 Interface contract: state stores, requests, notices `[x]`
 
 P1, M. Depends on C-04 for persistence tiers. Design: WP-34 (state part) and ADR 0008. Tier: core. Stones: `storage`, `game`, new `ui`.
 
@@ -650,6 +650,15 @@ game.ui.onNotice("toast", ({ text }) => showToast(text));
 - `onRequest`, `onNotice` and `subscribe` return a function that removes the registration, and registrations made by a scene or a DOM root end with it.
 
 Accept: no allocation on `set` when the value is unchanged; a listener count test for batching; a request sent during `update()` is handled in the next one, never the current; a replay that includes requests reproduces a run.
+
+Done: `src/ui` (`BrioUI` as `game.ui`, `BrioStateRegistry` as `game.state`, `BrioStateStore`), stone `ui`, tests in `tests/ui`. Decisions taken while building it:
+
+- **Paused games.** `pause()` cancels the animation loop, so there is no "next `update()`" for a pause menu's request. While paused, a request, a notice or a store change is handled in a microtask at the end of the current task, still never inside game code. A game driven only by `game.step()` (tests, tools) keeps waiting for the next step.
+- **Scene ownership.** Scenes are paused, not destroyed, when another becomes active, so "ends with it" means: a handler registered with `{ scene }` runs only while that scene is active, before the game's own handler for the name, and is removed when the scene is destroyed (`game.removeScene()`), through the new `BrioScene.onDestroy()`. One handler per name and owner; a second one throws instead of depending on registration order. DOM roots get the same treatment in U-03.
+- **Recording.** A request is recorded when it is handled, in that frame, as a `"request"` input event, so a replay handles it at the same point; injecting such an event queues the request.
+- **`subscribeFrame` vs `subscribe`.** Both run at most once per frame. `subscribe` listeners take no argument and read a snapshot (the `useSyncExternalStore` shape); `subscribeFrame(key)` passes the value and makes no snapshot, for direct style writes.
+- **Persistence.** Stored as `{ version, values }` under `state:<name>`; only `defaults` keys load, and a newer stored version is ignored with a report. Writes are debounced (`saveDelay`, 250 ms) and flushed on `pagehide`, on hiding the page and in `game.end()`; Web Storage writes are synchronous so the `pagehide` flush completes. Stores in saves (C-05) and in MCP introspection (M-02) are left to those packages.
+- Listener and notice errors are reported with `console.error` and do not stop the game; a throwing request handler is game code and stops the frame like an `update()` error, after the other queued requests ran.
 
 #### U-02 Canvas widgets `[ ]`
 

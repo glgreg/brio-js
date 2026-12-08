@@ -15,6 +15,8 @@ import { BrioGamepad } from "../input/BrioGamepad";
 import { BrioInputMap } from "../input/BrioInputMap";
 import { BrioSpatialAudio } from "../audio/BrioSpatialAudio";
 import { BrioMusicPlayer } from "../audio/BrioMusicPlayer";
+import { BrioUI } from "../ui/BrioUI";
+import type { BrioStateRegistry } from "../ui/BrioStateRegistry";
 import { BrioCamera2D } from "../cameras/BrioCamera2D";
 import { BrioCamera3D } from "../cameras/BrioCamera3D";
 import { BrioLayer } from "../core/BrioLayer";
@@ -561,6 +563,10 @@ export class BrioGame {
     #gamepadInstance?: BrioGamepad;
     /** Action map over the controllers enabled by `useKeyboard()` / `useMouse()` / `useTouch()` / `useGamepad()`. */
     readonly #input = new BrioInputMap();
+    readonly #ui: BrioUI = new BrioUI({
+        activeScene: () => this.#activeScene,
+        recordRequest: (name, payload) => this.#input.recordRequest(name, payload),
+    });
     // #endregion - INPUT-LOGIC
 
     // #region - STORAGE-LOGIC
@@ -595,6 +601,9 @@ export class BrioGame {
         appendToElement?: HTMLElement,
         optionsOrSettings: BrioGameDimension | CanvasRenderingContext2DSettings = {},
     ) {
+        // Injected and replayed "request" input events reach the interface queue
+        this.#input.requestSink = (name, payload) => this.#ui.send(name, payload);
+
         // Initializing debugging tools
         this.#console = new BrioConsole();
         this.#debugger = new BrioDebugger(this.#console);
@@ -1329,6 +1338,34 @@ export class BrioGame {
         return this.#music;
     }
 
+    /**
+     * The contract with the game's interface (ADR 0008): requests from the interface (`onRequest`, `send`), notices
+     * to it (`notify`, `onNotice`) and the state stores (`state`). Requests run at the start of a frame; store
+     * listeners and notices after it.
+     *
+     * @example
+     * ```ts
+     * game.ui.onRequest("startGame", ({ slot }: { slot: number }) => startLevel(slot));
+     * menuButton.onclick = () => game.ui.send("startGame", { slot: 1 });
+     * ```
+     */
+    public get ui(): BrioUI {
+        return this.#ui;
+    }
+
+    /**
+     * Named values the game publishes for its interface, read as snapshots (`game.ui.state` is the same object).
+     *
+     * @example
+     * ```ts
+     * const hud = game.state.define("hud", { defaults: { score: 0, hp: 100 } });
+     * hud.set("score", 10);
+     * ```
+     */
+    public get state(): BrioStateRegistry {
+        return this.#ui.state;
+    }
+
     public get gamepad(): BrioGamepad {
         if (!this.#gamepadInstance) {
             throw this.#console.fatalError(
@@ -1901,6 +1938,8 @@ export class BrioGame {
         // Open the input frame (recording or replay), poll gamepads and advance frame-synchronized timers
         this.#input.beginFrame(rawDeltaTime);
         this.#gamepadInstance?.poll();
+        // Interface requests queued before this frame (replayed ones included) run before any game code
+        this.#ui.beginFrame();
         this.#timer.update(deltaTime);
         this.#time += deltaTime;
         this.#compositor.time = this.#time;
@@ -1939,6 +1978,9 @@ export class BrioGame {
         this.#gamepadInstance?.endFrame();
         // Global key states (BrioKeyboard.globalIsUp) roll over at the same point as the per-instance ones
         BrioKeyboard.syncGlobalFrame();
+
+        // The interface sees the frame's store changes and notices once it is complete
+        this.#ui.endFrame();
     }
 
     /** Detects contacts among the game and active-scene objects and calls their collision listeners. */
@@ -2903,6 +2945,8 @@ export class BrioGame {
             cancelAnimationFrame(this.#updateFrameId);
             this.#audioSuspended = true;
             BrioAudioMixer.suspend().catch(() => {});
+            // Without frames, interface messages are handled at the end of each task, so a pause menu works
+            this.#ui.idle = true;
             this.#console.out("info", "Game stopped!");
         }
     }
@@ -2930,6 +2974,7 @@ export class BrioGame {
                 this.#updateFrameId = requestAnimationFrame(this.#updateLoopLogic);
             }
             this.#releaseAudio();
+            this.#ui.idle = false;
             this.#console.out("info", "Game resumed!");
         }
     }
@@ -2979,6 +3024,8 @@ export class BrioGame {
         // Silencing this session's sounds, then releasing the mixer hold taken by pause()
         this.#spatialAudio.stopAll();
         this.#music.stopAll();
+        // Interface registrations end with the session; persisted stores write their pending changes
+        void this.#ui.dispose();
         this.#assets.audios.forEach(stopAudio);
         this.#releaseAudio();
 

@@ -403,6 +403,27 @@ export class BrioInputMap<A extends string = string> {
     };
 
     /**
+     * Receives injected and replayed `"request"` events (`BrioGame` passes them to `game.ui.send()`).
+     *
+     * @internal
+     */
+    public requestSink: ((name: string, payload: unknown) => void) | undefined = undefined;
+
+    /**
+     * Records a request the game handled, in the frame that handled it, while `record()` runs.
+     *
+     * @internal Called by `BrioUI` through `BrioGame`.
+     * @param name Request name
+     * @param payload Plain-data payload (already a copy)
+     */
+    public recordRequest(name: string, payload: unknown): void {
+        this.#recording?.events.push({
+            frame: this.#recordFrame,
+            event: { device: "request", name, payload },
+        });
+    }
+
+    /**
      * Creates an empty input map reading `controllers`. Controllers can also be assigned later
      * (`setControllers()` or the `keyboard`/`mouse`/`gamepad`/`touch` properties), since games usually create
      * them on demand.
@@ -875,6 +896,14 @@ export class BrioInputMap<A extends string = string> {
                 break;
             case "gamepad":
                 this.#controller(this.#gamepad, "gamepad").inject(event);
+                break;
+            case "request":
+                if (this.requestSink === undefined) {
+                    throw new Error(
+                        "BrioInputMap.inject: no interface receives requests (use game.input)",
+                    );
+                }
+                this.requestSink(event.name, event.payload);
                 break;
             default:
                 throw new TypeError(

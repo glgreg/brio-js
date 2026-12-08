@@ -76,6 +76,7 @@ export class BrioScene {
     readonly #name: string;
     #world: ECSWorld;
     readonly #timer: BrioTimer = new BrioTimer();
+    readonly #destroyCallbacks = new Set<() => void>();
     readonly #layers = new BrioRegistry<BrioLayer>();
     readonly #objects2D = new Map<string, BrioObject2D>();
     readonly #objects3D = new BrioRegistry<BrioObject3D>();
@@ -800,9 +801,30 @@ export class BrioScene {
     }
 
     /**
-     * Destroys all entities, timers, and layers in this scene.
+     * Registers a callback run once when this scene is destroyed (`destroy()`, called by `game.removeScene()`), so
+     * registrations made for the scene, such as `game.ui.onRequest(name, handler, { scene })`, end with it.
+     *
+     * @param callback Called on destroy
+     * @returns A function that unregisters the callback
+     * @example
+     * ```ts
+     * scene.onDestroy(game.ui.onNotice("toast", showToast));
+     * ```
+     */
+    public onDestroy(callback: () => void): () => void {
+        this.#destroyCallbacks.add(callback);
+        return () => {
+            this.#destroyCallbacks.delete(callback);
+        };
+    }
+
+    /**
+     * Destroys all entities, timers, and layers in this scene, after running the `onDestroy()` callbacks.
      */
     public destroy(): void {
+        const callbacks = [...this.#destroyCallbacks];
+        this.#destroyCallbacks.clear();
+        for (const callback of callbacks) callback();
         this.#timer.clear();
         for (const obj of this.#objects2D.values()) {
             obj.transform.unbindECS();
