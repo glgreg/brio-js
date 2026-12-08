@@ -84,7 +84,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-42 post-processing | Open | R-06 |
 | WP-43 canvas scaling | DPR and `"fit"` done; integer scale and render scale open | Q-01 |
 | WP-44 camera controllers | Pointer Lock done; controllers, follow, shake, render-target camera open | P-05 |
-| WP-45 input | Input map and injection done; virtual controls open | U-06 |
+| WP-45 input | Input map, injection and virtual controls done | U-02 for canvas-widget controls |
 | WP-46 physics | Open (D-21) | P-01 to P-04 |
 | WP-47 spatial audio | Positional audio done (S-01); budget, music and effects open | S-02 to S-04 |
 | WP-48 profiler | Open | X-01 |
@@ -742,7 +742,7 @@ talk.start("intro"); talk.advance(); talk.choose(1);
 
 Engine: the runner, the reveal, persistence. Developer: script format beyond the node model, presentation, pacing. Accept: a script with a branch and a condition replays identically; save in the middle of a line and restore.
 
-#### U-06 Touch controls `[ ]`
+#### U-06 Touch controls `[x]`
 
 P1, S. Depends on U-02 or U-03. Design: WP-45, touch part.
 
@@ -751,6 +751,13 @@ P1, S. Depends on U-02 or U-03. Design: WP-45, touch part.
 - Shown only when a touch device is detected, by default.
 
 Accept: a browser test with two simultaneous touches driving a stick and a button.
+
+Done: `src/input/BrioVirtualInput.ts` (`game.input.virtual`), `src/ui/BrioVirtualControls.ts`, touch edges in `BrioTouch`; tests in `tests/ui/BrioVirtualControls.test.ts` and `e2e/touch-controls.spec.ts` (two fingers through the DevTools protocol in Chromium). Decisions taken while building it:
+
+- Controls feed the input map through a new binding device, `"virtual"`, over named controls, rather than calling actions directly: actions stay rebindable and saved in JSON, a stick works with `axis()` and `value()` like a gamepad stick, and the controls are part of recordings and replays as `"virtual"` input events.
+- The DOM controls use pointer events with pointer capture instead of touch events, so each finger stays with the control it pressed, multi-touch needs no identifier bookkeeping, and a mouse can test them on a desktop (`show: "always"`).
+- A stick follows its first finger only; more fingers on it keep it held but do not steer.
+- Only the DOM versions are built here, since U-03 is merged and U-02 is not: the canvas-widget versions will report to the same `game.input.virtual` when U-02 lands.
 
 #### U-07 React renderer for canvas widgets `[ ]`
 
