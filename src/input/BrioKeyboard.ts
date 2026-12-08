@@ -22,6 +22,46 @@ export function otherLetterCase(key: string): string | undefined {
     return upper !== key ? upper : undefined;
 }
 
+/** `<input>` types that do not take typed text, so keys pressed on them still reach the game. */
+const NON_TEXT_INPUTS = new Set([
+    "button",
+    "checkbox",
+    "color",
+    "file",
+    "image",
+    "radio",
+    "range",
+    "reset",
+    "submit",
+]);
+
+/**
+ * Whether a key event goes to an element that takes typed text: a text `<input>`, a `<textarea>`, a `<select>`
+ * or an editable element. The game ignores those key presses, so typing a name in a menu does not move the player.
+ *
+ * @param target The event target (the focused element)
+ * @returns `true` for an editable target
+ * @example
+ * ```ts
+ * window.addEventListener("keydown", (e) => {
+ *     if (!isEditableTarget(e.target)) handleKey(e.key);
+ * });
+ * ```
+ */
+export function isEditableTarget(target: EventTarget | null): boolean {
+    if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;
+    if (target.isContentEditable) return true;
+    switch (target.tagName) {
+        case "TEXTAREA":
+        case "SELECT":
+            return true;
+        case "INPUT":
+            return !NON_TEXT_INPUTS.has((target as HTMLInputElement).type);
+        default:
+            return false;
+    }
+}
+
 /**
  * Manages keyboard input state (`isDown`, `isPressed`, `isUp`) and custom key-press callbacks (`customActions`).
  * Activated via `game.useKeyboard()` and accessed via `game.keyboard`.
@@ -111,6 +151,9 @@ export class BrioKeyboard {
         this.#keyboardPrevState = keyboardPrevStateMap;
 
         this.#onKeyDown = (event: KeyboardEvent) => {
+            // Typing into a text field belongs to the page, not the game (key releases still apply, so a key held
+            // before the field took focus does not stay down)
+            if (isEditableTarget(event.target)) return;
             // DOM boundary: `event.key` may hold values outside the `KeyboardKey` union ("Dead", "ç"...)
             if (this.preventDefaultKeys.has(event.key as KeyboardKey)) {
                 event.preventDefault();
@@ -206,6 +249,7 @@ export class BrioKeyboard {
         this.#globalInitialized = true;
 
         window.addEventListener("keydown", (event: KeyboardEvent) => {
+            if (isEditableTarget(event.target)) return;
             BrioKeyboard.#globalKeyDown(event.key);
         });
         window.addEventListener("keyup", (event: KeyboardEvent) => {
