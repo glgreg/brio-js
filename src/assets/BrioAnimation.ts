@@ -41,10 +41,7 @@ export class BrioAnimation {
     #pingPong: boolean;
     #onComplete?: () => void;
 
-    #currentIndex: number = 0;
-    #elapsed: number = 0;
-    #direction: 1 | -1 = 1;
-    #playing: boolean = true;
+    readonly #state: SpriteClipState = createSpriteClipState();
 
     /**
      * Creates a new `BrioAnimation` clip.
@@ -76,12 +73,12 @@ export class BrioAnimation {
 
     /** Current frame index (`0 .. frames.length - 1`). */
     public get currentIndex(): number {
-        return this.#currentIndex;
+        return this.#state.index;
     }
 
     /** Name of the currently active `BrioSprite` frame. */
     public get currentFrame(): string {
-        return this.#frames[this.#currentIndex];
+        return this.#frames[this.#state.index];
     }
 
     /** Playback rate in frames per second. */
@@ -92,103 +89,134 @@ export class BrioAnimation {
         this.#fps = Math.max(0.1, value);
     }
 
+    /** Whether the clip restarts after its last frame (or, with `pingPong`, after returning to the first). */
+    public get loop(): boolean {
+        return this.#loop;
+    }
+
+    /** Whether the clip plays forward then backward instead of jumping back to the first frame. */
+    public get pingPong(): boolean {
+        return this.#pingPong;
+    }
+
     /** Indicates whether the animation is currently playing. */
     public get isPlaying(): boolean {
-        return this.#playing;
+        return this.#state.playing;
     }
 
     /**
      * Resets the animation to its first frame and starts playback.
      */
     public reset(): void {
-        this.#currentIndex = 0;
-        this.#elapsed = 0;
-        this.#direction = 1;
-        this.#playing = true;
+        resetSpriteClipState(this.#state);
     }
 
     /**
      * Pauses animation playback at the current frame.
      */
     public pause(): void {
-        this.#playing = false;
+        this.#state.playing = false;
     }
 
     /**
      * Resumes animation playback.
      */
     public resume(): void {
-        this.#playing = true;
+        this.#state.playing = true;
     }
 
     /**
-     * Advances the animation clock by `dt` seconds and returns the active frame sprite name.
+     * Advances this clip's own playback by `dt` seconds and returns the current frame name.
+     * The state lives in the clip, so one `BrioAnimation` played this way drives every object it is applied to in
+     * step; give each object a `BrioSpriteAnimator` to play one clip independently.
      *
-     * @param dt Elapsed frame delta time in seconds
-     * @returns Active `BrioSprite` frame name
-     * @example
-     * ```ts
-     * player.sprite = walkAnim.update(dt);
-     * ```
+     * @param dt Elapsed time in seconds
+     * @returns Current frame name after advancing
      */
     public update(dt: number): string {
-        if (!this.#playing || dt <= 0 || this.#frames.length <= 1) {
-            return this.#frames[this.#currentIndex];
-        }
-
-        const frameDuration = 1 / this.#fps;
-        this.#elapsed += dt;
-
-        while (this.#elapsed >= frameDuration && this.#playing) {
-            this.#elapsed -= frameDuration;
-
-            if (this.#pingPong) {
-                const next = this.#currentIndex + this.#direction;
-                if (next >= this.#frames.length) {
-                    this.#direction = -1;
-                    this.#currentIndex = Math.max(0, this.#frames.length - 2);
-                } else if (next < 0) {
-                    if (this.#loop) {
-                        this.#direction = 1;
-                        this.#currentIndex = Math.min(this.#frames.length - 1, 1);
-                    } else {
-                        this.#currentIndex = 0;
-                        this.#playing = false;
-                        if (this.#onComplete) this.#onComplete();
-                    }
-                } else {
-                    this.#currentIndex = next;
-                }
-            } else {
-                const next = this.#currentIndex + 1;
-                if (next >= this.#frames.length) {
-                    if (this.#loop) {
-                        this.#currentIndex = 0;
-                    } else {
-                        this.#currentIndex = this.#frames.length - 1;
-                        this.#playing = false;
-                        if (this.#onComplete) this.#onComplete();
-                    }
-                } else {
-                    this.#currentIndex = next;
-                }
-            }
-        }
-
-        return this.#frames[this.#currentIndex];
+        if (stepSpriteClip(this, this.#state, dt) && this.#onComplete) this.#onComplete();
+        return this.#frames[this.#state.index];
     }
 
-    /**
-     * Advances the animation by `dt` seconds and assigns `currentFrame` directly to `target.sprite`.
-     *
-     * @param target Target `BrioObject2D` whose `sprite` property will be updated
-     * @param dt Elapsed frame delta time in seconds
-     * @example
-     * ```ts
-     * runAnim.apply(player, dt);
-     * ```
-     */
     public apply(target: BrioObject2D, dt: number): void {
         target.sprite = this.update(dt);
     }
+}
+
+/**
+ * Playback position in a sprite clip (`BrioAnimation`), kept apart from the clip so that several objects can play
+ * one clip independently.
+ *
+ * @internal
+ */
+export interface SpriteClipState {
+    index: number;
+    elapsed: number;
+    direction: 1 | -1;
+    playing: boolean;
+}
+
+/** @internal */
+export function createSpriteClipState(): SpriteClipState {
+    return { index: 0, elapsed: 0, direction: 1, playing: true };
+}
+
+/** @internal */
+export function resetSpriteClipState(state: SpriteClipState): void {
+    state.index = 0;
+    state.elapsed = 0;
+    state.direction = 1;
+    state.playing = true;
+}
+
+/**
+ * Advances `state` through `clip` by `dt` seconds (frames at `clip.fps`, looping or ping-ponging as the clip says).
+ *
+ * @internal
+ * @returns `true` when a non-looping clip reached its end during this call
+ */
+export function stepSpriteClip(clip: BrioAnimation, state: SpriteClipState, dt: number): boolean {
+    const frameCount = clip.frames.length;
+    if (!state.playing || dt <= 0 || frameCount <= 1) return false;
+
+    const frameDuration = 1 / clip.fps;
+    state.elapsed += dt;
+    let completed = false;
+
+    while (state.elapsed >= frameDuration && state.playing) {
+        state.elapsed -= frameDuration;
+
+        if (clip.pingPong) {
+            const next = state.index + state.direction;
+            if (next >= frameCount) {
+                state.direction = -1;
+                state.index = Math.max(0, frameCount - 2);
+            } else if (next < 0) {
+                if (clip.loop) {
+                    state.direction = 1;
+                    state.index = Math.min(frameCount - 1, 1);
+                } else {
+                    state.index = 0;
+                    state.playing = false;
+                    completed = true;
+                }
+            } else {
+                state.index = next;
+            }
+        } else {
+            const next = state.index + 1;
+            if (next >= frameCount) {
+                if (clip.loop) {
+                    state.index = 0;
+                } else {
+                    state.index = frameCount - 1;
+                    state.playing = false;
+                    completed = true;
+                }
+            } else {
+                state.index = next;
+            }
+        }
+    }
+    return completed;
 }
