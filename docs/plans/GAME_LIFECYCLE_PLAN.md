@@ -87,7 +87,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-45 input | Input map, injection and virtual controls done | U-02 for canvas-widget controls |
 | WP-46 physics | Open (D-21) | P-01 to P-04 |
 | WP-47 spatial audio | Positional audio (S-01), music (S-03) and the voice budget with custom buses (S-02) done; effects open | S-04 |
-| WP-48 profiler | Open | X-01 |
+| WP-48 profiler | Stats overlay, profiler, GPU timer, wireframe and bounds views and frame capture done (X-01); the other views come with their packages | X-01 |
 | WP-49 to WP-51 demos | Lantern Courtyard and the showcase games exist; the three target demos do not | X-04 |
 | WP-52 benchmark, WP-53 release | Benchmark done; release open | F-03, X-03 |
 
@@ -962,7 +962,7 @@ Accept: a camera crosses a world of 16 cells with flat memory in `renderStats`.
 
 ### Track X: tooling and delivery
 
-#### X-01 Debug views, profiler, frame capture `[ ]`
+#### X-01 Debug views, profiler, frame capture `[x]`
 
 P1, M. Design: WP-48. Also a prerequisite of the MCP package.
 
@@ -970,6 +970,27 @@ P1, M. Design: WP-48. Also a prerequisite of the MCP package.
 - Stats overlay with per-system time; views for wireframe, bounds, skeletons, skin weights, LOD level, sectors, the shadow atlas and the interaction field; GPU timer when available.
 
 Accept: zero overhead when off; a captured frame equals the golden of the same step.
+
+Done: `game.captureFrame({ type, quality })` encodes the canvas, which already holds the composited 3D passes, so it
+works with every backend; DOM roots are separate elements and are left out, as its documentation says. It does not
+render again: it captures the frame the last step drew. The orbit gallery e2e compares the captured PNG with the
+`scene-webgl2.png` screenshot golden of the same step, at the same tolerances.
+
+Done: the statistics overlay (`game.debugging.stats`) and its profiler (`game.debugging.profile`, `BrioProfiler`)
+time the parts of the step, each system (summed over the fixed steps of a frame) and the GPU, smoothed with an
+exponential average and sorted slowest first. While off, the step reads one flag and the scheduler one field per
+phase, so nothing is timed and nothing is allocated. Times are wall-clock milliseconds from `performance.now()`.
+
+Done: GPU time comes from `EXT_disjoint_timer_query_webgl2` through optional `RenderBackend` members
+(`beginGpuTimer`, `endGpuTimer`, `gpuTime`): one query per timed frame around `renderFrame()`, at most four in flight,
+read only when available so the CPU never waits, and dropped on a disjoint event. Without the extension (SwiftShader,
+Canvas2D, Firefox without the flag) the overlay shows `n/a`.
+
+Done: the views that exist now are `render.wireframe3D` (one unlit wireframe material replaces every 3D material)
+and `render.showBounds3D` (each drawn mesh's local box, projected and stroked over the composited pass).
+`renderStats` gains `drawCalls3D` and `triangles3D`. Skeletons wait for A-03, skin weights for A-08, LOD level
+for R-09, sectors for R-10, the shadow atlas for R-07 and the interaction field for T-05: each of those packages adds
+its view to `game.debugging.render`.
 
 #### X-02 Asset tooling `[ ]`
 

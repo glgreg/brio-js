@@ -92,6 +92,7 @@ export type {
     PreloadAsset,
     FullScreenMode,
     LoadProgress,
+    BrioCaptureOptions,
 } from "./game/BrioGame";
 export type { ComponentStorageLayout } from "./ecs/ComponentStorage";
 export type { ViewportPreset } from "./core/BrioViewport";
@@ -300,7 +301,10 @@ export type {
     DebugGridProperties,
     DebugFPSOverlayProperties,
     DebugRenderProperties,
+    DebugStatsProperties,
 } from "./debugging/BrioDebugger";
+export { BrioProfiler } from "./debugging/BrioProfiler";
+export type { BrioProfileSection, BrioSystemTiming } from "./debugging/BrioProfiler";
 export type {
     AnyCSSString,
     CSSPosition,

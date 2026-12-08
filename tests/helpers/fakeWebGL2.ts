@@ -57,6 +57,8 @@ const CONSTANTS: Record<string, number> = {
     LEQUAL: 0x0203,
     POLYGON_OFFSET_FILL: 0x8037,
     TEXTURE1: 0x84c1,
+    QUERY_RESULT: 0x8866,
+    QUERY_RESULT_AVAILABLE: 0x8867,
 };
 
 /**
