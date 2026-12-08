@@ -139,7 +139,7 @@ P2, S. Depends on the last merge of `main` into the `tcc` branch, which freezes 
 
 Accept: no document on `develop` describes TCC work as pending; every internal link still resolves; `keystone stone doctor` clean.
 
-#### F-02 Sprint leftovers `[ ]`
+#### F-02 Sprint leftovers `[x]`
 
 P1, M. No dependencies. Stones: `rendering`, `objects`.
 
@@ -148,6 +148,8 @@ P1, M. No dependencies. Stones: `rendering`, `objects`.
 - D-07 remainder: a visible error material instead of skipped draws.
 
 Accept: `e2e/heap.spec.ts` passes for every scenario; all goldens enabled.
+
+Done on 2026-12-08: the 3D path allocates nothing per object (causes and rule in `PERFORMANCE_FOLLOWUPS.md`, P-1), every golden is enabled, and a failed built-in program draws with a magenta error material.
 
 #### F-03 Benchmark harness `[ ]`
 

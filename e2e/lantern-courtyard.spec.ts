@@ -49,9 +49,6 @@ test.describe("3d-lantern-courtyard", () => {
     });
 
     test("matches the courtyard golden frame", async ({ page }) => {
-        // To generate on a desktop machine (docs/plans/PERFORMANCE_FOLLOWUPS.md, P-3): remove this line and run
-        // `npm run test:e2e:update`, then review the image
-        test.fixme(true, "golden not generated yet");
         test.setTimeout(90_000);
         await openExample(page, PAGE, { frozen: true });
         await advanceFrames(page, 20);

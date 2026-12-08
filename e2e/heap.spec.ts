@@ -157,12 +157,6 @@ test.describe("game loop allocation budget", () => {
         test(`${scenario}: engine garbage does not grow with the object count`, async ({
             page,
         }) => {
-            // Open: the 3D path allocated about 53 bytes per object per frame when it was last measured
-            // (docs/plans/PERFORMANCE_FOLLOWUPS.md, item P-1); remove this line once it passes on a desktop machine
-            test.fixme(
-                scenario === "boxes3d",
-                "3D per-object allocations, see PERFORMANCE_FOLLOWUPS.md P-1",
-            );
             test.setTimeout(90_000);
             const small = await engineBytesPerFrame(page, scenario, few);
             const large = await engineBytesPerFrame(page, scenario, many);
