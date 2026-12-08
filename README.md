@@ -252,7 +252,7 @@ versions (see the breaking changes in [`CHANGELOG.md`](./CHANGELOG.md)).
 | Text, tile maps (Tiled JSON / CSV), input map, high-DPI and fit-to-window | New in v0.2 |
 | Lights | Directional, ambient, and hemisphere in v0.2; point/spot lights, PBR, and shadows are on `develop` for the next release (see [`CHANGELOG.md`](./CHANGELOG.md)) |
 | glTF / GLB / OBJ | Static meshes and textures; skinning and animation are planned |
-| Web Audio | Buses, autoplay unlock, positional 2D and 3D sound with directional cones (on `develop`) |
+| Web Audio | Buses, autoplay unlock, positional 2D and 3D sound with directional cones, music crossfades and ducking (on `develop`) |
 | WebGPU backend | Planned for v0.3 |
 | UI widgets, particles, tweens | Planned |
 

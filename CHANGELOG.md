@@ -8,6 +8,9 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- Music (S-03): `game.music.play(audio, { fade, loopStart, loopEnd, volume })` crossfades from the current track,
+  plays an intro once and then loops the region between `loopStart` and `loopEnd`, and `game.music.stop(fade)` fades
+  out. `BrioAudioMixer.duck("bgm", { by: "sfx", amount, attack, release })` lowers one bus while another plays.
 - Positional audio (S-01): `game.audio.playAt(audio, position, options)` and `game.audio.playOn(object, audio,
   options)` return a `BrioAudioEmitter`. 3D sounds use a Web Audio `PannerNode` (distance model, `refDistance`,
   `maxDistance`, `rolloffFactor`, `"HRTF"` panning) whose cones follow the object's forward axis; 2D sounds pan by the
@@ -104,6 +107,8 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Fixed
 
+- Without Web Audio, pausing the game pauses the `HTMLAudioElement` fallback too, and resuming restarts only the
+  sounds that were playing.
 - glTF accessors decode correctly (D-02): signed bytes and shorts keep their sign, `normalized` components use the
   glTF formulas, `sparse` accessors are applied, byte and short matrices honor column padding, and quantized
   positions, normals and texture coordinates (`KHR_mesh_quantization`) load as floats instead of being dropped.
