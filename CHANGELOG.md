@@ -144,6 +144,10 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Changed
 
+- Less work per frame in rendering: `WebGL2Backend` skips uniform uploads and texture binds whose values did not
+  change (a run of one material under one camera now uploads only the object matrices) and caches resolved clear
+  colors; `Canvas2DBackend` sorts a pass in place without allocating; the sprite renderer reads each transform
+  value once per sprite. About 4 ms less per frame on `meshes-4k-static` under software rendering.
 - Less work per frame outside rendering: the spatial grids reuse their cells between rebuilds (packed integer keys
   instead of strings), so a per-frame broad phase no longer allocates; `computeMTV` resolves each world position once
   instead of twice; collision events, the `game.ui` frame hooks, the updater getters and `input.virtual.endFrame()`
