@@ -8,6 +8,9 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- `SpatialHash2D.getPotentialPairs`, `SpatialHash2D.queryNear` and `SpatialOctree3D.getPotentialPairs` accept an
+  optional `out` list filled in place, and `BrioCollision.computeMTV` and `resolveCollision` an optional `out`
+  vector.
 - `detach()` on `BrioKeyboard`, `BrioMouse` and `BrioTouch`, the counterpart of `attach()` and `isAttached`.
 - `BrioCamera2D.position` and `renderPosition`, named like every other position in the API.
 - The `BrioDialogueListener<K>` type, the listener of `dialogue.on()`, is exported.
@@ -141,6 +144,11 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Changed
 
+- Less work per frame outside rendering: the spatial grids reuse their cells between rebuilds (packed integer keys
+  instead of strings), so a per-frame broad phase no longer allocates; `computeMTV` resolves each world position once
+  instead of twice; collision events, the `game.ui` frame hooks, the updater getters and `input.virtual.endFrame()`
+  allocate less. The type check also enables `noImplicitOverride`, `noImplicitReturns`, `noFallthroughCasesInSwitch`,
+  `noUnusedLocals` and `noUnusedParameters`.
 - 3D transform hierarchy over arrays (WP-08, completes F-04): world matrices of the 3D objects bound to a game or
   scene live in `storage.worldMatrix3D`, parent links in `storage.parent3D`, and one pass per drawn frame computes
   them parents first instead of each object walking up its ancestors. On a benchmark of 4,000 cubes in chains of 8
@@ -175,6 +183,14 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Fixed
 
+- OBJ files with relative (negative) face indices no longer reuse earlier vertices for later faces, and
+  `maxAccessorComponents` also caps the triangle indices of each OBJ group.
+- glTF triangle strips and fans load as triangle lists in the specification's vertex order; point and line
+  primitives, and primitives whose `POSITION` is not a `VEC3`, are skipped with a warning instead of drawing
+  scrambled triangles or throwing.
+- `BrioSerializer.toJSON` and `fromJSON` reject corrupt entity counts and fields with an error naming the field
+  before allocating, instead of trying to allocate gigabytes.
+- `BrioInputMap.replay()` rejects malformed recorded events up front instead of throwing on every frame.
 - Without Web Audio, pausing the game pauses the `HTMLAudioElement` fallback too, and resuming restarts only the
   sounds that were playing.
 - A touch shorter than one frame reaches `BrioInputMap` touch bindings: the touch controller latches the start of a
