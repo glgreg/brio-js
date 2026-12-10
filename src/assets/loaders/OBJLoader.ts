@@ -1,6 +1,7 @@
 import { BrioMesh } from "../BrioMesh";
 import { BrioMaterial } from "../BrioMaterial";
 import { CSSColor } from "../../tools/base_types";
+import type { Quat, Vec3 } from "../../math/index";
 import { assertByteLimit, fetchLimited, getModelLoaderLimits } from "./limits";
 import { computeOBJFlatNormals, parseOBJGeometry } from "./objGeometry";
 
@@ -31,6 +32,37 @@ export interface ParsedModelData {
     pendingTextures?: PendingTexture[];
     /** Non-fatal problems found while loading (e.g. textures that failed to decode). */
     warnings?: string[];
+    /**
+     * Scene tree of the model (glTF), parents before children. Absent for formats without nodes (OBJ) and for
+     * glTF models loaded with `bake: true`, whose node transforms are baked into the mesh vertices instead.
+     */
+    nodes?: ParsedModelNode[];
+}
+
+/**
+ * One node of a model's scene tree. Its local transform is `T * R * S`; a node with a `matrix` in the source
+ * file is decomposed into that form (a mirroring matrix gets a negative x scale).
+ */
+export interface ParsedModelNode {
+    /** Source node name, or `node_<index>` when the file gives none. */
+    name: string;
+    /** Index of the parent in `ParsedModelData.nodes`, or `-1` for a root of the model. */
+    parent: number;
+    /** Local translation. */
+    translation: Vec3;
+    /** Local rotation (unit quaternion). */
+    rotation: Quat;
+    /** Local scale (negative on one axis for a mirroring node). */
+    scale: Vec3;
+    /** Indices into `ParsedModelData.meshes` this node draws (one per primitive); shared between nodes. */
+    meshes: number[];
+    /**
+     * Skin index of a skinned mesh node. glTF ignores the transform of such a node, so it is a root with an
+     * identity transform, and its children hang from its source parent instead.
+     */
+    skin?: number;
+    /** Whether the node is a joint of a skin. */
+    joint: boolean;
 }
 
 /**

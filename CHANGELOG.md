@@ -8,6 +8,11 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- glTF scene tree (A-02): `ParsedModelData.nodes` lists a model's nodes (parent, translation, rotation, scale, meshes,
+  skin, joint) and `BrioModel.nodes` exposes them. Meshes are shared by every node that draws them, and joints become
+  objects only when they lead to a mesh or a non-joint node. `bake: true` (`GLTFLoadOptions`, accepted by
+  `GLBLoader`, `GLTFLoader` and `BrioModelOptions`) bakes one copy per node instead. New loader limits `maxNodes`,
+  `maxSkins` and `maxJoints`.
 - `SpatialHash2D.getPotentialPairs`, `SpatialHash2D.queryNear` and `SpatialOctree3D.getPotentialPairs` accept an
   optional `out` list filled in place, and `BrioCollision.computeMTV` and `resolveCollision` an optional `out`
   vector.
@@ -144,6 +149,10 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Changed
 
+- glTF models keep their scene tree (A-02): `BrioModel.instantiate` recreates the node hierarchy, one
+  `"<name>/<node>"` object per node with its local transform, instead of baking each mesh's first node into the
+  vertices and returning flat `"<name>_part_<i>"` children. Mesh vertices therefore stay in local space. Load with
+  `new BrioModel(name, url, { bake: true })` for the previous flat, baked layout.
 - Less work per frame in rendering: `WebGL2Backend` skips uniform uploads and texture binds whose values did not
   change (a run of one material under one camera now uploads only the object matrices) and caches resolved clear
   colors; `Canvas2DBackend` sorts a pass in place without allocating; the sprite renderer reads each transform
@@ -187,6 +196,10 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Fixed
 
+- A glTF mesh drawn by several nodes renders at every node, not only at the first (D-03), and glTF meshes that share
+  a name no longer replace each other in the mesh registry (the later ones get a `_<n>` suffix).
+- The Canvas2D backend culls the front faces of mirrored objects (negative scale) no longer: like WebGL2, it flips
+  its winding test when the world matrix mirrors. Baking a mirroring glTF node also reverses the triangle winding.
 - OBJ files with relative (negative) face indices no longer reuse earlier vertices for later faces, and
   `maxAccessorComponents` also caps the triangle indices of each OBJ group.
 - glTF triangle strips and fans load as triangle lists in the specification's vertex order; point and line

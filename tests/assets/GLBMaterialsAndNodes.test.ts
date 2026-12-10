@@ -94,19 +94,38 @@ describe("GLBLoader materials, textures and node transforms", () => {
         expect(lace.alphaCutoff).toBeCloseTo(0.3);
     });
 
-    it("bakes the node world transform into non-skinned meshes only", () => {
+    it("bakes the node world transform into non-skinned meshes only with bake: true", () => {
         const { json, bin } = createDocument();
-        const [meshA, meshB] = GLBLoader.extractModelData(
-            json,
-            bin.buffer as ArrayBuffer,
-            "m",
-        ).meshes;
+        const data = GLBLoader.extractModelData(json, bin.buffer as ArrayBuffer, "m", {
+            bake: true,
+        });
+        const [meshA, meshB] = data.meshes;
 
         // mesh_a: scale 2 then translate (0, 2, 0)
         expect(Array.from(meshA.positions)).toEqual([0, 2, 0, 2, 2, 0, 0, 4, 0]);
         expect(Array.from(meshA.normals)).toEqual([0, 0, 1, 0, 0, 1, 0, 0, 1]);
         // mesh_b is skinned: raw bind-pose positions
         expect(Array.from(meshB.positions)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+        expect(data.nodes).toBeUndefined();
+    });
+
+    it("keeps meshes in local space and returns the scene tree by default", () => {
+        const { json, bin } = createDocument();
+        const data = GLBLoader.extractModelData(json, bin.buffer as ArrayBuffer, "m");
+
+        expect(Array.from(data.meshes[0].positions)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+        expect(
+            data.nodes!.map((n) => [n.name, n.parent, n.meshes, n.skin ?? null, n.joint]),
+        ).toEqual([
+            ["root", -1, [], null, false],
+            ["node_a", 0, [0], null, false],
+            // Skinned mesh node: glTF ignores its transform, so it is an identity root
+            ["node_b", -1, [1], 0, false],
+            ["joint", -1, [], null, true],
+        ]);
+        expect(data.nodes![0].translation).toEqual({ x: 0, y: 2, z: 0 });
+        expect(data.nodes![0].scale).toEqual({ x: 2, y: 2, z: 2 });
+        expect(data.nodes![2].translation).toEqual({ x: 0, y: 0, z: 0 });
     });
 
     it("lists embedded images once per material, keyed by image so shared images decode once", () => {
@@ -178,10 +197,20 @@ describe("GLBLoader materials, textures and node transforms", () => {
         const model = await new BrioModel("mod_doc", "doc.glb").load();
         const root = model.instantiate("obj_doc");
 
-        expect(root.children.map((c) => [c.mesh, c.material])).toEqual([
-            ["mod_doc/mesh_a", "mod_doc/mat_cloth"],
-            ["mod_doc/mesh_b", "mod_doc/mat_skin"],
+        // The tree is rebuilt; the joint node holds nothing, so it does not become an object
+        expect(root.children.map((c) => [c.name, c.mesh, c.material])).toEqual([
+            ["obj_doc/root", "", ""],
+            ["obj_doc/node_b", "mod_doc/mesh_b", "mod_doc/mat_skin"],
         ]);
+        const [parent] = root.children;
+        expect(parent.children.map((c) => [c.name, c.mesh, c.material])).toEqual([
+            ["obj_doc/node_a", "mod_doc/mesh_a", "mod_doc/mat_cloth"],
+        ]);
+        expect(parent.transform.position).toMatchObject({ x: 0, y: 2, z: 0 });
+        expect(parent.transform.scale).toMatchObject({ x: 2, y: 2, z: 2 });
+        // The collider box covers mesh_a where the tree places it: (0, 2, 0) to (2, 4, 0), plus mesh_b at the origin
+        expect(model.boundingBox.min).toEqual({ x: 0, y: 0, z: 0 });
+        expect(model.boundingBox.max).toEqual({ x: 2, y: 4, z: 0 });
         expect(model.materials.get("mod_doc/mat_skin")!.texture).toBeDefined();
         expect(model.warnings).toEqual([]);
     });

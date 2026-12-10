@@ -13,6 +13,12 @@ export interface ModelLoaderLimits {
     maxImageDimension: number;
     /** Maximum glTF node hierarchy depth (defaults to 128). */
     maxNodeDepth: number;
+    /** Maximum number of glTF nodes (defaults to 65,536). */
+    maxNodes: number;
+    /** Maximum number of glTF skins (defaults to 1,024). */
+    maxSkins: number;
+    /** Maximum number of joints in one glTF skin (defaults to 1,024). */
+    maxJoints: number;
     /** Maximum bytes that glTF extension handlers may decode for one model (defaults to 512 MiB). */
     maxDecodedBytes: number;
 }
@@ -36,6 +42,9 @@ const DEFAULT_LIMITS: ModelLoaderLimits = {
     maxAccessorComponents: 64 * 1024 * 1024,
     maxImageDimension: 8192,
     maxNodeDepth: 128,
+    maxNodes: 65536,
+    maxSkins: 1024,
+    maxJoints: 1024,
     maxDecodedBytes: 512 * 1024 * 1024,
 };
 

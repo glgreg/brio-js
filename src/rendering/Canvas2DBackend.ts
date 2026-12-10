@@ -294,6 +294,13 @@ export class Canvas2DBackend implements RenderBackend {
         // Material flags read once per mesh instead of once per triangle
         const cullBackFaces = !material.wireframe && !material.doubleSided;
         const lit = material.shading !== "unlit";
+        // A mirroring world matrix (negative determinant, e.g. a glTF node scaled by -1) reverses the winding
+        const wm = worldMatrix;
+        const mirrored =
+            wm[0] * (wm[5] * wm[10] - wm[6] * wm[9]) -
+                wm[4] * (wm[1] * wm[10] - wm[2] * wm[9]) +
+                wm[8] * (wm[1] * wm[6] - wm[2] * wm[5]) <
+            0;
 
         for (let i = 0; i < idx.length; i += 3) {
             const i0 = idx[i] * 3;
@@ -331,9 +338,10 @@ export class Canvas2DBackend implements RenderBackend {
             }
 
             // Backface culling: screen Y points down, so counter-clockwise (front-facing) triangles in
-            // world space have a negative screen-space cross product; clipping preserves the winding
+            // world space have a negative screen-space cross product (positive when mirrored); clipping
+            // preserves the winding
             const cross = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sy[1] - sy[0]) * (sx[2] - sx[0]);
-            const backFacing = cross >= 0;
+            const backFacing = mirrored ? cross <= 0 : cross >= 0;
             if (backFacing && cullBackFaces) {
                 continue;
             }
