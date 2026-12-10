@@ -6,6 +6,7 @@ import { BrioLight } from "../objects/BrioLight";
 import { PlatformAdapter } from "../tools/PlatformAdapter";
 import { linearToSrgb, parseCanvasColor } from "./color";
 import { RenderBackend, RenderBackendType } from "./contracts/RenderBackend";
+import { sortInPlace } from "../tools/sort";
 import {
     buildLightingEnvironment,
     createLightingEnvironment,
@@ -150,8 +151,14 @@ export class Canvas2DBackend implements RenderBackend {
     readonly #mvpScratch: Mat4 = Matrix4.create();
     /** Reusable triangle records so rasterizing a mesh does not allocate per frame. */
     readonly #trianglePool: ProjectedTriangle[] = [];
-    /** View into `#trianglePool` holding the triangles queued since `beginFrame()`. */
+    /**
+     * Triangles queued since `beginFrame()`: the first `#triangleCount` entries. The array keeps its length between
+     * passes (`length = 0` would drop the backing store, so every pass would grow it again).
+     */
     readonly #triangles: ProjectedTriangle[] = [];
+    #triangleCount = 0;
+    /** Work buffer of the depth sort (`Array.prototype.sort` allocates one on every call). */
+    readonly #sortScratch: ProjectedTriangle[] = [];
     #trianglesRendered = 0;
     /** Clip-space `x, y, z, w` of the current triangle's 3 vertices. */
     readonly #clipScratch = new Float64Array(12);
@@ -215,7 +222,7 @@ export class Canvas2DBackend implements RenderBackend {
      * @param clearColor Optional CSS color string
      */
     public beginFrame(viewport: ViewportRect, clearColor?: string): void {
-        this.#triangles.length = 0;
+        this.#triangleCount = 0;
         if (!this.#ctx || !this.#surface) return;
         this.#activeViewport = viewport;
 
@@ -283,6 +290,9 @@ export class Canvas2DBackend implements RenderBackend {
         const poly = this.#polyScratch;
         const sx = this.#screenX;
         const sy = this.#screenY;
+        // Material flags read once per mesh instead of once per triangle
+        const cullBackFaces = !material.wireframe && !material.doubleSided;
+        const lit = material.shading !== "unlit";
 
         for (let i = 0; i < idx.length; i += 3) {
             const i0 = idx[i] * 3;
@@ -323,12 +333,12 @@ export class Canvas2DBackend implements RenderBackend {
             // world space have a negative screen-space cross product; clipping preserves the winding
             const cross = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sy[1] - sy[0]) * (sx[2] - sx[0]);
             const backFacing = cross >= 0;
-            if (backFacing && !material.wireframe && !material.doubleSided) {
+            if (backFacing && cullBackFaces) {
                 continue;
             }
 
             let shade = 1;
-            if (material.shading !== "unlit" && norm.length >= i2 + 3) {
+            if (lit && norm.length >= i2 + 3) {
                 // Average of the 3 vertex normals approximates the smooth surface normal at the centroid;
                 // the back side of a double-sided triangle is lit with the flipped normal
                 const facing = backFacing ? -1 : 1;
@@ -391,8 +401,8 @@ export class Canvas2DBackend implements RenderBackend {
         dilation: number,
         shade: number,
     ): void {
-        const triangles = this.#triangles;
-        let tri = this.#trianglePool[triangles.length];
+        const index = this.#triangleCount;
+        let tri = this.#trianglePool[index];
         if (!tri) {
             tri = {
                 x0: 0,
@@ -427,7 +437,8 @@ export class Canvas2DBackend implements RenderBackend {
             tri.style = material.color;
             tri.overlay = material.wireframe ? 0 : 1 - shade;
         }
-        triangles.push(tri);
+        this.#triangles[index] = tri;
+        this.#triangleCount = index + 1;
     }
 
     /**
@@ -483,18 +494,20 @@ export class Canvas2DBackend implements RenderBackend {
      */
     #flushTriangles(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D): void {
         const triangles = this.#triangles;
-        this.#trianglesRendered = triangles.length;
-        if (triangles.length === 0) return;
+        const count = this.#triangleCount;
+        this.#trianglesRendered = count;
+        if (count === 0) return;
 
-        // Painter's Algorithm over the whole pass: sort back-to-front (largest depth first)
-        triangles.sort(compareTriangleDepth);
+        // Painter's Algorithm over the whole pass: sort back-to-front (largest depth first). Stable, like
+        // Array.prototype.sort, so equal depths keep their submission order
+        sortInPlace(triangles, count, compareTriangleDepth, this.#sortScratch);
 
         let open = false;
         let style = "";
         let alpha = -1;
         let wire = false;
         let runLength = 0;
-        for (let i = 0; i < triangles.length; i++) {
+        for (let i = 0; i < count; i++) {
             const tri = triangles[i];
 
             if (tri.overlay > 0) {
@@ -548,7 +561,7 @@ export class Canvas2DBackend implements RenderBackend {
             if (wire) ctx.stroke();
             else ctx.fill();
         }
-        triangles.length = 0;
+        this.#triangleCount = 0;
     }
 
     /**
