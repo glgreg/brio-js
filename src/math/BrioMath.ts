@@ -166,7 +166,12 @@ export function approxEqual(a: number, b: number, epsilon: number = 1e-5): boole
  * const fromRng: RandomSource = game.random;
  * ```
  */
-export type RandomSource = (() => number) | { next(): number };
+export type RandomSource =
+    | (() => number)
+    | {
+          /** Returns a uniformly distributed float in `[0, 1)`. */
+          next(): number;
+      };
 
 /**
  * Draws one float in `[0, 1)` from `source` without allocating.
@@ -220,6 +225,14 @@ export function randomInt(min: number, max: number, source: RandomSource = Math.
     return Math.floor(draw(source) * (floorMax - ceilMin + 1)) + ceilMin;
 }
 
+/**
+ * Object bundling the scalar helpers of this module (also its default export), for callers that prefer one import.
+ *
+ * @example
+ * ```ts
+ * const angle = BrioMath.degToRad(BrioMath.clamp(input, 0, 90));
+ * ```
+ */
 export const BrioMath = {
     radToDeg,
     degToRad,

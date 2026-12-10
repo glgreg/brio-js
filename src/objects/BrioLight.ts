@@ -290,6 +290,10 @@ export class BrioLight {
         this.#version++;
     }
 
+    /**
+     * Counter incremented whenever a property of this light changes (component writes to `direction` and
+     * `position` included), so the compositor rebuilds its `LightingEnvironment` only after a light changed.
+     */
     public get version(): number {
         return this.#version;
     }

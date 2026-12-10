@@ -186,15 +186,14 @@ export class BrioSprite {
      * console.log(spr.size); // { x: 64, y: 64 }
      * ```
      */
-    public set size(size: Vec2) {
-        this.#size = create(size.x, size.y);
-    }
-
     public get size(): Vec2 {
         if (this.#sourceSize) return this.#sourceSize;
         if (!this.#size) throw new Error("Sprite size was not initialized");
 
         return this.#size;
+    }
+    public set size(size: Vec2) {
+        this.#size = create(size.x, size.y);
     }
 
     /**
