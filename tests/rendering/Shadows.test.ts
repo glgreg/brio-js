@@ -101,6 +101,11 @@ describe("directional shadows", () => {
         drawScene(backend);
         expect(fake.count("createFramebuffer")).toBe(0);
         expect(fake.count("drawElements")).toBe(3);
+        // Both receivers share the shadow program: its matrix goes up once per shadow map render, not per draw
+        const shadowMatrices = fake
+            .callsOf("uniformMatrix4fv")
+            .filter((args) => (args[0] as { uniform: string }).uniform === "uShadowMatrix");
+        expect(shadowMatrices).toHaveLength(1);
     });
 
     it("skips the shadow pass without a shadow-casting light or without casters", async () => {
