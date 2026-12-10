@@ -352,6 +352,27 @@ export class BrioSerializer {
      * ```
      */
     public static restoreSnapshot(world: ECSWorld, snapshot: Uint8Array): void {
+        BrioSerializer.#read(world, snapshot, true);
+    }
+
+    /**
+     * Runs every check of `restoreSnapshot()` (header, version, capacity, layout, body length, free-list ids)
+     * without touching `world`, so a caller can reject a snapshot before it changes anything else.
+     *
+     * @param world `ECSWorld` the snapshot would be restored into
+     * @param snapshot Binary snapshot
+     * @throws {Error} The error `restoreSnapshot()` would throw
+     * @example
+     * ```ts
+     * BrioSerializer.validateSnapshot(world, savedBytes);
+     * ```
+     */
+    public static validateSnapshot(world: ECSWorld, snapshot: Uint8Array): void {
+        BrioSerializer.#read(world, snapshot, false);
+    }
+
+    /** Validates `snapshot` against `world` and, with `apply`, restores it. */
+    static #read(world: ECSWorld, snapshot: Uint8Array, apply: boolean): void {
         if (snapshot.byteLength < HEADER_V1_UINT32_COUNT * 4 || snapshot.byteLength % 4 !== 0) {
             throw new Error("Invalid BrioSnapshot: buffer is too small to contain header.");
         }
@@ -466,6 +487,7 @@ export class BrioSerializer {
             }
         }
 
+        if (!apply) return;
         world.clear();
 
         if (count > 0) {

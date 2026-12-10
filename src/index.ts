@@ -60,6 +60,7 @@ import {
     ModelLimitError,
 } from "./assets/loaders/limits";
 import { BrioCollision as Collision } from "./math/BrioCollision";
+import { BrioSaveFileError } from "./storage/BrioSaveFile";
 import { BrioRigidBody as RigidBody } from "./physics/BrioRigidBody";
 import { SpatialHash2D } from "./physics/SpatialHash2D";
 import { SpatialOctree3D } from "./physics/SpatialOctree3D";
@@ -241,6 +242,16 @@ export type {
     BrioInputRecording,
 } from "./input/BrioInputEvents";
 export type { SnapshotInfo } from "./storage/BrioSerializer";
+export type {
+    BrioSaves,
+    BrioSaveParticipant,
+    BrioSaveData,
+    BrioSaveMigrator,
+    BrioSavesOptions,
+    BrioSaveOptions,
+    BrioSaveInfo,
+    BrioSaveLoadResult,
+} from "./game/BrioSaves";
 // Types referenced by the public API (so the generated reference can link them); they are covered by the
 // public surface review planned before 1.0 (docs/ROADMAP.md)
 export type {
@@ -405,6 +416,7 @@ export {
     VisualFlag,
     BrioAssetIdTable,
     Serializer as BrioSerializer,
+    BrioSaveFileError,
     Storage as BrioStorage,
     StorageQuotaError as BrioStorageQuotaError,
     Renderer as BrioRenderer,

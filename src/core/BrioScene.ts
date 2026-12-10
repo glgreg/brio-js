@@ -1,3 +1,4 @@
+import type { WorldLookup } from "./BrioPersistedState";
 import { BrioCamera2D } from "../cameras/BrioCamera2D";
 import { BrioCamera3D } from "../cameras/BrioCamera3D";
 import { ComponentMask, ComponentStorageLayout, StorageLayoutFlag } from "../ecs/ComponentStorage";
@@ -438,6 +439,25 @@ export class BrioScene {
         for (const { map, tiles } of state.tileMaps ?? []) {
             if (this.#tileMaps.get(map.name) === map) map.restoreTiles(tiles);
         }
+    }
+
+    /**
+     * Finds this scene's objects, layers and tile maps by name, for restoring a save made in another session.
+     *
+     * @internal Used by `game.saves`.
+     */
+    public persistenceLookup(): WorldLookup {
+        const objects3D = new Map<string, BrioObject3D>();
+        for (const root of this.#objects3D.list) {
+            objects3D.set(root.name, root);
+            root.forEachDescendant((part) => objects3D.set(part.name, part));
+        }
+        return {
+            object2D: (name) => this.#objects2D.get(name),
+            object3D: (name) => objects3D.get(name),
+            layer: (name) => this.#layers.get(name),
+            tileMap: (name) => this.#tileMaps.get(name),
+        };
     }
 
     /**

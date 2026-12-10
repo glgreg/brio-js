@@ -49,6 +49,19 @@ import { ComponentMask } from "../ecs/ComponentStorage";
 import { BrioTimer } from "../core/BrioTimer";
 import { BrioScene, BrioSceneState } from "../core/BrioScene";
 import { BrioSerializer } from "../storage/BrioSerializer";
+import {
+    persistWorld,
+    resolveWorld,
+    type CapturedWorld,
+    type PersistedWorld,
+    type WorldLookup,
+} from "../core/BrioPersistedState";
+import {
+    BrioSaves,
+    type PersistedEmitter,
+    type PersistedGameState,
+    type SaveReferences,
+} from "./BrioSaves";
 import { BrioCollision } from "../math/BrioCollision";
 import { CollisionEventSystem } from "../physics/BrioCollisionEvents";
 
@@ -590,6 +603,8 @@ export class BrioGame {
     #initialState?: GameStateCapture;
     /** State captured via `createCheckPoint()`. */
     #checkpointState?: GameStateCapture;
+    /** Save slots (`game.saves`), created on first use. */
+    #saves?: BrioSaves;
     // #endregion - STORAGE-LOGIC
     // #endregion --> PROPERTIES
 
@@ -2972,6 +2987,185 @@ export class BrioGame {
         this.#spatialAudio.restoreState(state.audio);
     }
 
+    /** Finds the game's own registered objects, layers and tile maps by name (for saves). */
+    #worldLookup(): WorldLookup {
+        const objects3D = new Map<string, BrioObject3D>();
+        for (const root of this.#assets.objects3d.list) {
+            objects3D.set(root.name, root);
+            root.forEachDescendant((part) => objects3D.set(part.name, part));
+        }
+        return {
+            object2D: (name) => this.#assets.objects.get(name),
+            object3D: (name) => objects3D.get(name),
+            layer: (name) => this.#layers.get(name),
+            tileMap: (name) => this.#assets.tileMaps.get(name),
+        };
+    }
+
+    /** Writes the current state as a `PersistedGameState`, appending its binary data to `sections`. */
+    #persistGame(sections: Uint8Array[]): {
+        state: PersistedGameState;
+        references: SaveReferences;
+    } {
+        const capture = this.#captureState();
+        const named = (target: unknown): string | undefined => {
+            const name = (target as { name?: unknown } | undefined)?.name;
+            return typeof name === "string" ? name : undefined;
+        };
+        const audio: PersistedEmitter[] = capture.audio.map((emitter) => {
+            const target = named(emitter.target);
+            return {
+                audio: emitter.audio.name,
+                ...(target !== undefined ? { target } : {}),
+                position: { ...emitter.position },
+                is3D: emitter.is3D,
+                options: JSON.parse(JSON.stringify(emitter.options)),
+                time: emitter.time,
+            };
+        });
+        const state: PersistedGameState = {
+            world: persistWorld(capture, sections),
+            random: Array.from(capture.random),
+            audio,
+            ...(capture.scene
+                ? {
+                      scene: {
+                          name: capture.scene.scene.name,
+                          world: persistWorld(capture.scene.state, sections),
+                      },
+                  }
+                : {}),
+        };
+        const references: GameSaveReferences = {
+            game: referencesOf(capture),
+            scene: capture.scene ? referencesOf(capture.scene.state) : undefined,
+        };
+        return { state, references };
+    }
+
+    /** Throws when a persisted state cannot be restored into this game; changes nothing. */
+    #checkPersisted(state: PersistedGameState, sections: readonly Uint8Array[]): void {
+        const none: WorldLookup = {
+            object2D: () => undefined,
+            object3D: () => undefined,
+            layer: () => undefined,
+            tileMap: () => undefined,
+        };
+        const check = (world: PersistedWorld, target: ECSWorld): void => {
+            // A dry resolution checks the shape and the sections; the objects it creates are discarded
+            const resolved = resolveWorld(world, sections, none, []);
+            BrioSerializer.validateSnapshot(target, resolved.bytes);
+        };
+        check(state.world, this.#ecsWorld);
+        if (state.scene) {
+            const scene = this.#scenes.get(state.scene.name);
+            if (scene) check(state.scene.world, scene.world);
+        }
+        if (!Array.isArray(state.random) || state.random.length !== 4) {
+            throw new Error("Save data is malformed: the random state is not 4 words.");
+        }
+        if (!Array.isArray(state.audio)) {
+            throw new Error("Save data is malformed: audio is not a list.");
+        }
+    }
+
+    /** Restores a persisted state checked by `#checkPersisted`, matching saved objects to live ones by name. */
+    #restorePersisted(
+        state: PersistedGameState,
+        sections: readonly Uint8Array[],
+        references: SaveReferences | undefined,
+        warnings: string[],
+    ): void {
+        const refs = references as GameSaveReferences | undefined;
+        const world = resolveWorld(
+            state.world,
+            sections,
+            withReferences(this.#worldLookup(), refs?.game),
+            warnings,
+        );
+        let scene: GameStateCapture["scene"];
+        const active = this.#activeScene;
+        if (state.scene && active && active.name === state.scene.name) {
+            const sceneLookup = withReferences(active.persistenceLookup(), refs?.scene);
+            const sceneWorld = resolveWorld(state.scene.world, sections, sceneLookup, warnings);
+            scene = { scene: active, state: sceneWorld };
+        }
+
+        // Sounds follow the objects they were attached to, wherever those were registered
+        const gameLookup = this.#worldLookup();
+        const sceneLookup = active?.persistenceLookup();
+        const audio: BrioAudioEmitterState[] = [];
+        for (const emitter of state.audio) {
+            const clip = this.#assets.audios.get(emitter.audio);
+            if (!clip) {
+                warnings.push(`Sound '${emitter.audio}' is not loaded; it does not resume.`);
+                continue;
+            }
+            const target =
+                emitter.target === undefined
+                    ? undefined
+                    : (gameLookup.object2D(emitter.target) ??
+                      gameLookup.object3D(emitter.target) ??
+                      sceneLookup?.object2D(emitter.target) ??
+                      sceneLookup?.object3D(emitter.target));
+            audio.push({
+                audio: clip,
+                target,
+                position: emitter.position,
+                is3D: emitter.is3D === true,
+                options: emitter.options ?? {},
+                time: emitter.time,
+            });
+        }
+
+        this.#restoreState(
+            {
+                bytes: world.bytes,
+                objects2D: [...world.objects2D],
+                objects3D: [...world.objects3D],
+                parts3D: [...world.parts3D],
+                tileMaps: [...world.tileMaps],
+                random: Uint32Array.from(state.random),
+                audio,
+                scene,
+            },
+            true,
+        );
+    }
+
+    /**
+     * Save slots: versioned saves of the world, the state stores and registered participants, kept across page
+     * reloads and exportable as `.briosave` files (see `BrioSaves`).
+     *
+     * @example
+     * ```ts
+     * await game.saves.save("slot1", { label: "Forest" });
+     * await game.saves.load("slot1");
+     * ```
+     */
+    public get saves(): BrioSaves {
+        if (!this.#saves) {
+            const game = this;
+            this.#saves = new BrioSaves({
+                get state() {
+                    return game.state;
+                },
+                capture: (sections) => this.#persistGame(sections),
+                check: (state, sections) => this.#checkPersisted(state, sections),
+                restore: (state, sections, references, warnings) =>
+                    this.#restorePersisted(state, sections, references, warnings),
+                sceneName: () => this.#activeScene?.name,
+                switchScene: async (name) => {
+                    if (!this.#scenes.get(name)) return false;
+                    this.setScene(name);
+                    await this.ready();
+                    return this.#activeScene?.name === name;
+                },
+            });
+        }
+        return this.#saves;
+    }
+
     /**
      * Captures a high-speed binary snapshot (`Uint8Array`) of the current `ECSWorld` state via `BrioSerializer`,
      * remembered as the state restored by `useSnapshot()` and `restart()`.
@@ -3525,4 +3719,37 @@ export class BrioGame {
     }
 
     // #endregion --> METHODS
+}
+
+/** Live objects of a save made in this page session (see `SaveReferences`). */
+interface GameSaveReferences {
+    game: WorldReferences;
+    scene: WorldReferences | undefined;
+}
+
+/** Objects of a captured world by name. */
+interface WorldReferences {
+    objects2D: Map<string, BrioObject2D>;
+    objects3D: Map<string, BrioObject3D>;
+}
+
+/** The objects of `world` by name. */
+function referencesOf(world: CapturedWorld): WorldReferences {
+    const objects2D = new Map<string, BrioObject2D>();
+    for (const { object } of world.objects2D) objects2D.set(object.name, object);
+    const objects3D = new Map<string, BrioObject3D>();
+    for (const { object } of world.objects3D) objects3D.set(object.name, object);
+    for (const { object } of world.parts3D) objects3D.set(object.name, object);
+    return { objects2D, objects3D };
+}
+
+/** `lookup`, falling back to the objects a save of this session referenced (objects destroyed since). */
+function withReferences(lookup: WorldLookup, references: WorldReferences | undefined): WorldLookup {
+    if (!references) return lookup;
+    return {
+        object2D: (name) => lookup.object2D(name) ?? references.objects2D.get(name),
+        object3D: (name) => lookup.object3D(name) ?? references.objects3D.get(name),
+        layer: lookup.layer,
+        tileMap: lookup.tileMap,
+    };
 }
