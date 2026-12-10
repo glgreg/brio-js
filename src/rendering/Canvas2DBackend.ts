@@ -3,7 +3,6 @@ import { BrioMesh } from "../assets/BrioMesh";
 import { ViewportRect } from "../core/BrioViewport";
 import { Mat4, Matrix4 } from "../math/index";
 import { BrioLight } from "../objects/BrioLight";
-import { PlatformAdapter } from "../tools/PlatformAdapter";
 import { linearToSrgb, parseCanvasColor } from "./color";
 import { RenderBackend, RenderBackendType } from "./contracts/RenderBackend";
 import {
