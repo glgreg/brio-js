@@ -101,6 +101,35 @@ function copyStrided(
 }
 
 /**
+ * Byte length a snapshot must have for the counts and strides its header declares (header, free list, alive
+ * flags padded to 4 bytes, masks, then every component section the layout holds).
+ */
+function requiredSnapshotBytes(
+    headerWords: number,
+    layout: number,
+    count: number,
+    freeListLength: number,
+    strides: SnapshotInfo["strides"],
+): number {
+    if (count === 0) return headerWords * 4 + freeListLength * 4;
+    const has2D = (layout & StorageLayoutFlag.TRANSFORM_2D) !== 0;
+    const has3D = (layout & StorageLayoutFlag.TRANSFORM_3D) !== 0;
+    const componentWords =
+        (has2D ? strides.transform2D : 0) +
+        (has3D ? strides.transform3D : 0) +
+        strides.collider +
+        strides.rigidBody +
+        strides.visual;
+    return (
+        headerWords * 4 +
+        freeListLength * 4 +
+        Math.ceil(count / 4) * 4 +
+        count * 4 +
+        count * componentWords * 4
+    );
+}
+
+/**
  * Reads the layout flags stored in a snapshot header (version `1` snapshots imply both 2D and 3D).
  */
 function readSnapshotLayout(header: Uint32Array): number {
@@ -395,7 +424,19 @@ export class BrioSerializer {
         const rbLen = count * sRB;
         const visOffset = rbOffset + rbLen * 4;
         const visLen = count * sVis;
-        const requiredBytes = count > 0 ? visOffset + visLen * 4 : aliveOffset;
+        const requiredBytes = requiredSnapshotBytes(
+            headerWords,
+            snapshotLayout,
+            count,
+            freeListLength,
+            {
+                transform2D: s2D,
+                transform3D: s3D,
+                collider: sCol,
+                rigidBody: sRB,
+                visual: sVis,
+            },
+        );
 
         if (alignedBuffer.byteLength < requiredBytes) {
             throw new Error(
@@ -492,6 +533,30 @@ export class BrioSerializer {
     public static toJSON(snapshot: Uint8Array): string {
         const info = this.inspect(snapshot);
         const layout = info.layout;
+        // The temporary world is sized by the header: check that the body can hold that many entities
+        // before allocating it, so a corrupt or hostile count fails like restoreSnapshot does
+        const headerWords = headerWordsOf(info.version);
+        if (headerWords === 0) {
+            throw new Error(
+                `Unsupported BrioSnapshot version: ${info.version} (this engine reads versions 1 to ${BRIO_SNAPSHOT_VERSION}).`,
+            );
+        }
+        const freeListLength =
+            snapshot.byteLength >= 20
+                ? new DataView(snapshot.buffer, snapshot.byteOffset, 20).getUint32(16, true)
+                : 0;
+        const requiredBytes = requiredSnapshotBytes(
+            headerWords,
+            layout,
+            info.highWaterMark,
+            freeListLength,
+            info.strides,
+        );
+        if (snapshot.byteLength < requiredBytes) {
+            throw new Error(
+                `Invalid BrioSnapshot: body is truncated (${snapshot.byteLength} bytes, header requires ${requiredBytes}).`,
+            );
+        }
         const tempWorld = new ECSWorld(Math.max(1, info.highWaterMark || 1), false, {
             transform2D: (layout & StorageLayoutFlag.TRANSFORM_2D) !== 0,
             transform3D: (layout & StorageLayoutFlag.TRANSFORM_3D) !== 0,
