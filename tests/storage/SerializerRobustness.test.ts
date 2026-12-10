@@ -30,3 +30,43 @@ describe("BrioSerializer.toJSON on untrusted bytes", () => {
         expect(json.activeCount).toBe(1);
     });
 });
+
+describe("BrioSerializer.fromJSON on untrusted text", () => {
+    const empty = {
+        version: 3,
+        layout: 1,
+        activeCount: 0,
+        freeList: [],
+        aliveFlags: [],
+        componentMasks: [],
+        transform2D: [],
+        transform3D: [],
+        collider: [],
+        rigidBody: [],
+        visual: [],
+    };
+
+    it("rejects a high-water mark its arrays do not back before allocating a world for it", () => {
+        const huge = JSON.stringify({ ...empty, highWaterMark: 0xffffffff });
+        expect(() => BrioSerializer.fromJSON(huge)).toThrow(/highWaterMark/);
+        const negative = JSON.stringify({ ...empty, highWaterMark: -4 });
+        expect(() => BrioSerializer.fromJSON(negative)).toThrow(/highWaterMark/);
+    });
+
+    it("rejects missing or oversized component arrays with a message naming the field", () => {
+        const world = new ECSWorld(8);
+        world.createEntity(ComponentMask.TRANSFORM_2D);
+        const valid = JSON.parse(BrioSerializer.toJSON(BrioSerializer.captureSnapshot(world)));
+
+        const missing = { ...valid };
+        delete missing.collider;
+        expect(() => BrioSerializer.fromJSON(JSON.stringify(missing))).toThrow(/collider/);
+
+        const oversized = { ...valid, visual: [...valid.visual, 1, 2, 3, 4, 5] };
+        expect(() => BrioSerializer.fromJSON(JSON.stringify(oversized))).toThrow(/visual/);
+
+        // The export itself still round-trips
+        const back = BrioSerializer.fromJSON(JSON.stringify(valid));
+        expect(BrioSerializer.inspect(back).highWaterMark).toBe(1);
+    });
+});

@@ -599,6 +599,38 @@ export class BrioSerializer {
         const parsed = JSON.parse(json) as SerializedSnapshotJSON;
         const count = parsed.highWaterMark;
         const layout = parsed.layout ?? LEGACY_LAYOUT_FLAGS;
+        // The temporary world is sized by highWaterMark: every array is checked against it before
+        // allocating, so a corrupt count or field fails with an Error naming it
+        if (!Number.isInteger(count) || count < 0) {
+            throw new Error(
+                `Invalid BrioSnapshot JSON: highWaterMark (${count}) is not a non-negative integer.`,
+            );
+        }
+        if (!Array.isArray(parsed.aliveFlags) || parsed.aliveFlags.length !== count) {
+            throw new Error(
+                `Invalid BrioSnapshot JSON: highWaterMark (${count}) does not match the aliveFlags length.`,
+            );
+        }
+        if (!Array.isArray(parsed.freeList)) {
+            throw new Error("Invalid BrioSnapshot JSON: freeList is not an array.");
+        }
+        const sections: [keyof SerializedSnapshotJSON, number, boolean][] = [
+            ["componentMasks", 1, true],
+            ["transform2D", TRANSFORM_2D_STRIDE, (layout & StorageLayoutFlag.TRANSFORM_2D) !== 0],
+            ["transform3D", TRANSFORM_3D_STRIDE, (layout & StorageLayoutFlag.TRANSFORM_3D) !== 0],
+            ["collider", COLLIDER_STRIDE, true],
+            ["rigidBody", RIGIDBODY_STRIDE, true],
+            ["visual", VISUAL_STRIDE, true],
+        ];
+        for (const [field, stride, present] of sections) {
+            if (!present) continue;
+            const values = parsed[field];
+            if (!Array.isArray(values) || values.length > count * stride) {
+                throw new Error(
+                    `Invalid BrioSnapshot JSON: ${field} is not an array of at most ${count * stride} values.`,
+                );
+            }
+        }
         const tempWorld = new ECSWorld(Math.max(1, count), false, {
             transform2D: (layout & StorageLayoutFlag.TRANSFORM_2D) !== 0,
             transform3D: (layout & StorageLayoutFlag.TRANSFORM_3D) !== 0,
