@@ -6,7 +6,7 @@ import { BrioTransform3D } from "../objects/BrioTransform3D";
  * Configuration options for initializing a `BrioRigidBody`.
  */
 export interface BrioRigidBodyOptions {
-    /** Mass of the body in kilograms (defaults to `1`, must be `> 0`). */
+    /** Mass of the body (defaults to `1`; values below `0.0001` are raised to it). */
     mass?: number;
     /** Gravity acceleration vector (defaults to `{ x: 0, y: 0, z: 0 }`). */
     gravity?: Vec3;
@@ -35,7 +35,7 @@ export interface BrioRigidBodyOptions {
 export class BrioRigidBody {
     /** Linear velocity vector (`px/s` in 2D or `units/s` in 3D). */
     public readonly velocity: BrioVec3 = new BrioVec3(0, 0, 0);
-    /** Linear acceleration accumulator. */
+    /** Linear acceleration accumulator (forces divided by mass), cleared by every `integrate2D`/`integrate3D`. */
     public readonly acceleration: BrioVec3 = new BrioVec3(0, 0, 0);
     /** Gravity acceleration vector applied each step. */
     public readonly gravity: BrioVec3;
@@ -108,7 +108,8 @@ export class BrioRigidBody {
     }
 
     /**
-     * Applies a continuous force vector $F$ to the body ($a += F / m$).
+     * Applies a force vector $F$ to the body ($a += F / m$). The acceleration is cleared by the next
+     * `integrate2D`/`integrate3D`, so a continuous force is applied again every step. Static bodies ignore it.
      *
      * @param force Force vector `{ x, y, z }`
      * @example
@@ -124,7 +125,7 @@ export class BrioRigidBody {
     }
 
     /**
-     * Applies an instantaneous impulse vector $J$ to the body ($v += J / m$).
+     * Applies an instantaneous impulse vector $J$ to the body ($v += J / m$). Static bodies ignore it.
      *
      * @param impulse Impulse vector `{ x, y, z }`
      * @example

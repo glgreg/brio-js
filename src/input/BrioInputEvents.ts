@@ -13,8 +13,11 @@ export type BrioInputEvent =
 
 /** A key goes down or up (`key` as in `KeyboardEvent.key`). */
 export interface BrioKeyboardInputEvent {
+    /** Routes the event to `game.input.keyboard`. */
     readonly device: "keyboard";
+    /** Whether the key goes down or up. */
     readonly type: "down" | "up";
+    /** Key value, as in `KeyboardEvent.key` (`"a"`, `" "`, `"ArrowLeft"`). */
     readonly key: string;
 }
 
@@ -23,22 +26,54 @@ export interface BrioKeyboardInputEvent {
  * button (`0` left, `1` middle, `2` right), or a `"wheel"` turn.
  */
 export type BrioMouseInputEvent =
-    | { readonly device: "mouse"; readonly type: "move"; readonly x: number; readonly y: number }
     | {
+          /** Routes the event to `game.input.mouse`. */
           readonly device: "mouse";
+          /** Moves the pointer to a logical position. */
+          readonly type: "move";
+          /** Logical x position. */
+          readonly x: number;
+          /** Logical y position. */
+          readonly y: number;
+      }
+    | {
+          /** Routes the event to `game.input.mouse`. */
+          readonly device: "mouse";
+          /** Relative motion, as reported under pointer lock. */
           readonly type: "moveBy";
+          /** Horizontal motion. */
           readonly dx: number;
+          /** Vertical motion (positive down). */
           readonly dy: number;
       }
-    | { readonly device: "mouse"; readonly type: "down" | "up"; readonly button: number }
-    | { readonly device: "mouse"; readonly type: "wheel"; readonly deltaY: number };
+    | {
+          /** Routes the event to `game.input.mouse`. */
+          readonly device: "mouse";
+          /** Whether the button goes down or up. */
+          readonly type: "down" | "up";
+          /** Button index, as in `MouseEvent.button` (`0` left, `1` middle, `2` right). */
+          readonly button: number;
+      }
+    | {
+          /** Routes the event to `game.input.mouse`. */
+          readonly device: "mouse";
+          /** A wheel turn. */
+          readonly type: "wheel";
+          /** Vertical wheel delta, as in `WheelEvent.deltaY` (positive scrolls down). */
+          readonly deltaY: number;
+      };
 
 /** A touch point starts, moves or ends at a logical position. */
 export interface BrioTouchInputEvent {
+    /** Routes the event to `game.input.touch`. */
     readonly device: "touch";
+    /** Whether the touch point starts, moves or ends. */
     readonly type: "start" | "move" | "end";
+    /** Touch point identifier, as in `Touch.identifier`; the same id ties the start, moves and end together. */
     readonly id: number;
+    /** Logical x position. */
     readonly x: number;
+    /** Logical y position. */
     readonly y: number;
 }
 
@@ -47,14 +82,17 @@ export interface BrioTouchInputEvent {
  * what the browser reports for that slot (`connected: false` included) until `gamepad.clearInjected()`.
  */
 export interface BrioGamepadInputEvent {
+    /** Routes the event to `game.input.gamepad`. */
     readonly device: "gamepad";
     /** Slot (0-based pad index). */
     readonly index: number;
+    /** Whether a pad is connected in this slot. */
     readonly connected: boolean;
     /** Analog value of each button. */
     readonly buttons: readonly number[];
     /** Whether each button is pressed. When omitted, a button is pressed from a value of `0.5`. */
     readonly pressed?: readonly boolean[];
+    /** Value of each axis in `[-1, 1]`, in the standard mapping order (left x, left y, right x, right y). */
     readonly axes: readonly number[];
 }
 
@@ -63,11 +101,15 @@ export interface BrioGamepadInputEvent {
  * `[-1, 1]` (positive `y` down).
  */
 export interface BrioVirtualInputEvent {
+    /** Routes the event to `game.input.virtual`. */
     readonly device: "virtual";
     /** Control name, as in `{ device: "virtual", control }` bindings. */
     readonly control: string;
+    /** Whether the control is held. */
     readonly down: boolean;
+    /** Horizontal deflection of a stick, clamped to `[-1, 1]` (defaults to `0`). */
     readonly x?: number;
+    /** Vertical deflection of a stick, clamped to `[-1, 1]`, positive down (defaults to `0`). */
     readonly y?: number;
 }
 
@@ -76,7 +118,9 @@ export interface BrioVirtualInputEvent {
  * Injecting one queues the request for the next frame.
  */
 export interface BrioRequestInputEvent {
+    /** Routes the event to the interface request queue (`game.ui`). */
     readonly device: "request";
+    /** Request name, as passed to `game.ui.send()`. */
     readonly name: string;
     /** Plain-data payload. */
     readonly payload?: unknown;
@@ -90,9 +134,15 @@ export type BrioInputListener = (event: BrioInputEvent) => void;
  * so it can be saved and attached to a bug report.
  */
 export interface BrioInputRecording {
+    /** Recording format version. */
     readonly version: 1;
     /** Seconds of each recorded frame, in order. */
     readonly deltas: number[];
     /** Events, each with the index of the frame (in `deltas`) before which it was applied. */
-    readonly events: { readonly frame: number; readonly event: BrioInputEvent }[];
+    readonly events: {
+        /** Index in `deltas` of the frame before which the event was applied. */
+        readonly frame: number;
+        /** The applied event. */
+        readonly event: BrioInputEvent;
+    }[];
 }

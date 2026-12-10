@@ -91,7 +91,6 @@ export interface DebugStatsProperties {
  * ```
  */
 export class BrioDebugger {
-    #console: BrioConsole;
     #consoleConfig: DebugConsoleProperties = {
         enabled: false,
         showStackTrace: false,
@@ -132,7 +131,6 @@ export class BrioDebugger {
      * @param consoleInstance The `BrioConsole` controlled by this debugger
      */
     constructor(consoleInstance: BrioConsole) {
-        this.#console = consoleInstance;
         const config = this.#consoleConfig;
         const gridConfig = this.#renderConfig.grid;
         const fpsConfig = this.#renderConfig.fpsOverlay;

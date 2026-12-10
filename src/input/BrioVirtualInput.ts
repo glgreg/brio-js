@@ -8,6 +8,12 @@ interface VirtualControlState {
     releasedEdge: boolean;
 }
 
+/** Clears the latched edges of a control. Module-level, so `endFrame()`, which runs every frame, creates no closure. */
+function consumeEdges(state: VirtualControlState): void {
+    state.pressedEdge = false;
+    state.releasedEdge = false;
+}
+
 const clampUnit = (value: number): number => (value > 1 ? 1 : value < -1 ? -1 : value);
 
 /**
@@ -125,10 +131,7 @@ export class BrioVirtualInput {
      * ```
      */
     public endFrame(): void {
-        this.#controls.forEach((state) => {
-            state.pressedEdge = false;
-            state.releasedEdge = false;
-        });
+        this.#controls.forEach(consumeEdges);
     }
 
     /**

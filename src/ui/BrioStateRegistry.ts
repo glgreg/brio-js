@@ -24,8 +24,13 @@ import {
  */
 export class BrioStateRegistry {
     readonly #stores = new Map<string, BrioStateStore<BrioStateValues>>();
-    /** Stores with changes to deliver after the current frame. */
-    readonly #pending: BrioStateStore<BrioStateValues>[] = [];
+    /**
+     * Stores with changes to deliver after the current frame, in `#pending[0..#pendingCount)`. A count instead of the
+     * array length, because delivery runs on every frame with changes and truncating an array to `0` drops its
+     * backing store (and `splice` allocates the removed elements).
+     */
+    readonly #pending: (BrioStateStore<BrioStateValues> | undefined)[] = [];
+    #pendingCount = 0;
     readonly #onChange: () => void;
     readonly #host: BrioStateStoreHost;
     #pageListening = false;
@@ -39,8 +44,8 @@ export class BrioStateRegistry {
         this.#onChange = onChange;
         this.#host = {
             changed: (store) => {
-                this.#pending.push(store);
-                if (this.#pending.length === 1) this.#onChange();
+                this.#pending[this.#pendingCount++] = store;
+                if (this.#pendingCount === 1) this.#onChange();
             },
             report,
         };
@@ -107,7 +112,7 @@ export class BrioStateRegistry {
         if (store === undefined) return false;
         this.#stores.delete(name);
         const i = this.#pending.indexOf(store);
-        if (i >= 0) this.#pending.splice(i, 1);
+        if (i >= 0 && i < this.#pendingCount) this.#dropPending(i, 1);
         void store.dispose();
         return true;
     }
@@ -129,16 +134,25 @@ export class BrioStateRegistry {
      */
     public deliver(): void {
         const pending = this.#pending;
-        const count = pending.length;
+        const count = this.#pendingCount;
         if (count === 0) return;
-        for (let i = 0; i < count; i++) pending[i].deliver();
-        pending.splice(0, count);
-        if (pending.length > 0) this.#onChange();
+        for (let i = 0; i < count; i++) pending[i]!.deliver();
+        this.#dropPending(0, count);
+        if (this.#pendingCount > 0) this.#onChange();
+    }
+
+    /** Removes `count` pending stores from `start`, shifting the later ones down and clearing the freed slots. */
+    #dropPending(start: number, count: number): void {
+        const pending = this.#pending;
+        const total = this.#pendingCount;
+        for (let i = start + count; i < total; i++) pending[i - count] = pending[i];
+        for (let i = total - count; i < total; i++) pending[i] = undefined;
+        this.#pendingCount = total - count;
     }
 
     /** Whether changes wait for delivery. @internal */
     public get hasPending(): boolean {
-        return this.#pending.length > 0;
+        return this.#pendingCount > 0;
     }
 
     /**
@@ -150,6 +164,7 @@ export class BrioStateRegistry {
         const writes = [...this.#stores.values()].map((store) => store.dispose());
         this.#stores.clear();
         this.#pending.length = 0;
+        this.#pendingCount = 0;
         if (this.#pageListening && typeof window !== "undefined") {
             window.removeEventListener("pagehide", this.#flushOnHide);
             document.removeEventListener("visibilitychange", this.#flushOnHide);

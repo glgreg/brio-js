@@ -11,6 +11,12 @@ export type BrioNoticeListener<P = unknown> = (payload: P) => void;
  * A registration owner whose end removes the registration, such as a `BrioScene` (removed by `game.removeScene()`).
  */
 export interface BrioUIOwner {
+    /**
+     * Registers a callback run once when the owner ends.
+     *
+     * @param callback Called when the owner ends
+     * @returns A function that unregisters the callback
+     */
     onDestroy(callback: () => void): () => void;
 }
 
@@ -41,10 +47,15 @@ export interface BrioUIHost {
  * clicks the focused element. Bind `accept` to gamepad buttons: Enter and Space already activate a focused button.
  */
 export interface BrioFocusNavigation {
+    /** Action that moves focus to the nearest element above. */
     readonly up?: string;
+    /** Action that moves focus to the nearest element below. */
     readonly down?: string;
+    /** Action that moves focus to the nearest element on the left. */
     readonly left?: string;
+    /** Action that moves focus to the nearest element on the right. */
     readonly right?: string;
+    /** Action that clicks the focused element. */
     readonly accept?: string;
 }
 
@@ -64,6 +75,11 @@ const FOCUSABLE =
 interface QueuedMessage {
     readonly name: string;
     readonly payload: unknown;
+}
+
+/** Whether the optional focus navigation `action` was pressed this frame. */
+function pressed(view: BrioUIView, action: string | undefined): boolean {
+    return action !== undefined && view.isPressed(action);
 }
 
 const GAME_SCOPE: BrioUIOwner = { onDestroy: () => () => {} };
@@ -151,7 +167,9 @@ export class BrioUI {
      * @throws Error when the name already has a handler for the same owner
      * @example
      * ```ts
-     * game.ui.onRequest("setVolume", ({ bus, volume }) => BrioAudioMixer.setVolume(bus, volume));
+     * game.ui.onRequest<{ bus: AudioBusName; volume: number }>("setVolume", ({ bus, volume }) =>
+     *     BrioAudioMixer.setVolume(bus, volume),
+     * );
      * ```
      */
     public onRequest<P = unknown>(
@@ -372,14 +390,13 @@ export class BrioUI {
         const nav = this.focusNavigation;
         const view = this.#view;
         if (nav === undefined || view === undefined || this.#roots.length === 0) return;
-        const pressed = (action: string | undefined): boolean =>
-            action !== undefined && view.isPressed(action);
-        if (pressed(nav.accept)) {
+        // Runs every frame while navigation is on: a helper function instead of a closure created per frame
+        if (pressed(view, nav.accept)) {
             const focused = this.#focusedInRoots();
             if (focused !== undefined) focused.click();
         }
-        const dx = (pressed(nav.right) ? 1 : 0) - (pressed(nav.left) ? 1 : 0);
-        const dy = (pressed(nav.down) ? 1 : 0) - (pressed(nav.up) ? 1 : 0);
+        const dx = (pressed(view, nav.right) ? 1 : 0) - (pressed(view, nav.left) ? 1 : 0);
+        const dy = (pressed(view, nav.down) ? 1 : 0) - (pressed(view, nav.up) ? 1 : 0);
         if (dx === 0 && dy === 0) return;
         const candidates: HTMLElement[] = [];
         for (const root of this.#roots) {

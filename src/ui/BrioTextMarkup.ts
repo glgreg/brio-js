@@ -10,13 +10,17 @@ export interface BrioTextStyle {
 
 /** A run of characters with one style: `text.slice(start, end)`. */
 export interface BrioTextSpan extends BrioTextStyle {
+    /** Index in the plain text of the run's first character. */
     readonly start: number;
+    /** Index in the plain text just past the run's last character. */
     readonly end: number;
 }
 
 /** A pause written in the text with `[pause=seconds]`, before the character at `at`. */
 export interface BrioTextPause {
+    /** Index in the plain text of the character the pause comes before. */
     readonly at: number;
+    /** Length of the pause in seconds. */
     readonly seconds: number;
 }
 

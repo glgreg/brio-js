@@ -26,10 +26,6 @@ export type CanvasFPSPosition =
     | "right-bottom";
 
 /**
- * 2D Canvas renderer responsible for drawing `BrioObject2D` sprites, transforms, and visual debug overlays
- * (`grid`, `axisRulers`, `renderBounds`, `collisionBounds`, and `fpsOverlay`).
- */
-/**
  * Applies the child frame of `transform` and of all its ancestors to `ctx`, root first: translation, rotation and
  * skew around the pivot, then scale (the same order as `BrioTransform2D.getWorldPosition`).
  */
@@ -54,6 +50,10 @@ function applyParentFrame(
     if (scale.x !== 1 || scale.y !== 1) ctx.scale(scale.x, scale.y);
 }
 
+/**
+ * 2D Canvas renderer responsible for drawing `BrioObject2D` sprites, transforms, and visual debug overlays
+ * (`grid`, `axisRulers`, `renderBounds`, `collisionBounds`, and `fpsOverlay`).
+ */
 export class BrioSpriteRenderer {
     #game: BrioGame;
     #ctx: CanvasRenderingContext2D;
@@ -155,16 +155,22 @@ export class BrioSpriteRenderer {
         target?: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
     ): void {
         const ctx = target ?? this.#ctx;
-        if (!ctx || !object || !object.transform.visibility || object.transform.opacity === 0) {
-            return;
-        }
+        if (!ctx || !object) return;
+        // Read once: the accessors of ECS-bound transforms (visibility, opacity) look their slot up on every read,
+        // and this runs once per drawn object per frame
+        const transform = object.transform;
+        if (!transform.visibility) return;
+        const opacity = transform.opacity;
+        if (opacity === 0) return;
 
         if (ctx === this.#ctx) {
             this.syncSmoothingState();
         }
 
-        const renderWidth = object.transform.renderSize.x || object.transform.size.x;
-        const renderHeight = object.transform.renderSize.y || object.transform.size.y;
+        const renderSize = transform.renderSize;
+        const size = transform.size;
+        const renderWidth = renderSize.x || size.x;
+        const renderHeight = renderSize.y || size.y;
         const isPixelated = this.#game.rendering.mode === "pixelated";
 
         ctx.save();
@@ -172,7 +178,7 @@ export class BrioSpriteRenderer {
         // A child is drawn inside its ancestors' frames (D-01): game scale first, then every ancestor from the root
         // down, so the object's own transform below is relative to its parent
         let gameScale = this.#game.scale;
-        const parent = object.transform.parent;
+        const parent = transform.parent;
         if (parent) {
             if (gameScale !== 1) ctx.scale(gameScale, gameScale);
             applyParentFrame(ctx, parent);
@@ -180,58 +186,52 @@ export class BrioSpriteRenderer {
         }
 
         // Scale or flipped scale for sprites
-        const scaleX = (object.transform.flip.x ? -1 : 1) * gameScale;
-        const scaleY = (object.transform.flip.y ? -1 : 1) * gameScale;
+        const flip = transform.flip;
+        const scaleX = (flip.x ? -1 : 1) * gameScale;
+        const scaleY = (flip.y ? -1 : 1) * gameScale;
         // Offset for flipped sprites
-        const offsetX = object.transform.flip.x ? renderWidth * gameScale : 0;
-        const offsetY = object.transform.flip.y ? renderHeight * gameScale : 0;
+        const offsetX = flip.x ? renderWidth * gameScale : 0;
+        const offsetY = flip.y ? renderHeight * gameScale : 0;
 
-        const rawTx = object.transform.position.x * gameScale + offsetX;
-        const rawTy = object.transform.position.y * gameScale + offsetY;
+        const position = transform.position;
+        const rawTx = position.x * gameScale + offsetX;
+        const rawTy = position.y * gameScale + offsetY;
 
         ctx.translate(
             isPixelated ? Math.round(rawTx) : rawTx,
             isPixelated ? Math.round(rawTy) : rawTy,
         );
 
-        ctx.scale(scaleX, scaleY);
+        // Scaling by 1 is the identity: skipped, as most sprites are unflipped at game scale 1
+        if (scaleX !== 1 || scaleY !== 1) ctx.scale(scaleX, scaleY);
 
         let translated = false;
+        const rotation = transform.rotation;
+        const skew = transform.skew;
+        const pivot = transform.pivot;
+        const pivotX = renderWidth * pivot.x;
+        const pivotY = renderHeight * pivot.y;
 
-        if (object.transform.rotation !== 0) {
-            ctx.translate(
-                renderWidth * object.transform.pivot.x,
-                renderHeight * object.transform.pivot.y,
-            );
-            ctx.rotate(object.transform.rotation);
+        if (rotation !== 0) {
+            ctx.translate(pivotX, pivotY);
+            ctx.rotate(rotation);
             translated = true;
         }
 
-        if (object.transform.skew.x !== 0 || object.transform.skew.y !== 0) {
+        if (skew.x !== 0 || skew.y !== 0) {
             if (!translated) {
-                ctx.translate(
-                    renderWidth * object.transform.pivot.x,
-                    renderHeight * object.transform.pivot.y,
-                );
+                ctx.translate(pivotX, pivotY);
             }
-            ctx.transform(
-                1,
-                Math.tan(object.transform.skew.x),
-                Math.tan(object.transform.skew.y),
-                1,
-                0,
-                0,
-            );
+            ctx.transform(1, Math.tan(skew.x), Math.tan(skew.y), 1, 0, 0);
             translated = true;
         }
 
         // Sprite opacity
-        ctx.globalAlpha = object.transform.opacity;
-        const dx = translated ? -renderWidth * object.transform.pivot.x : 0;
-        const dy = translated ? -renderHeight * object.transform.pivot.y : 0;
+        ctx.globalAlpha = opacity;
+        const dx = translated ? -pivotX : 0;
+        const dy = translated ? -pivotY : 0;
 
         if (object instanceof BrioText) {
-            const size = object.transform.size;
             object.drawText(
                 ctx,
                 dx,

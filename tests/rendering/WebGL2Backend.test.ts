@@ -328,6 +328,99 @@ describe("WebGL2Backend", () => {
         ).toBe(true);
     });
 
+    it("skips uniform uploads and texture binds that would not change the program or unit state", async () => {
+        const backend = await createBackend();
+        const bitmap = { width: 64, height: 32, close() {} } as unknown as ImageBitmap;
+        const textured = new BrioMaterial("mat_tex", {
+            color: "#ff0000",
+            texture: new BrioTexture("tex#cache", bitmap),
+        });
+        const plain = new BrioMaterial("mat_plain", { color: "#00ff00" });
+        const mesh = BrioMesh.createBox("m", 1, 1, 1);
+        const uniformsOf = (method: string, name: string): unknown[][] =>
+            fake
+                .callsOf(method)
+                .filter((args) => (args[0] as { uniform: string } | null)?.uniform === name);
+        const frame = (vp: Float32Array): void => {
+            backend.beginFrame(FULL);
+            for (let i = 0; i < 3; i++) {
+                backend.renderMesh3D(mesh, textured, translation(i, 0, -5), vp);
+                backend.renderMesh3D(mesh, plain, translation(i, 1, -5), vp);
+            }
+            backend.endFrame();
+        };
+
+        frame(viewProj());
+        // Two programs (with and without USE_MAP), six draws: per-draw matrices go up every time, the camera and
+        // material values once per program, the texture once
+        expect(fake.count("drawElements")).toBe(6);
+        expect(uniformsOf("uniformMatrix4fv", "uWorld")).toHaveLength(6);
+        expect(uniformsOf("uniformMatrix3fv", "uNormalMatrix")).toHaveLength(6);
+        expect(uniformsOf("uniformMatrix4fv", "uViewProj")).toHaveLength(2);
+        expect(uniformsOf("uniform4fv", "uColor")).toHaveLength(2);
+        expect(uniformsOf("uniform3fv", "uEmissive")).toHaveLength(2);
+        expect(fake.count("bindTexture")).toBe(1);
+        // Sampler units are set once, when each program is linked
+        expect(uniformsOf("uniform1i", "uMap")).toEqual([
+            [{ uniform: "uMap" }, 0],
+            [{ uniform: "uMap" }, 0],
+        ]);
+
+        // Same camera and materials on the next frame: nothing but the per-draw matrices
+        fake.clear();
+        frame(viewProj());
+        expect(uniformsOf("uniformMatrix4fv", "uViewProj")).toHaveLength(0);
+        expect(uniformsOf("uniform4fv", "uColor")).toHaveLength(0);
+        expect(fake.count("bindTexture")).toBe(0);
+        expect(fake.count("activeTexture")).toBe(0);
+
+        // A moved camera and a new color are uploaded again, once per program that uses them
+        fake.clear();
+        plain.color = "#0000ff";
+        const moved = Matrix4.multiply(Matrix4.create(), viewProj(), translation(0, 0, -1));
+        frame(moved);
+        const uploads = uniformsOf("uniformMatrix4fv", "uViewProj");
+        expect(uploads).toHaveLength(2);
+        expect(Array.from(uploads[0][2] as Float32Array)).toEqual(Array.from(moved));
+        expect(uniformsOf("uniform4fv", "uColor")).toHaveLength(1);
+    });
+
+    it("resolves each clear color through the 2D context once, not on every pass", async () => {
+        const backend = await createBackend();
+        let style: unknown = "#000000";
+        let writes = 0;
+        Object.defineProperty(rec.ctx, "fillStyle", {
+            configurable: true,
+            get: () => style,
+            set: (value: unknown) => {
+                writes++;
+                // Normalizes like a browser context: named colors become hex
+                style = value === "red" ? "#ff0000" : value;
+            },
+        });
+
+        for (let frame = 0; frame < 3; frame++) {
+            backend.beginFrame(FULL, "red");
+            backend.endFrame();
+        }
+        const firstColorWrites = writes;
+        expect(firstColorWrites).toBeGreaterThan(0);
+        expect(fake.callsOf("clearColor")).toEqual([
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+        ]);
+
+        // A different color is resolved once more, and the first one is still cached
+        backend.beginFrame(FULL, "#00ff00");
+        backend.beginFrame(FULL, "red");
+        expect(writes).toBe(firstColorWrites * 2);
+        expect(fake.callsOf("clearColor").slice(-2)).toEqual([
+            [0, 1, 0, 1],
+            [1, 0, 0, 1],
+        ]);
+    });
+
     it("uploads nearest, clamped textures with a single level and no mipmaps (pixel art)", async () => {
         const backend = await createBackend();
         const bitmap = { width: 64, height: 32, close() {} } as unknown as ImageBitmap;

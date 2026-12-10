@@ -134,11 +134,11 @@ export class FakeAudioContext {
     gains: FakeGain[] = [];
     panners: (FakePanner | FakeLegacyPanner)[] = [];
     stereoPanners: FakeStereoPanner[] = [];
+    /** Makes new contexts behave like Firefox: listener and panners without position `AudioParam`s. */
+    static legacy = false;
     listener: FakeListener | FakeLegacyListener = FakeAudioContext.legacy
         ? new FakeLegacyListener()
         : new FakeListener();
-    /** Makes new contexts behave like Firefox: listener and panners without position `AudioParam`s. */
-    static legacy = false;
     constructor() {
         FakeAudioContext.instances.push(this);
     }

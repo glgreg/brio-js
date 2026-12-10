@@ -16,8 +16,9 @@ architecture, not of the current implementation. `docs/architecture/TARGET_ARCHI
 
 ## 2. Technology Stack
 
-- **Language**: TypeScript with `strict: true`, compiled by `tsc` to ESNext ES modules (`dist/`), `.js` extensions
-  added by `ts-add-js-extension`. ESM only, `sideEffects: false`.
+- **Language**: TypeScript with `strict: true` plus `noImplicitOverride`, `noImplicitReturns`,
+  `noFallthroughCasesInSwitch`, `noUnusedLocals` and `noUnusedParameters`, compiled by `tsc` to ESNext ES modules
+  (`dist/`), `.js` extensions added by `ts-add-js-extension`. ESM only, `sideEffects: false`.
 - **Runtime dependencies**: none.
 - **Rendering**: backend cascade through `RenderBackend` contracts; implemented: WebGL2 (UBO for lights) and a Canvas2D
   rasterizer with a software 3D projector, both loaded on demand with `import()` (code-split by bundlers). WebGPU is
@@ -26,7 +27,7 @@ architecture, not of the current implementation. `docs/architecture/TARGET_ARCHI
   fallback.
 - **Persistence**: `BrioSerializer` (binary ECS snapshots in `ArrayBuffer`, format v3 with per-section strides, every
   earlier version readable, optional JSON translation) and
-  `BrioStorage` (memory, sessionStorage, localStorage, IndexedDB).
+  `BrioStorage` (memory, sessionStorage, localStorage, IndexedDB, OPFS, file export and import, per-game namespaces).
 - **Tooling**: Vitest 5 + jsdom 30 (Node 22+), Playwright (`e2e/`, real browsers against `examples/`), TypeDoc,
   Prettier (4 spaces, width 100), esbuild (bundle size measurement in `benchmarks/` only). CI on GitHub Actions
   (Node 22 and 24: typecheck, tests, build, package content check; separate jobs run the Playwright suite and the
@@ -37,19 +38,28 @@ architecture, not of the current implementation. `docs/architecture/TARGET_ARCHI
 ## 3. Structure and Patterns
 
 - **Directory layout** (`src/`, single entry `src/index.ts`):
-  - `ecs/`: `ECSWorld`, `ComponentStorage` (SoA buffers, pooling, generational handles).
-  - `game/`: `BrioGame` (entry point, loop, presets), `BrioUpdater`, `BrioAssetManager`, legacy sprite renderer.
+  - `ecs/`: `ECSWorld`, `ComponentStorage` (SoA buffers, pooling, generational handles), `ECSCommandBuffer`,
+    `BrioAssetIdTable` (interned asset ids).
+  - `game/`: `BrioGame` (entry point, loop, presets), `BrioSystems` (`game.systems` phases), `BrioUpdater`,
+    `BrioAssetManager` with `BrioAssetMap`, `BrioCanvasBackground`, legacy sprite renderer.
   - `core/`: `BrioScene`, `BrioLayer`, `BrioViewport`, `BrioRegistry`, `BrioTimer`.
   - `objects/`: `BrioObject2D/3D`, `BrioText` (a `BrioObject2D` drawn with Canvas2D text), `BrioTransform2D/3D`,
     `BrioLight` (facades over the ECS).
   - `cameras/`: `BrioCamera2D`, `BrioCamera3D` (`screenToRay`, `ndcToRay`, follow, shake).
   - `rendering/`: `BrioRenderer` (backend cascade), `BrioCompositor`, `WebGL2Backend`, `Canvas2DBackend`,
-    `BrioTileMapRenderer` (chunked tile map drawing), `contracts/RenderBackend.ts`, lighting and color helpers.
+    `BrioTileMapRenderer` (chunked tile map drawing), `contracts/RenderBackend.ts`, `gpu/RenderList.ts` (draw
+    lists shared by GPU backends), lighting and color helpers.
   - `assets/`: textures, sprites, atlases, meshes, materials, models, audio, tile maps; `assets/loaders/` (GLB, glTF,
     OBJ, `ModelLoaderLimits`).
-  - `audio/`, `input/` (keyboard, mouse, touch, gamepad, `BrioInputMap` actions), `physics/` (`BrioRigidBody`,
-    `SpatialHash2D`, `SpatialOctree3D`, the collision event tracker), `math/`, `storage/`, `debugging/`, `tools/`
-    (shared types, platform adapter).
+  - `animation/`: `BrioSpriteAnimator`, `BrioTween`, `BrioEasing`.
+  - `audio/`: `BrioAudioMixer` (buses, ducking, voice budget), `BrioSpatialAudio` (`game.audio`), `BrioMusicPlayer`
+    (`game.music`).
+  - `ui/`: the interface contract of ADR 0008 (`game.ui`, `game.state`): state stores, requests and notices, DOM
+    roots, virtual controls, `BrioDialogue`, `BrioTextReveal`.
+  - `input/` (keyboard, mouse, touch, gamepad, virtual controls, `BrioInputMap` actions, injection and replay),
+    `physics/` (`BrioRigidBody`, `SpatialHash2D`, `SpatialOctree3D`, the collision event tracker), `math/`,
+    `storage/`, `debugging/` (`game.debugging`: console, overlays, profiler), `tools/` (platform adapter, shared
+    sort, CSS and key types).
   - `tests/` mirrors `src/`; `e2e/` runs the examples in browsers; `benchmarks/` holds scripted performance scenes
     and their runner (`npm run bench`); `examples/` holds runnable 2D and 3D projects with
     procedural assets.
@@ -67,11 +77,13 @@ architecture, not of the current implementation. `docs/architecture/TARGET_ARCHI
   - Lifecycle: `preload()` (async assets), `load()` (initial content), `update()` per frame, `fixedUpdate()` at
     `fixedTimestep` with optional interpolation; `game.step(dt)` advances manually; `game.random` is a seeded
     `BrioRandom` (xoshiro128**) saved in checkpoints.
-- **Data flow per frame**: input poll -> fixed steps (simulation, physics) -> `update()` -> active scene step ->
-  collision events (2D, then 3D) -> cameras -> `BrioCompositor` composes the game content, then the active scene:
+- **Data flow per frame**: input frame start and gamepad poll -> interface requests (`game.ui`) -> timers ->
+  `"preFixed"` systems -> fixed steps (`fixedUpdate()`, scene `onFixedUpdate()`, `"fixed"` systems) -> `update()` ->
+  active scene step -> `"update"` systems -> collision events (2D, then 3D) -> `"postUpdate"` systems -> cameras ->
+  `"preRender"` systems -> ECS command playback -> positional audio and voice ranking -> `BrioCompositor` composes the game content, then the active scene:
   2D passes per `BrioCamera2D` viewport (tile maps, then objects, per layer) -> 3D passes per `BrioCamera3D`
   (frustum-culled per object); finally the `ui` layers of every source -> input frame end (`game.input`, then the
-  controllers). Layers are `static` (offscreen cache per camera), `parallax`, `dynamic` (culled) or `ui` (screen
+  controllers) -> state store changes and notices delivered to the interface. Layers are `static` (offscreen cache per camera), `parallax`, `dynamic` (culled) or `ui` (screen
   space). Everything is drawn in logical pixels on a canvas whose backing store is `game.pixelRatio` times larger.
   Hot loops iterate dense arrays (`BrioRegistry`) with module-level comparators.
 
@@ -108,6 +120,7 @@ Generated by `keystone stone create` and `keystone stone doctor --fix`. Do not e
 | `audio` | module | [src/audio](../src/audio/.stone.audio.md) | Web Audio mixer with master/bgm/sfx and custom buses, ducking, a real-voice budget with virtual voices, gesture unlock and HTMLAudioElement fallback, positional 2D/3D sound (emitters, listener, directional cones, checkpoint state) as game.audio, and music with crossfades and intro loops as game.music. |
 | `cameras` | module | [src/cameras](../src/cameras/.stone.cameras.md) | BrioCamera2D (follow, deadzone, bounds, shake, culling, compositor-exact screen/world conversion) and BrioCamera3D (lazy matrices, six-plane sphere culling, screen-to-ray picking). |
 | `scenes` | module | [src/core](../src/core/.stone.scenes.md) | BrioScene lifecycle and checkpoints, BrioLayer planes (objects and tile maps), BrioViewport regions, dense BrioRegistry collections and BrioTimer tasks. |
+| `debugging` | module | [src/debugging](../src/debugging/.stone.debugging.md) | game.debugging: the engine console with once-per-session error catalog, grid, FPS and bounds overlays, 3D debug views, and the frame profiler with its statistics overlay. |
 | `ecs` | module | [src/ecs](../src/ecs/.stone.ecs.md) | Data-oriented ECS: SoA TypedArray storage, O(1) entity pooling, generational handles and interned asset ids. |
 | `game` | module | [src/game](../src/game/.stone.game.md) | BrioGame entry point: presets, main loop with fixed step and interpolation, collision events, input map, pixel ratio and window fitting, asset lifetime, scenes and checkpoints, a frame profiler and frame capture. |
 | `input` | module | [src/input](../src/input/.stone.input.md) | Event-driven keyboard, mouse and touch state with latched per-frame edges, a polled gamepad with latched edges, pointer lock, logical (HiDPI) pointer space, BrioInputMap action bindings with runtime rebinding and JSON persistence, and input injection, recording and replay. |
@@ -116,5 +129,6 @@ Generated by `keystone stone create` and `keystone stone doctor --fix`. Do not e
 | `physics` | module | [src/physics](../src/physics/.stone.physics.md) | Collision events (enter/stay/exit with sort-and-sweep), opt-in rigid-body integration and restitution response (BrioRigidBody), and uniform-grid broad phase (SpatialHash2D, SpatialOctree3D); no contact solver. |
 | `rendering` | module | [src/rendering](../src/rendering/.stone.rendering.md) | Backend cascade (WebGL2, Canvas2D, loaded on demand) behind RenderBackend contracts, the per-frame BrioCompositor (pixel ratio, tile map chunks, ui on top, 3D frustum culling) and the chunked tile map renderer. |
 | `storage` | module | [src/storage](../src/storage/.stone.storage.md) | Versioned binary ECS snapshots (BrioSerializer, format v3 with per-section strides and a read-every-earlier-version contract) and persistence tiers (BrioStorage: memory, Web Storage, IndexedDB committed on complete, OPFS, file export and import) with per-game namespaces and a quota policy. |
+| `tools` | module | [src/tools](../src/tools/.stone.tools.md) | Shared leaf utilities: PlatformAdapter (host and capability detection, native file hooks), the allocation-free stable sortInPlace, CSS and KeyboardKey types, and the legacy BrioUtils helpers. |
 | `ui` | module | [src/ui](../src/ui/.stone.ui.md) | The interface contract of ADR 0008 as game.ui and game.state: state stores (immutable snapshots, per-frame batched listeners, persistence tiers with migrations), requests handled at the start of a frame, notices delivered after it, DOM roots mounted over the canvas with input arbitration and focus navigation, virtual controls, and the dialogue runner with text reveal and inline markup. |
 <!-- keystone:index:end -->

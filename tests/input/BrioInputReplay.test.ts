@@ -178,6 +178,41 @@ describe("BrioInputMap injection and recording", () => {
     });
 });
 
+describe("replay() validation", () => {
+    it("rejects malformed events up front instead of throwing on every later frame", () => {
+        const keyboard = makeKeyboard();
+        const input = new BrioInputMap({ keyboard });
+        const malformed: unknown[] = [
+            { frame: 0 },
+            { frame: 0, event: null },
+            { frame: 0, event: { device: "joystick" } },
+            { frame: -1, event: { device: "keyboard", type: "down", key: "a" } },
+            { frame: 0.5, event: { device: "keyboard", type: "down", key: "a" } },
+            null,
+        ];
+        for (const entry of malformed) {
+            const recording = { version: 1, deltas: [0.1, 0.1], events: [entry] };
+            expect(() => input.replay(recording as unknown as BrioInputRecording)).toThrow(
+                /event 0/,
+            );
+            expect(input.isReplaying).toBe(false);
+            // No replay was started, so frames run normally
+            expect(() => input.beginFrame(0.1)).not.toThrow();
+            input.endFrame();
+        }
+
+        input.replay({
+            version: 1,
+            deltas: [0.1],
+            events: [{ frame: 0, event: { device: "keyboard", type: "down", key: "a" } }],
+        });
+        input.beginFrame(0.1);
+        expect(keyboard.isDown("a")).toBe(true);
+        input.endFrame();
+        keyboard.removeListener();
+    });
+});
+
 describe("game input replay", () => {
     let container: HTMLDivElement;
 

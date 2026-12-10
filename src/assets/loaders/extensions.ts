@@ -71,15 +71,15 @@ export function supportedModelExtensions(): string[] {
 }
 
 /** Names of `json[key]` (`extensionsUsed` or `extensionsRequired`), ignoring malformed entries. */
-function names(json: any, key: string): string[] {
-    const list = json?.[key];
+function names(json: unknown, key: "extensionsUsed" | "extensionsRequired"): string[] {
+    const list = (json as Partial<Record<typeof key, unknown>> | null | undefined)?.[key];
     return Array.isArray(list)
         ? list.filter((n: unknown): n is string => typeof n === "string")
         : [];
 }
 
 /** Throws when a required extension is neither built in nor registered. */
-function assertRequired(json: any): void {
+function assertRequired(json: unknown): void {
     for (const name of names(json, "extensionsRequired")) {
         if (!BUILT_IN.has(name) && !handlers.has(name)) {
             throw new Error(
@@ -120,7 +120,7 @@ function createDocument(json: any, buffers: ArrayBuffer[]): BrioModelDocument {
 }
 
 /** Handlers to run for `json`, in `extensionsUsed` order. */
-function pending(json: any): [string, BrioModelExtensionHandler][] {
+function pending(json: unknown): [string, BrioModelExtensionHandler][] {
     const result: [string, BrioModelExtensionHandler][] = [];
     for (const name of names(json, "extensionsUsed")) {
         const handler = handlers.get(name);

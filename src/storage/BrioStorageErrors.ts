@@ -15,9 +15,14 @@ export type BrioStorageFailureReason = "quota";
  * ```
  */
 export type BrioStorageWriteResult =
-    | { readonly ok: true }
     | {
+          /** The value was written. */
+          readonly ok: true;
+      }
+    | {
+          /** The value was not written. */
           readonly ok: false;
+          /** Why the write failed. */
           readonly reason: BrioStorageFailureReason;
           /** The error the browser raised. */
           readonly error: unknown;
@@ -48,6 +53,13 @@ export class BrioStorageQuotaError extends Error {
     /** Key or file name that was being written. */
     public readonly key: string;
 
+    /**
+     * Creates the error.
+     *
+     * @param tier Storage tier that was full
+     * @param key Key or file name that was being written
+     * @param cause The error the browser raised (kept as `cause`)
+     */
     constructor(tier: string, key: string, cause: unknown) {
         super(`BrioStorage.${tier}: storage quota exceeded while writing "${key}"`, { cause });
         this.name = "BrioStorageQuotaError";

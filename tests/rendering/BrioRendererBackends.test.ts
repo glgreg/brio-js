@@ -207,7 +207,7 @@ describe("Canvas2DBackend software shading", () => {
         expect(rec.count("stroke")).toBe(Math.ceil(drawn / 64));
     });
 
-    it("sorts triangles with the same module-level comparator every frame (no per-frame closures)", async () => {
+    it("sorts triangles every frame without Array.prototype.sort (no per-frame closures or work buffers)", async () => {
         const rec = createRecordingContext();
         const surface = {
             width: 100,
@@ -223,20 +223,23 @@ describe("Canvas2DBackend software shading", () => {
         const world = Matrix4.create();
         Matrix4.translate(world, world, { x: 0, y: 0, z: -4 });
 
+        // Array.prototype.sort allocates a work buffer per call; the pass is sorted with the pooled merge sort
         const sortSpy = vi.spyOn(Array.prototype, "sort");
+        const frames: unknown[][] = [];
         for (let frame = 0; frame < 2; frame++) {
+            rec.clear();
             backend.beginFrame({ x: 0, y: 0, width: 1, height: 1 });
             backend.renderMesh3D(mesh, mat, world, vp);
             backend.endFrame();
+            frames.push(rec.calls.map((c) => [c.name, ...c.args]));
         }
-        const comparators = sortSpy.mock.calls.map((args) => args[0]);
-        const sortedArrays = sortSpy.mock.contexts;
+        const sortCalls = sortSpy.mock.calls.length;
         sortSpy.mockRestore();
 
-        expect(comparators).toHaveLength(2);
-        expect(comparators[0]).toBe(comparators[1]);
-        // The same pooled frame list is reused instead of a new array per frame
-        expect(sortedArrays[0]).toBe(sortedArrays[1]);
+        expect(sortCalls).toBe(0);
+        expect(backend.trianglesRendered).toBeGreaterThan(0);
+        // The reused triangle list draws the same frame again
+        expect(frames[1]).toEqual(frames[0]);
     });
 });
 

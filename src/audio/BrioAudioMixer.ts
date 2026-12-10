@@ -30,6 +30,7 @@ export interface BrioVoiceCounts {
 export interface BrioVoiceStats extends BrioVoiceCounts {
     /** The real voice budget (`BrioAudioMixer.voiceBudget`). */
     budget: number;
+    /** Counts per bus name. */
     readonly buses: Record<string, BrioVoiceCounts>;
 }
 

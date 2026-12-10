@@ -1,4 +1,5 @@
 import { BrioObject2D } from "../objects/BrioObject2D";
+import { collectPairs, GridBuckets, SpatialKeys } from "./GridBuckets";
 
 /**
  * Uniform 2D Spatial Hash Grid for broadphase collision partitioning.
@@ -16,11 +17,15 @@ import { BrioObject2D } from "../objects/BrioObject2D";
 export class SpatialHash2D {
     readonly #cellSize: number = 0;
     readonly #invCellSize: number = 0;
-    readonly #cells = new Map<string, BrioObject2D[]>();
+    /** Cells reused between rebuilds (numeric keys, pooled buckets). */
+    readonly #cells = new GridBuckets<BrioObject2D>();
     /** Insertion index of each object since the last `clear()`, used for identity-based pair keys. */
     readonly #indices = new Map<BrioObject2D, number>();
     /** Numeric pair keys already emitted by `getPotentialPairs`; reused between calls. */
     readonly #seenPairs = new Set<number>();
+    /** Per-index stamp of the last `queryNear` that returned the object (dedupes without a `Set`). */
+    readonly #queryMarks: number[] = [];
+    #queryStamp: number = 0;
 
     /**
      * Creates a new `SpatialHash2D` broadphase structure.
@@ -46,7 +51,7 @@ export class SpatialHash2D {
      * ```
      */
     public clear(): void {
-        this.#cells.clear();
+        this.#cells.reset();
         this.#indices.clear();
     }
 
@@ -73,15 +78,10 @@ export class SpatialHash2D {
         const startCellY = Math.floor(minY * this.#invCellSize);
         const endCellY = Math.floor((minY + height) * this.#invCellSize);
 
+        const cells = this.#cells;
         for (let cx = startCellX; cx <= endCellX; cx++) {
             for (let cy = startCellY; cy <= endCellY; cy++) {
-                const key = `${cx},${cy}`;
-                let bucket = this.#cells.get(key);
-                if (!bucket) {
-                    bucket = [];
-                    this.#cells.set(key, bucket);
-                }
-                bucket.push(object);
+                cells.add(SpatialKeys.cell2D(cx, cy), object);
             }
         }
     }
@@ -90,14 +90,22 @@ export class SpatialHash2D {
      * Queries all unique objects sharing at least one spatial cell with `object` (excluding `object` itself).
      *
      * @param object Query target object
-     * @returns Array of nearby candidate `BrioObject2D` instances
+     * @param out Optional destination array, overwritten and truncated, so per-frame queries do not allocate
+     * @returns Nearby candidate `BrioObject2D` instances in first-seen order (`out` when given)
      * @example
      * ```ts
      * const nearby = grid.queryNear(player);
+     *
+     * // per frame, without allocating
+     * const scratch: BrioObject2D[] = [];
+     * grid.queryNear(player, scratch);
      * ```
      */
-    public queryNear(object: BrioObject2D): BrioObject2D[] {
-        const result = new Set<BrioObject2D>();
+    public queryNear(object: BrioObject2D, out: BrioObject2D[] = []): BrioObject2D[] {
+        const indices = this.#indices;
+        const marks = this.#queryMarks;
+        const stamp = ++this.#queryStamp;
+        let n = 0;
         const minX = object.transform.position.x + (object.collision ? object.collision.pos.x : 0);
         const minY = object.transform.position.y + (object.collision ? object.collision.pos.y : 0);
         const width = object.collision ? object.collision.size.x : object.transform.renderSize.x;
@@ -110,32 +118,48 @@ export class SpatialHash2D {
 
         for (let cx = startCellX; cx <= endCellX; cx++) {
             for (let cy = startCellY; cy <= endCellY; cy++) {
-                const bucket = this.#cells.get(`${cx},${cy}`);
-                if (!bucket) continue;
-                for (let i = 0; i < bucket.length; i++) {
-                    const candidate = bucket[i];
-                    if (candidate !== object) {
-                        result.add(candidate);
-                    }
+                const bucket = this.#cells.get(SpatialKeys.cell2D(cx, cy));
+                if (bucket === undefined) continue;
+                const items = bucket.items;
+                for (let i = 0; i < bucket.count; i++) {
+                    const candidate = items[i]!;
+                    if (candidate === object) continue;
+                    // Every object in a cell went through `insert`, so it has an index
+                    const index = indices.get(candidate)!;
+                    if (marks[index] === stamp) continue;
+                    marks[index] = stamp;
+                    out[n++] = candidate;
                 }
             }
         }
-        return Array.from(result);
+        out.length = n;
+        return out;
     }
 
     /**
      * Populates the grid from `objects` and returns all unique candidate collision pairs `[a, b]`.
      * Pairs are deduplicated by object identity, so objects that share a `name` are still paired.
-     * The grid is cleared and rebuilt on every call.
+     * The grid is cleared and rebuilt on every call; its cells and buckets are reused, so a rebuild per frame does
+     * not allocate once they exist (pass `out` to reuse the pair list too).
      *
      * @param objects Collection of 2D objects to partition
-     * @returns Array of unique candidate `[BrioObject2D, BrioObject2D]` pairs
+     * @param out Optional destination list: its tuples are overwritten in place and it is truncated to the pair
+     * count, so do not keep its tuples across calls
+     * @returns Array of unique candidate `[BrioObject2D, BrioObject2D]` pairs (`out` when given)
      * @example
      * ```ts
      * const pairs = grid.getPotentialPairs(sceneObjects);
+     *
+     * // per frame, without allocating
+     * const scratch: [BrioObject2D, BrioObject2D][] = [];
+     * const reused = grid.getPotentialPairs(sceneObjects, scratch);
+     * for (let i = 0; i < reused.length; i++) BrioCollision.resolveCollision(reused[i][0], reused[i][1]);
      * ```
      */
-    public getPotentialPairs(objects: Iterable<BrioObject2D>): [BrioObject2D, BrioObject2D][] {
+    public getPotentialPairs(
+        objects: Iterable<BrioObject2D>,
+        out: [BrioObject2D, BrioObject2D][] = [],
+    ): [BrioObject2D, BrioObject2D][] {
         this.clear();
         for (const obj of objects) {
             if (obj.collision && obj.collision.enabled) {
@@ -143,32 +167,6 @@ export class SpatialHash2D {
             }
         }
 
-        const seen = this.#seenPairs;
-        const indices = this.#indices;
-        const count = indices.size;
-        seen.clear();
-        const pairs: [BrioObject2D, BrioObject2D][] = [];
-
-        for (const bucket of this.#cells.values()) {
-            const len = bucket.length;
-            if (len < 2) continue;
-
-            for (let i = 0; i < len; i++) {
-                for (let j = i + 1; j < len; j++) {
-                    const a = bucket[i];
-                    const b = bucket[j];
-                    if (a === b) continue;
-                    // Identity-based key: objects sharing a name still yield distinct pairs.
-                    const ia = indices.get(a)!;
-                    const ib = indices.get(b)!;
-                    const key = ia < ib ? ia * count + ib : ib * count + ia;
-                    if (!seen.has(key)) {
-                        seen.add(key);
-                        pairs.push([a, b]);
-                    }
-                }
-            }
-        }
-        return pairs;
+        return collectPairs(this.#cells, this.#indices, this.#seenPairs, out);
     }
 }

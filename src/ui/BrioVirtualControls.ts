@@ -8,8 +8,9 @@ export type BrioVirtualControlVisibility = "touch" | "always";
 export interface BrioVirtualControlOptions {
     /** Control name reported to `game.input.virtual` (bind it with `{ device: "virtual", control }`). */
     readonly control: string;
-    /** Center, in logical game pixels inside the root. */
+    /** Center x, in logical game pixels inside the root. */
     readonly x: number;
+    /** Center y, in logical game pixels inside the root. */
     readonly y: number;
     /** Radius in logical pixels (stick default `60`, button default `36`). */
     readonly radius?: number;
@@ -31,9 +32,13 @@ export interface BrioVirtualStickOptions extends BrioVirtualControlOptions {
      * such as the left half of the screen. Without it the stick stays at `x`, `y`.
      */
     readonly zone?: {
+        /** Left edge, in logical pixels. */
         readonly x: number;
+        /** Top edge, in logical pixels. */
         readonly y: number;
+        /** Width, in logical pixels. */
         readonly width: number;
+        /** Height, in logical pixels. */
         readonly height: number;
     };
 }
@@ -67,8 +72,11 @@ function circle(doc: Document, radius: number, className: string): HTMLDivElemen
 
 /** Base for the DOM controls: element ownership, pointer capture and visibility. */
 abstract class VirtualControl {
+    /** Device the control reports to (`game.input.virtual`). */
     protected readonly input: BrioVirtualInput;
+    /** Control name reported to `input`. */
     protected readonly control: string;
+    /** The control's DOM element, appended to the root. */
     protected readonly element: HTMLDivElement;
     readonly #pointers = new Set<number>();
     /** The pointer that pressed the control first; only its moves count. */
@@ -130,8 +138,19 @@ abstract class VirtualControl {
         }
     }
 
+    /**
+     * Called when the first pointer presses the control.
+     *
+     * @param event The pointer event
+     */
     protected abstract pressed(event: PointerEvent): void;
+    /**
+     * Called when the first pointer moves while it holds the control.
+     *
+     * @param event The pointer event
+     */
     protected abstract moved(event: PointerEvent): void;
+    /** Called when the last pointer releases the control, or when it is removed while held. */
     protected abstract released(): void;
 
     readonly #onDown = (event: PointerEvent): void => {
@@ -176,6 +195,13 @@ abstract class VirtualControl {
  * ```
  */
 export class BrioVirtualButton extends VirtualControl {
+    /**
+     * Creates the button and appends its element to `root`.
+     *
+     * @param input Device the button reports to (`game.input.virtual`)
+     * @param root DOM root that holds the button (`game.ui.mount()`)
+     * @param options Control name, center, radius, label, visibility and CSS class
+     */
     public constructor(
         input: BrioVirtualInput,
         root: BrioDOMRoot,
@@ -241,6 +267,13 @@ export class BrioVirtualStick extends VirtualControl {
     #scale = 1;
     #value = { x: 0, y: 0 };
 
+    /**
+     * Creates the stick and appends its element to `root`.
+     *
+     * @param input Device the stick reports to (`game.input.virtual`)
+     * @param root DOM root that holds the stick (`game.ui.mount()`)
+     * @param options Control name, center, radius, dead zone, touch zone, visibility and CSS class
+     */
     public constructor(
         input: BrioVirtualInput,
         root: BrioDOMRoot,
@@ -294,8 +327,16 @@ export class BrioVirtualStick extends VirtualControl {
         this.#placeBase(options.x, options.y);
     }
 
-    /** Current deflection, `{ x: 0, y: 0 }` when released. */
-    public get value(): { readonly x: number; readonly y: number } {
+    /**
+     * Current deflection after the dead zone, each axis in `[-1, 1]` (positive `y` down); `{ x: 0, y: 0 }` when
+     * released.
+     */
+    public get value(): {
+        /** Horizontal deflection. */
+        readonly x: number;
+        /** Vertical deflection (positive down). */
+        readonly y: number;
+    } {
         return this.#value;
     }
 
