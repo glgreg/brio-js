@@ -156,6 +156,59 @@ export const SCENES = {
         },
     },
 
+    "meshes-4k-hierarchy": {
+        description:
+            "4,000 lit cubes in 500 chains of 8 parts; each frame every root turns, so every world matrix changes (WP-08)",
+        objects: 4_000,
+        async build(B) {
+            const count = this.objects;
+            const depth = 8;
+            const chains = count / depth;
+            const game = createGame(B, "3d", count + 16);
+            game.preload(() => [
+                B.BrioMesh.createBox("mesh_box", 0.5, 0.5, 0.5),
+                new B.BrioMaterial("mat_box", { color: "#c8a48a" }),
+            ]);
+            const roots = [];
+            game.load(() => {
+                const out = [
+                    new B.BrioCamera3D("cam", {
+                        position: { x: 0, y: 40, z: 60 },
+                        target: { x: 0, y: 0, z: 0 },
+                        aspect: WIDTH / HEIGHT,
+                        far: 400,
+                    }),
+                    new B.BrioLight("sun", "directional"),
+                ];
+                const side = Math.ceil(Math.sqrt(chains));
+                for (let c = 0; c < chains; c++) {
+                    const root = new B.BrioObject3D(`obj_${c}_0`, "mesh_box", "mat_box");
+                    root.transform.position.x = ((c % side) - side / 2) * 3;
+                    root.transform.position.z = (Math.floor(c / side) - side / 2) * 3;
+                    out.push(root);
+                    roots.push(root.transform.rotation);
+                    let parent = root;
+                    for (let d = 1; d < depth; d++) {
+                        const part = new B.BrioObject3D(`obj_${c}_${d}`, "mesh_box", "mat_box");
+                        part.transform.position.y = 0.6;
+                        part.transform.rotation.z = 0.15;
+                        parent.addChild(part);
+                        out.push(part);
+                        parent = part;
+                    }
+                }
+                return out;
+            });
+            await game.ready();
+            return {
+                game,
+                tick() {
+                    for (let i = 0; i < roots.length; i++) roots[i].y += 0.01;
+                },
+            };
+        },
+    },
+
     "skinned-16": {
         description: "16 skinned characters of 5,000 to 10,000 triangles with 60 bones",
         pending: "A-03 (skeleton and GPU skinning)",

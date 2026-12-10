@@ -51,12 +51,13 @@ will make them measurable; nothing stands in for them.
 
 Defined in [`scenes.js`](./scenes.js), built with the public API only:
 
-| Id                 | Content                                                | Notes                                 |
-| ------------------ | ------------------------------------------------------ | ------------------------------------- |
-| `sprites-10k`      | 10,000 moving sprites on one dynamic layer             | Canvas2D path until T-01              |
-| `meshes-4k-static` | 4,000 static lit cubes                                 | One draw per cube until R-08          |
-| `meshes-2k-20`     | 2,000 rotating objects over 20 meshes and 20 materials | The automatic instancing case of R-08 |
-| `skinned-16`       | 16 skinned characters                                  | Pending A-03                          |
-| `post-processed`   | One scene through the effect chain                     | Pending R-06                          |
+| Id                    | Content                                                | Notes                                 |
+| --------------------- | ------------------------------------------------------ | ------------------------------------- |
+| `sprites-10k`         | 10,000 moving sprites on one dynamic layer             | Canvas2D path until T-01              |
+| `meshes-4k-static`    | 4,000 static lit cubes                                 | One draw per cube until R-08          |
+| `meshes-2k-20`        | 2,000 rotating objects over 20 meshes and 20 materials | The automatic instancing case of R-08 |
+| `meshes-4k-hierarchy` | 4,000 cubes in 500 chains of 8; every root turns       | The transform hierarchy pass of WP-08 |
+| `skinned-16`          | 16 skinned characters                                  | Pending A-03                          |
+| `post-processed`      | One scene through the effect chain                     | Pending R-06                          |
 
 Add a scene when a package needs a measurement, and keep existing ids stable so results stay comparable.

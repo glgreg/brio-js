@@ -40,6 +40,10 @@ _Avoid_: Type, Category, Group (for this label)
 The spatial state of a 3D object, encompassing 3D position, scale, quaternion/Euler rotation, visibility, opacity, and local-to-world parent-child hierarchy.
 _Avoid_: Coordinates3D, Placement3D
 
+**Hierarchy Pass**:
+The loop that computes the world matrix of every 3D transform bound to a storage, parents before children, into `storage.worldMatrix3D`. It runs once per drawn frame, before the 3D passes; between passes, `transform.worldMatrix` stays exact on its own.
+_Avoid_: Scene Graph Update, Transform Sync
+
 **Asset Id**:
 The small integer that `BrioAssetIdTable.shared` assigns to an asset name (sprite, mesh, material), stored in an entity's `visual` slot and used by the render path to find the asset without a string lookup. `0` means none.
 _Avoid_: Asset Handle, Asset Index

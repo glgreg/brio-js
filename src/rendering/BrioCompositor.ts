@@ -607,6 +607,23 @@ export class BrioCompositor {
         const backend = this.#backend3D;
         // A camera without objects still clears its viewport to its clear color
         if (!backend || source.cameras3D.length === 0) return;
+        // World matrices of the source's bound 3D objects, parents first, read below without further checks (WP-08)
+        const hierarchy = source.world.storage.hierarchy3D;
+        hierarchy?.update();
+        try {
+            this.#draw3DPasses(ctx, source, width, height, backend);
+        } finally {
+            hierarchy?.close();
+        }
+    }
+
+    #draw3DPasses(
+        ctx: Context2D,
+        source: CompositorSource,
+        width: number,
+        height: number,
+        backend: RenderBackend,
+    ): void {
         if (backend.setLights) {
             const lights =
                 source.lights && source.lights.length > 0 ? source.lights : this.#defaultLights;
@@ -668,7 +685,7 @@ export class BrioCompositor {
             const mesh = this.#meshes.byId(obj.meshId);
             const bounds = mesh ? this.#meshBounds.get(mesh) : undefined;
             if (!bounds || bounds.radius < 0) continue;
-            const w = obj.transform.worldMatrix;
+            const w = obj.transform.frameWorldMatrix;
             for (let c = 0; c < 8; c++) {
                 const lx = c & 1 ? bounds.maxX : bounds.minX;
                 const ly = c & 2 ? bounds.maxY : bounds.minY;
@@ -709,7 +726,7 @@ export class BrioCompositor {
         if (obj.mesh) {
             const mesh = this.#meshes.byId(obj.meshId);
             if (mesh) {
-                const world = obj.transform.worldMatrix;
+                const world = obj.transform.frameWorldMatrix;
                 if (this.#isMeshVisible(mesh, world, camera)) {
                     const debug = this.#debug;
                     const material = debug?.wireframe3D
