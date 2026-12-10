@@ -3122,9 +3122,9 @@ export class BrioGame {
         // Removing input listeners (and releasing a pointer lock held by the canvas)
         this.#input.cancelCapture();
         this.#mouseInstance?.exitPointerLock();
-        this.#keyboardInstance?.removeListener();
-        this.#mouseInstance?.removeListener();
-        this.#touchInstance?.removeListener();
+        this.#keyboardInstance?.detach();
+        this.#mouseInstance?.detach();
+        this.#touchInstance?.detach();
 
         // Detaching handles before the world is cleared
         this.#assets.objects.forEach((object) => {
@@ -3393,7 +3393,7 @@ export class BrioGame {
      * @param py Vertical translation in pixels
      * @example
      * ```ts
-     * game.translate(-camera.pos.x, -camera.pos.y);
+     * game.translate(-camera.position.x, -camera.position.y);
      * ```
      */
     public translate(px: number, py: number): void {

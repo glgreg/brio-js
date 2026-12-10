@@ -196,7 +196,7 @@ describe("BrioCompositor integration in BrioGame", () => {
         game.renderFrame();
         expect(cache.count("drawImage")).toBe(2);
 
-        cam.pos.x = 10;
+        cam.position.x = 10;
         game.renderFrame();
         expect(cache.count("drawImage")).toBe(3);
 
