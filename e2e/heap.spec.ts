@@ -45,6 +45,8 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                     : [new B.BrioSprite("spr", svg(16, 16)), sheet],
             );
             const moving: { transform: any }[] = [];
+            // A character that walks back and forth over the floor and a one-way ledge (P-03)
+            const hero = new B.BrioObject2D("hero");
             game.load(() => {
                 const out: unknown[] = [];
                 const ui = new B.BrioLayer({ name: "objects", order: 1, policy: "dynamic" });
@@ -119,10 +121,37 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                     floor.transform.position = { x: 0, y: 340 };
                     ui.addObject(floor);
                     out.push(floor);
+                    const ledge = new B.BrioObject2D("ledge");
+                    B.BrioCollision.addRectangle({
+                        object: ledge,
+                        colliderType: "solid",
+                        pos: { x: 0, y: 0 },
+                        size: { x: 40, y: 6 },
+                    });
+                    ledge.collision!.oneWay = true;
+                    ledge.transform.position = { x: 300, y: 320 };
+                    B.BrioCollision.addRectangle({
+                        object: hero,
+                        colliderType: "solid",
+                        pos: { x: 0, y: 0 },
+                        size: { x: 10, y: 18 },
+                    });
+                    hero.transform.position = { x: 250.5, y: 300.25 };
+                    ui.addObject(ledge);
+                    ui.addObject(hero);
+                    out.push(ledge, hero);
                 }
                 return out as never[];
             });
             await game.ready();
+            const body = new B.BrioCharacterBody2D(hero, game.physics, { stepHeight: 4 });
+            let frame = 0;
+            const walk = () => {
+                body.velocity.x = frame++ % 240 < 120 ? 90 : -90;
+                body.velocity.y += 600 / 60;
+                if (body.isOnFloor && frame % 90 === 0) body.velocity.y = -200;
+                body.moveAndSlide(1 / 60);
+            };
             // Queries every frame (P-02): their records and lists are reused after the first frames
             const origin = { x: 0, y: 170 };
             const right = { x: 1, y: 0 };
@@ -141,7 +170,10 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                     if (scenario === "boxes3d") t.rotation.y += 0.01;
                     else if (scenario !== "physics") t.position.x = (t.position.x + 1) % 600;
                 }
-                if (scenario === "physics") query();
+                if (scenario === "physics") {
+                    query();
+                    walk();
+                }
             };
             (window as unknown as { __run: (n: number) => void }).__run = (n) => {
                 for (let i = 0; i < n; i++) {
@@ -149,7 +181,11 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                     game.step(1 / 60);
                 }
             };
-            (window as unknown as { __run: (n: number) => void }).__run(300);
+            // The character body runs once per frame, not once per object, so the JIT reaches its optimizing tier
+            // (where its fractional numbers stop being boxed) later than the per-object paths: warm it up longer
+            (window as unknown as { __run: (n: number) => void }).__run(
+                scenario === "physics" ? 2400 : 300,
+            );
         },
         { scenario, count },
     );

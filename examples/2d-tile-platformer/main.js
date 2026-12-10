@@ -1,6 +1,7 @@
 // Tile Platformer: a small 2D platformer built on a tile map.
 // Shows: BrioTileMap imported from a Tiled JSON map and drawn in chunks from a BrioSpriteSheet tileset, colliders
-// merged from solid tiles, tile queries (spikes), a following BrioCamera2D with world bounds, prefabs spawned with
+// merged from solid tiles, a BrioCharacterBody2D that walks and jumps on them (with coyote time and jump buffering as
+// game rules), tile queries (spikes), a following BrioCamera2D with world bounds, prefabs spawned with
 // game.instantiate(), collision events, checkpoints that also bring back collected coins, an input map, BrioText on a
 // "ui" layer, and useFullScreen("fit") with pixel-art rendering.
 import {
@@ -14,6 +15,7 @@ import {
     BrioCamera2D,
     BrioCollision,
     BrioInputMap,
+    BrioCharacterBody2D,
 } from "../../dist/index.js";
 import { svgSprite } from "../shared/procedural-assets.js";
 
@@ -23,6 +25,11 @@ const TILE = 16;
 const GRAVITY = 900;
 const RUN_SPEED = 110;
 const JUMP_SPEED = 300;
+// Game rules over the character body's contacts, kept in game code because each game tunes them its own way:
+// coyote time still accepts a jump shortly after walking off a ledge, since players press a little late, and the
+// jump buffer keeps a press made shortly before landing, since players also press a little early.
+const COYOTE_TIME = 0.1;
+const JUMP_BUFFER = 0.1;
 
 // Tile ids: 1 grass, 2 dirt, 3 stone, 4 spikes (0 is empty). The tileset is one 64x16 image with 4 cells.
 const TILESET = svgSprite(
@@ -145,8 +152,10 @@ const hud = new BrioText("txt_hud", "", {
 });
 const player = new BrioObject2D("obj_hero", "spr_hero", 2);
 const walls = map.createColliderObjects();
-let velocityY = 0;
-let grounded = false;
+// Moves the hero by its velocity, sliding along the merged tile colliders and reporting the floor under it
+const body = new BrioCharacterBody2D(player, game.physics);
+let coyoteLeft = 0;
+let jumpBufferLeft = 0;
 let score = 0;
 let checkpointScore = 0;
 
@@ -217,26 +226,25 @@ function respawn() {
     // Restores positions, destroyed coins, the hidden flag sprite and game.random, then the plain JS state
     game.restoreCheckPoint();
     score = checkpointScore;
-    velocityY = 0;
+    body.velocity.x = 0;
+    body.velocity.y = 0;
+    coyoteLeft = 0;
+    jumpBufferLeft = 0;
 }
 
 game.fixedUpdate((updater, dt) => {
     const t = player.transform;
-    t.position.x += game.input.axis("left", "right") * RUN_SPEED * dt;
-    for (const wall of walls) BrioCollision.resolveCollision(player, wall);
-
-    velocityY = Math.min(velocityY + GRAVITY * dt, 500);
-    t.position.y += velocityY * dt;
-    grounded = false;
-    for (const wall of walls) {
-        const mtv = BrioCollision.resolveCollision(player, wall);
-        if (mtv && mtv.y < 0) {
-            grounded = true;
-            velocityY = 0;
-        } else if (mtv && mtv.y > 0) {
-            velocityY = 0;
-        }
+    body.velocity.x = game.input.axis("left", "right") * RUN_SPEED;
+    body.velocity.y = Math.min(body.velocity.y + GRAVITY * dt, 500);
+    if (jumpBufferLeft > 0 && coyoteLeft > 0) {
+        body.velocity.y = -JUMP_SPEED;
+        jumpBufferLeft = 0;
+        coyoteLeft = 0;
     }
+    jumpBufferLeft -= dt;
+    coyoteLeft -= dt;
+    body.moveAndSlide(dt);
+    if (body.isOnFloor) coyoteLeft = COYOTE_TIME;
 
     // Spikes are not solid: they are detected by asking the map which tile is under the hero's feet
     const feet = map.getTileAtWorld(t.position.x + 6, t.position.y + 13);
@@ -244,10 +252,8 @@ game.fixedUpdate((updater, dt) => {
 });
 
 game.update(() => {
-    if (grounded && game.input.isPressed("jump")) {
-        velocityY = -JUMP_SPEED;
-        grounded = false;
-    }
+    // Presses are read once per frame; the fixed step spends them
+    if (game.input.isPressed("jump")) jumpBufferLeft = JUMP_BUFFER;
     const axis = game.input.axis("left", "right");
     if (axis !== 0 && axis < 0 !== player.transform.flip.x) {
         player.transform.flip = { x: axis < 0, y: false };

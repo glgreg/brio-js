@@ -925,7 +925,7 @@ Done: `game.physics` (`BrioPhysics`) with the raycasts, overlaps and shape casts
 - Results go into reused records unless the caller passes its own, as the collision events and math helpers do.
 - `pick` tests mesh bounds in local space and triangles only on request, so selection stays cheap by default.
 
-#### P-03 Character controller `[ ]`
+#### P-03 Character controller `[x]`
 
 P1, M. Depends on P-02. Design: WP-46, controller part; Godot's `CharacterBody` as the reference shape.
 
@@ -941,6 +941,14 @@ if (body.isOnWall && game.input.isPressed("jump")) jumpAwayFrom(body.wallNormal)
 - **Not in the engine**: wall jumps, slides, dashes, coyote time, jump buffering. They are short rules over the reported contacts and belong in `examples/` as recipes, with the reasons written in the code.
 
 Accept: the 2D platformer example runs without game-side collision resolution; no tunneling through thin walls at the tested speeds.
+
+Done: `BrioCharacterBody2D` and `BrioCharacterBody3D` (`src/physics/BrioCharacterBody.ts`) with `velocity`, `moveAndSlide(dt)`, `maxSlope`, `stepHeight`, `floorSnap`, `margin`, `maxSlides`, `groups` and `up`; the reported state above plus `floorObject`, `platformVelocity`, `contactTotal` / `contactAt`; `collision.oneWay` on 2D colliders; analytic tests in `tests/physics/BrioCharacterBody.test.ts` (landing, walls, ceilings, sliding, a curved surface on both sides of `maxSlope`, steps, floor snapping, one-way platforms, a moving platform, depenetration, a thin wall at 1 000 000 px/s); the tile platformer moves its hero with it and keeps coyote time and jump buffering as recipes in its own code; a walking, jumping character in the `physics` scenario of `e2e/heap.spec.ts`. Decisions taken:
+
+- The body takes the object's own collider (2D rectangle, square or circle; 3D box or sphere) rather than a radius and height of its own, so the shape is declared once. A 3D capsule waits for the capsule collider of P-04.
+- Collision is a sequence of shape casts (`game.physics`), so speed never tunnels; each move first pushes the character out of what it overlaps (`computeMTV`), keeps `margin` along the surface normal, and slides up to `maxSlides` times.
+- A one-way platform is a flag on the collider, and the body applies it through the new `filter` option of the queries: it blocks casts that go down onto its top and is never pushed out of.
+- A moving floor carries the character by the floor's displacement since the last move, read from its position, so platforms need no velocity of their own.
+- The body writes positions into the ECS slot, as the physics step does, and passes numbers between its parts through fields: a move allocates nothing once warm. It runs once per frame, so the JIT optimizes it later than per-object code; the heap scenario warms it up for 2400 frames.
 
 #### P-04 Static mesh colliders `[ ]`
 

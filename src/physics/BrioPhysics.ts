@@ -29,6 +29,11 @@ export interface BrioQueryOptions<T> {
     triggers?: boolean;
     /** An object to leave out, such as the one casting the ray. */
     exclude?: T;
+    /**
+     * Called for each collider that passed the other options; returning `false` leaves it out. Pass a function
+     * created once (not a new closure per query) to keep queries free of allocation.
+     */
+    filter?: (object: T) => boolean;
 }
 
 /** One hit of a 2D query. Records returned by `game.physics` are reused by the next query of the same kind. */
@@ -160,10 +165,14 @@ class PointCast {
 }
 
 /**
- * A shape cast: a sphere of radius `radius` (no half extents) or a box of half extents `h*` (`radius = 0`), centered
- * at `c` and moving along the unit direction `d` by at most `maxT`.
+ * A shape cast or overlap: a sphere of radius `radius` (no half extents) or a box of half extents `h*`
+ * (`radius = 0`), centered at `c` and moving along the direction `d` by at most `maxT`. Callers on hot paths, such
+ * as the character bodies, fill one and pass it to `castShape2D` and its kin instead of number arguments: in
+ * Chromium, a fractional number passed to a call that is not inlined is boxed.
+ *
+ * @internal
  */
-class Caster {
+export class Caster {
     public cx = 0;
     public cy = 0;
     public cz = 0;
@@ -559,10 +568,12 @@ export class BrioPhysics {
         options?: BrioQueryOptions<BrioObject2D>,
         out: BrioObject2D[] = this.#overlaps2D,
     ): BrioObject2D[] {
-        const q = this.#queryBox(
-            { x: position.x, y: position.y, z: 0 },
-            { x: size.x, y: size.y, z: 0 },
-        );
+        const q = this.#queryBoxScratch;
+        q.minX = Math.min(position.x, position.x + size.x);
+        q.minY = Math.min(position.y, position.y + size.y);
+        q.maxX = Math.max(position.x, position.x + size.x);
+        q.maxY = Math.max(position.y, position.y + size.y);
+        q.minZ = q.maxZ = 0;
         q.radius = 0;
         return this.#overlap2D(OverlapKind.Box, q, options, out);
     }
@@ -705,7 +716,19 @@ export class BrioPhysics {
         options?: BrioQueryOptions<BrioObject2D>,
         out: BrioRaycastHit2D = this.#hit2D,
     ): BrioRaycastHit2D | null {
-        return this.#cast2D(center.x, center.y, radius, 0, 0, direction, maxDistance, options, out);
+        const caster = this.#caster;
+        caster.cx = center.x;
+        caster.cy = center.y;
+        caster.cz = 0;
+        caster.radius = radius;
+        caster.hx = 0;
+        caster.hy = 0;
+        caster.hz = 0;
+        caster.dx = direction.x;
+        caster.dy = direction.y;
+        caster.dz = 0;
+        caster.maxT = maxDistance;
+        return this.#cast2D(options, out);
     }
 
     /**
@@ -731,19 +754,19 @@ export class BrioPhysics {
         options?: BrioQueryOptions<BrioObject2D>,
         out: BrioRaycastHit2D = this.#hit2D,
     ): BrioRaycastHit2D | null {
-        const hx = Math.abs(size.x) / 2;
-        const hy = Math.abs(size.y) / 2;
-        return this.#cast2D(
-            position.x + hx,
-            position.y + hy,
-            0,
-            hx,
-            hy,
-            direction,
-            maxDistance,
-            options,
-            out,
-        );
+        const caster = this.#caster;
+        caster.hx = Math.abs(size.x) / 2;
+        caster.hy = Math.abs(size.y) / 2;
+        caster.hz = 0;
+        caster.cx = position.x + caster.hx;
+        caster.cy = position.y + caster.hy;
+        caster.cz = 0;
+        caster.radius = 0;
+        caster.dx = direction.x;
+        caster.dy = direction.y;
+        caster.dz = 0;
+        caster.maxT = maxDistance;
+        return this.#cast2D(options, out);
     }
 
     /**
@@ -769,19 +792,19 @@ export class BrioPhysics {
         options?: BrioQueryOptions<BrioObject3D>,
         out: BrioRaycastHit3D = this.#hit3D,
     ): BrioRaycastHit3D | null {
-        return this.#cast3D(
-            center.x,
-            center.y,
-            center.z,
-            radius,
-            0,
-            0,
-            0,
-            direction,
-            maxDistance,
-            options,
-            out,
-        );
+        const caster = this.#caster;
+        caster.cx = center.x;
+        caster.cy = center.y;
+        caster.cz = center.z;
+        caster.radius = radius;
+        caster.hx = 0;
+        caster.hy = 0;
+        caster.hz = 0;
+        caster.dx = direction.x;
+        caster.dy = direction.y;
+        caster.dz = direction.z;
+        caster.maxT = maxDistance;
+        return this.#cast3D(options, out);
     }
 
     /**
@@ -807,22 +830,114 @@ export class BrioPhysics {
         options?: BrioQueryOptions<BrioObject3D>,
         out: BrioRaycastHit3D = this.#hit3D,
     ): BrioRaycastHit3D | null {
-        const hx = Math.abs(size.x) / 2;
-        const hy = Math.abs(size.y) / 2;
-        const hz = Math.abs(size.z) / 2;
-        return this.#cast3D(
-            position.x + hx,
-            position.y + hy,
-            position.z + hz,
-            0,
-            hx,
-            hy,
-            hz,
-            direction,
-            maxDistance,
-            options,
-            out,
-        );
+        const caster = this.#caster;
+        caster.hx = Math.abs(size.x) / 2;
+        caster.hy = Math.abs(size.y) / 2;
+        caster.hz = Math.abs(size.z) / 2;
+        caster.cx = position.x + caster.hx;
+        caster.cy = position.y + caster.hy;
+        caster.cz = position.z + caster.hz;
+        caster.radius = 0;
+        caster.dx = direction.x;
+        caster.dy = direction.y;
+        caster.dz = direction.z;
+        caster.maxT = maxDistance;
+        return this.#cast3D(options, out);
+    }
+
+    // #endregion
+
+    // #region - INTERNAL ENTRIES
+
+    /**
+     * `circleCast2D` or `rectCast2D` for the shape in `query` (its direction need not be unit length; `query` is
+     * left as given). For hot paths that would otherwise pass fractional numbers as arguments.
+     *
+     * @internal
+     */
+    public castShape2D(
+        query: Caster,
+        options: BrioQueryOptions<BrioObject2D> | undefined,
+        out: BrioRaycastHit2D,
+    ): BrioRaycastHit2D | null {
+        this.#useQuery(query);
+        return this.#cast2D(options, out);
+    }
+
+    /**
+     * `sphereCast3D` or `boxCast3D` for the shape in `query`, as `castShape2D`.
+     *
+     * @internal
+     */
+    public castShape3D(
+        query: Caster,
+        options: BrioQueryOptions<BrioObject3D> | undefined,
+        out: BrioRaycastHit3D,
+    ): BrioRaycastHit3D | null {
+        this.#useQuery(query);
+        return this.#cast3D(options, out);
+    }
+
+    /**
+     * `overlapCircle2D` or `overlapRect2D` for the shape in `query` (its direction and `maxT` are not read). Writes
+     * the objects into `out[0]` onward and returns their count, leaving `out.length` as it is: a list that keeps its
+     * length keeps its storage.
+     *
+     * @internal
+     */
+    public overlapShape2D(
+        query: Caster,
+        options: BrioQueryOptions<BrioObject2D> | undefined,
+        out: BrioObject2D[],
+    ): number {
+        this.#useQuery(query);
+        const kind = this.#queryFromCaster();
+        return this.#collectOverlaps2D(kind, this.#queryBoxScratch, options, out);
+    }
+
+    /**
+     * `overlapSphere3D` or `overlapBox3D` for the shape in `query`, as `overlapShape2D`.
+     *
+     * @internal
+     */
+    public overlapShape3D(
+        query: Caster,
+        options: BrioQueryOptions<BrioObject3D> | undefined,
+        out: BrioObject3D[],
+    ): number {
+        this.#useQuery(query);
+        const kind = this.#queryFromCaster();
+        return this.#collectOverlaps3D(kind, this.#queryBoxScratch, options, out);
+    }
+
+    /** Copies a caller's shape into `#caster`, which the casts may change. */
+    #useQuery(query: Caster): void {
+        const caster = this.#caster;
+        caster.cx = query.cx;
+        caster.cy = query.cy;
+        caster.cz = query.cz;
+        caster.dx = query.dx;
+        caster.dy = query.dy;
+        caster.dz = query.dz;
+        caster.radius = query.radius;
+        caster.hx = query.hx;
+        caster.hy = query.hy;
+        caster.hz = query.hz;
+        caster.maxT = query.maxT;
+    }
+
+    /** The overlap box of `#caster` into `#queryBoxScratch`: a sphere when it has a radius, else its box. */
+    #queryFromCaster(): OverlapKind {
+        const caster = this.#caster;
+        const q = this.#queryBoxScratch;
+        q.minX = caster.cx - caster.hx;
+        q.minY = caster.cy - caster.hy;
+        q.minZ = caster.cz - caster.hz;
+        q.maxX = caster.cx + caster.hx;
+        q.maxY = caster.cy + caster.hy;
+        q.maxZ = caster.cz + caster.hz;
+        q.radius = caster.radius;
+        return caster.radius > 0 ? OverlapKind.Sphere : OverlapKind.Box;
     }
 
     // #endregion
@@ -1113,17 +1228,7 @@ export class BrioPhysics {
         options: BrioQueryOptions<BrioObject2D> | undefined,
         out: BrioObject2D[],
     ): BrioObject2D[] {
-        const count = this.#collect2D();
-        const list = this.#list2D;
-        let n = 0;
-        for (let i = 0; i < count; i++) {
-            const object = list[i];
-            const collision = object.collision;
-            if (!accepts(collision, object, options)) continue;
-            if (overlaps(kind, q, this.#box2D(object, collision))) out[n++] = object;
-        }
-        out.length = n;
-        this.#release();
+        out.length = this.#collectOverlaps2D(kind, q, options, out);
         return out;
     }
 
@@ -1133,6 +1238,37 @@ export class BrioPhysics {
         options: BrioQueryOptions<BrioObject3D> | undefined,
         out: BrioObject3D[],
     ): BrioObject3D[] {
+        out.length = this.#collectOverlaps3D(kind, q, options, out);
+        return out;
+    }
+
+    /** Writes the 2D colliders that overlap `q` into `out` from index `0` and returns their count. */
+    #collectOverlaps2D(
+        kind: OverlapKind,
+        q: Box,
+        options: BrioQueryOptions<BrioObject2D> | undefined,
+        out: BrioObject2D[],
+    ): number {
+        const count = this.#collect2D();
+        const list = this.#list2D;
+        let n = 0;
+        for (let i = 0; i < count; i++) {
+            const object = list[i];
+            const collision = object.collision;
+            if (!accepts(collision, object, options)) continue;
+            if (overlaps(kind, q, this.#box2D(object, collision))) out[n++] = object;
+        }
+        this.#release();
+        return n;
+    }
+
+    /** Writes the 3D colliders that overlap `q` into `out` from index `0` and returns their count. */
+    #collectOverlaps3D(
+        kind: OverlapKind,
+        q: Box,
+        options: BrioQueryOptions<BrioObject3D> | undefined,
+        out: BrioObject3D[],
+    ): number {
         const count = this.#collect3D();
         const list = this.#list3D;
         let n = 0;
@@ -1142,9 +1278,8 @@ export class BrioPhysics {
             if (!accepts(collision, object, options)) continue;
             if (overlaps(kind, q, this.#box3D(object, collision))) out[n++] = object;
         }
-        out.length = n;
         this.#release();
-        return out;
+        return n;
     }
 
     /**
@@ -1152,27 +1287,19 @@ export class BrioPhysics {
      * centered at `(cx, cy)`.
      */
     #cast2D(
-        cx: number,
-        cy: number,
-        radius: number,
-        hx: number,
-        hy: number,
-        direction: Vec2,
-        maxDistance: number,
         options: BrioQueryOptions<BrioObject2D> | undefined,
         out: BrioRaycastHit2D,
     ): BrioRaycastHit2D | null {
-        const len = Math.hypot(direction.x, direction.y);
-        if (len === 0 || !(maxDistance >= 0)) return null;
-        const caster = this.#setCaster(cx, cy, 0, radius, hx, hy, 0);
-        caster.dx = direction.x / len;
-        caster.dy = direction.y / len;
+        const caster = this.#caster;
+        const len = Math.hypot(caster.dx, caster.dy);
+        if (len === 0 || !(caster.maxT >= 0)) return null;
+        caster.dx /= len;
+        caster.dy /= len;
         caster.dz = 0;
         const count = this.#collect2D();
         const list = this.#list2D;
         const r = this.#ray;
         let found = false;
-        caster.maxT = maxDistance;
         for (let i = 0; i < count; i++) {
             const object = list[i];
             const collision = object.collision;
@@ -1190,29 +1317,19 @@ export class BrioPhysics {
 
     /** Shared 3D shape cast: a sphere (`hx = hy = hz = 0`) or a box of half extents `hx`, `hy`, `hz`. */
     #cast3D(
-        cx: number,
-        cy: number,
-        cz: number,
-        radius: number,
-        hx: number,
-        hy: number,
-        hz: number,
-        direction: Vec3,
-        maxDistance: number,
         options: BrioQueryOptions<BrioObject3D> | undefined,
         out: BrioRaycastHit3D,
     ): BrioRaycastHit3D | null {
-        const len = Math.hypot(direction.x, direction.y, direction.z);
-        if (len === 0 || !(maxDistance >= 0)) return null;
-        const caster = this.#setCaster(cx, cy, cz, radius, hx, hy, hz);
-        caster.dx = direction.x / len;
-        caster.dy = direction.y / len;
-        caster.dz = direction.z / len;
+        const caster = this.#caster;
+        const len = Math.hypot(caster.dx, caster.dy, caster.dz);
+        if (len === 0 || !(caster.maxT >= 0)) return null;
+        caster.dx /= len;
+        caster.dy /= len;
+        caster.dz /= len;
         const count = this.#collect3D();
         const list = this.#list3D;
         const r = this.#ray;
         let found = false;
-        caster.maxT = maxDistance;
         for (let i = 0; i < count; i++) {
             const object = list[i];
             const collision = object.collision;
@@ -1226,27 +1343,6 @@ export class BrioPhysics {
         }
         this.#release();
         return found ? out : null;
-    }
-
-    /** Sets the shape of `#caster` (once per query, so these arguments are not per collider). */
-    #setCaster(
-        cx: number,
-        cy: number,
-        cz: number,
-        radius: number,
-        hx: number,
-        hy: number,
-        hz: number,
-    ): Caster {
-        const caster = this.#caster;
-        caster.cx = cx;
-        caster.cy = cy;
-        caster.cz = cz;
-        caster.radius = radius;
-        caster.hx = hx;
-        caster.hy = hy;
-        caster.hz = hz;
-        return caster;
     }
 
     readonly #expanded = new Box();
@@ -1568,7 +1664,8 @@ function accepts<T, C extends { enabled: boolean; colliderType: string; groups?:
     if (options === undefined) return true;
     if (options.exclude === object) return false;
     if (options.triggers === false && collision.colliderType === "trigger") return false;
-    return ((collision.groups ?? 1) & (options.groups ?? ALL_GROUPS)) !== 0;
+    if (((collision.groups ?? 1) & (options.groups ?? ALL_GROUPS)) === 0) return false;
+    return options.filter === undefined || options.filter(object);
 }
 
 /** A reused 2D hit record (its vectors keep unboxed number fields). */

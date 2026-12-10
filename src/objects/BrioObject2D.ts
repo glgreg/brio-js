@@ -40,6 +40,12 @@ export interface CollisionType {
      * `game.physics.raycast2D` only report colliders that share a bit with their `groups` option.
      */
     groups?: number;
+    /**
+     * Makes a solid collider a one-way platform for `BrioCharacterBody2D`: it blocks a character coming down onto
+     * its top (against the character's up direction) and lets it pass in every other direction. Queries and the
+     * physics step still treat it as a solid collider.
+     */
+    oneWay?: boolean;
 }
 
 /**
@@ -86,6 +92,7 @@ function copyCollision(collision: CollisionType | undefined): CollisionType | un
         pos: { x: collision.pos.x, y: collision.pos.y },
         size: { x: collision.size.x, y: collision.size.y },
         ...(collision.groups !== undefined ? { groups: collision.groups } : {}),
+        ...(collision.oneWay !== undefined ? { oneWay: collision.oneWay } : {}),
     };
 }
 
@@ -484,6 +491,9 @@ export class BrioObject2D implements VisualSlotOwner {
                 object.collision.enabled = gameObject.collision.enabled;
                 if (gameObject.collision.groups !== undefined) {
                     object.collision.groups = gameObject.collision.groups;
+                }
+                if (gameObject.collision.oneWay !== undefined) {
+                    object.collision.oneWay = gameObject.collision.oneWay;
                 }
             }
         }

@@ -120,6 +120,8 @@ describe("game.physics queries (P-02)", () => {
         expect(ray({ exclude: shooter, groups: 0b100 })).toBeUndefined();
         expect(zone.collision!.groups).toBeUndefined(); // default group 1
         expect(ray({ exclude: shooter, groups: 1 })).toBe("obj_zone");
+        const notZone = (object: BrioObject2D) => object !== zone;
+        expect(ray({ exclude: shooter, filter: notZone })).toBe("obj_wall");
     });
 
     it("reads 2D colliders at their world position", () => {
