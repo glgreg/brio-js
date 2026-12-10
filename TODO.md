@@ -210,13 +210,13 @@ This file consolidates every feature, bug fix, architectural refactor and perfor
 - [x] Per-object frustum culling in the 3D passes (`BrioCamera3D` already has sphere culling; a bounding sphere in `BrioMesh` and its use in `BrioCompositor.#render3DPasses` are missing) _(done in v0.2: bounding spheres cached per mesh in `BrioCompositor`)_
 - [ ] 2D pipeline on the GPU: sprite batching (atlas + dynamic quad buffer), so the 2D layers also move off Canvas2D; keep `Canvas2D` as the fallback
 - [ ] Instancing (`BrioObject3D`s with the same mesh/material in one draw) and static mesh batching
-- [ ] Configurable tone mapping (Neutral/ACES/AgX) and exposure; future HDR output
+- [x] Configurable tone mapping (Neutral/ACES/AgX) and exposure; future HDR output _(done after v0.2: `camera.toneMapping` and `exposure`, also Reinhard; HDR output is open)_
 - [ ] Configurable anti-aliasing (MSAA on/off, FXAA/SMAA as post-processing) and `devicePixelRatio` / resolution scale
 - [ ] Mutable meshes: version `BrioMesh` and re-upload only the changed buffers (`bufferSubData`)
 - [ ] Per-texel `alphaMode: "BLEND"` (today approximated by a 0.5 alpha test) and per-object sorting of transparent objects
 - [ ] Texture compression (KTX2/Basis Universal) and per-device texture size limits
-- [ ] Frame capture on all backends (`game.captureFrame(): Promise<Blob>`): an MCP requirement (10.1)
-- [ ] Unified render statistics in `RenderBackend` (`drawCalls`, `trianglesRendered`, programs/pipelines, GPU memory) exposed as `game.renderStats`
+- [x] Frame capture on all backends (`game.captureFrame(): Promise<Blob>`): an MCP requirement (10.1) _(done after v0.2 for Canvas2D and WebGL2)_
+- [ ] Unified render statistics in `RenderBackend` (`drawCalls`, `trianglesRendered`, programs/pipelines, GPU memory) exposed as `game.renderStats` _(after v0.2 `game.renderStats` has `drawCalls3D` and `triangles3D`; programs and GPU memory are open)_
 - [x] Context loss recovery tested in the browser (`WEBGL_lose_context`), including texture re-upload _(done in v0.2: Playwright test in `e2e/orbit-gallery.spec.ts`)_
 - [ ] `Canvas2DBackend`: near-plane clipping; option to keep culling even on `doubleSided` materials for performance (today ~230 ms/frame at 105k triangles)
 
@@ -224,7 +224,7 @@ This file consolidates every feature, bug fix, architectural refactor and perfor
 
 - [ ] glTF: skinning (`JOINTS_0` / `WEIGHTS_0`, `inverseBindMatrices`) with GPU skinning and a CPU fallback
 - [ ] glTF: animations (`animations`, `LINEAR` / `STEP` / `CUBICSPLINE` samplers) integrated into a `BrioAnimator3D`
-- [ ] glTF: morph targets, `KHR_materials_emissive_strength`, `KHR_texture_transform`, `KHR_materials_unlit`, `KHR_mesh_quantization`, `EXT_meshopt_compression`, `KHR_draco_mesh_compression` (weigh the cost against zero-dependency)
+- [ ] glTF: morph targets, `KHR_materials_emissive_strength`, `KHR_texture_transform`, `KHR_materials_unlit`, `KHR_mesh_quantization`, `EXT_meshopt_compression`, `KHR_draco_mesh_compression` (weigh the cost against zero-dependency) _(`KHR_mesh_quantization` done after v0.2, with `BrioModel.registerExtension()` for decoder plugins; the rest is open)_
 - [ ] glTF: normal map, metallic-roughness, occlusion and emissive textures (requires the PBR model from 9.1)
 - [ ] glTF: preserve the node hierarchy as child `BrioObject3D`s (today the transforms are "baked" into the meshes) and shared mesh instances
 - [x] Prefix mesh/material names with the model name (collisions in the global registry, e.g. `"Face"`, `"Hair"`)
@@ -238,9 +238,9 @@ This file consolidates every feature, bug fix, architectural refactor and perfor
 - [x] Fixed-step simulation (`fixedTimestep`) with render interpolation, separate from `requestAnimationFrame` _(`game.fixedUpdate()`, `interpolate`, `maxFixedSteps`, `game.step(dt)`)_
 - [x] Seeded pseudo-random generator (`BrioRandom`) for deterministic replays (an MCP requirement, 10.1) _(xoshiro128\*\*; `game.random` saved in checkpoints and used by the camera shake)_
 - [ ] User-defined custom components in the ECS (registration of SoA components beyond transform/physics)
-- [ ] Systems (`BrioSystem`) with a declared execution order (pre-update, update, post-update, render)
-- [ ] Automated benchmarks (entities/frame, triangles/frame, allocations per frame) running in CI
-- [ ] Built-in profiler in `BrioDebugger` (time per system, per render pass, GPU timestamps)
+- [x] Systems (`BrioSystem`) with a declared execution order (pre-update, update, post-update, render) _(done after v0.2: `game.systems` with the phases `preFixed`, `fixed`, `update`, `postUpdate` and `preRender`)_
+- [x] Automated benchmarks (entities/frame, triangles/frame, allocations per frame) running in CI _(done after v0.2: `benchmarks/` and `npm run bench`, kept as a CI artifact; allocations are checked by `e2e/heap.spec.ts`)_
+- [x] Built-in profiler in `BrioDebugger` (time per system, per render pass, GPU timestamps) _(done after v0.2: `game.debugging.stats` and `game.debugging.profile`, per part of the step, per system and GPU time; render time is measured as a whole, not per pass)_
 
 ### 8.4. Quality, Tests and Tooling
 
@@ -258,28 +258,28 @@ This file consolidates every feature, bug fix, architectural refactor and perfor
 ### 9.1. Lighting and Materials
 
 - [x] `BrioLight`: `directional`, `hemisphere`, `ambient` with color and intensity, registered in `BrioGame`/`BrioScene` and honored in Canvas2D
-- [ ] `BrioLight`: `point` and `spot` with range and falloff
+- [x] `BrioLight`: `point` and `spot` with range and falloff _(done after v0.2)_
 - [x] Light upload via Uniform Buffer Object (WebGL2) / bind group (WebGPU) with a state hash to avoid re-uploading
-- [ ] PBR material model (metallic-roughness, GGX, Fresnel-Schlick) aligned with glTF, keeping `lambert`/`unlit`/`flat` for simple styles
+- [x] PBR material model (metallic-roughness, GGX, Fresnel-Schlick) aligned with glTF, keeping `lambert`/`unlit`/`flat` for simple styles _(done after v0.2: `shading: "standard"`; the glTF material textures are in 8.2)_
 - [ ] Image-based lighting: environment map (equirectangular HDR), pre-filtering (PMREM) and a default procedural environment (equivalent to `RoomEnvironment`)
-- [ ] Shadows: directional shadow maps (cascaded for large scenes), spot and point; PCF/soft shadows
-- [ ] Skybox / background from a cubemap or equirectangular image, and fog (`linear`, `exponential`)
+- [ ] Shadows: directional shadow maps (cascaded for large scenes), spot and point; PCF/soft shadows _(directional shadow maps with PCF done after v0.2; cascades, spot and point shadows are open)_
+- [ ] Skybox / background from a cubemap or equirectangular image, and fog (`linear`, `exponential`) _(fog done after v0.2, also `exponential2`; the skybox is open)_
 - [ ] `toon` materials (cel shading with a ramp) and outlines, consistent with the educational/stylized audience
 - [ ] 2D lighting (point lights and normal maps on sprites) for the 2D layers on the GPU
 
 ### 9.2. Audio
 
 - [x] `BrioAudio` on the Web Audio API (`AudioContext`, `AudioBuffer`, Master/BGM/SFX buses with `GainNode`, mobile autoplay unlock) with an `HTMLAudioElement` fallback (item 5.5 open)
-- [ ] Spatial 3D audio: `PannerNode` (HRTF) per `BrioObject3D`, `AudioListener` attached to `BrioCamera3D`, distance attenuation, directional cones
-- [ ] Positional 2D audio (stereo pan by world position relative to `BrioCamera2D`)
-- [ ] Effects: per-zone reverb (`ConvolverNode`), filters (occlusion with `BiquadFilterNode`), music ducking
-- [ ] Music: crossfade, loops with intro/loop points, adaptive layers
-- [ ] Voice pool with a limit of simultaneous instances per sound and priority
+- [x] Spatial 3D audio: `PannerNode` (HRTF) per `BrioObject3D`, `AudioListener` attached to `BrioCamera3D`, distance attenuation, directional cones _(done after v0.2: `game.audio.playOn()`, `playAt()` and `game.audio.listener`)_
+- [x] Positional 2D audio (stereo pan by world position relative to `BrioCamera2D`) _(done after v0.2)_
+- [ ] Effects: per-zone reverb (`ConvolverNode`), filters (occlusion with `BiquadFilterNode`), music ducking _(ducking done after v0.2: `BrioAudioMixer.duck()`; reverb and filters are open)_
+- [ ] Music: crossfade, loops with intro/loop points, adaptive layers _(crossfade and intro/loop points done after v0.2: `game.music`; adaptive layers are open)_
+- [x] Voice pool with a limit of simultaneous instances per sound and priority _(done after v0.2: `maxVoices` per audio, `priority` and `BrioAudioMixer.voiceBudget` with virtual voices)_
 
 ### 9.3. Animation
 
 - [ ] `BrioAnimator3D`: glTF clips, blending, crossfade, layers and per-bone masks
-- [ ] Tweens (`BrioTween`) with easings for any numeric property (transform, opacity, color)
+- [x] Tweens (`BrioTween`) with easings for any numeric property (transform, opacity, color) _(done after v0.2: `BrioTween`, `game.tween()` and `BrioEasing` for numeric properties; CSS colors are open)_
 - [ ] Declarative animation state machine (2D and 3D)
 - [ ] 2D skeletal animation (Spine/DragonBones style) as a future phase
 
@@ -297,16 +297,16 @@ This file consolidates every feature, bug fix, architectural refactor and perfor
 - [ ] 3D object picking in the engine (today the 3D example does ray-sphere tests in game code)
 - [x] Action mapping (`BrioInputMap`: "jump" -> Space/A/tap) with runtime rebinding _(done in v0.2: `game.input`)_
 - [ ] Ready-made camera controls: orbit, first-person, third-person (pointer lock)
-- [ ] On-screen virtual controls for mobile (joystick and buttons)
-- [ ] DOM-independent synthetic input injection (an MCP requirement, 10.1)
+- [x] On-screen virtual controls for mobile (joystick and buttons) _(done after v0.2: `BrioVirtualStick` and `BrioVirtualButton`)_
+- [x] DOM-independent synthetic input injection (an MCP requirement, 10.1) _(done after v0.2: `game.input.inject()`, `record()` and `replay()`)_
 
 ### 9.6. Content, Scenes and UI
 
 - [x] `BrioMesh.createCylinder` (covers cone and truncated cone with `radiusTop`/`radiusBottom`) and subdivided `createPlane`
 - [ ] `BrioMesh.createCapsule`, `createTorus`
 - [ ] Declarative scene and prefab format (`BrioSceneDocument`, JSON with a schema generated from the TypeScript types): save, load, diff (an MCP requirement, 10.1)
-- [ ] On-screen UI system (text with fonts, buttons, panels, bars, anchored layout, keyboard/gamepad focus) on the `"ui"` layer
-- [ ] Visual-novel-style dialogue system (`TARGET_ARCHITECTURE` mentions _Persona_-style boxes)
+- [ ] On-screen UI system (text with fonts, buttons, panels, bars, anchored layout, keyboard/gamepad focus) on the `"ui"` layer _(after v0.2 DOM roots, state stores and gamepad focus navigation cover the DOM tier of ADR 0008; canvas widgets are open)_
+- [x] Visual-novel-style dialogue system (`TARGET_ARCHITECTURE` mentions _Persona_-style boxes) _(done after v0.2: `BrioDialogue` and `BrioTextReveal`, example `2d-visual-novel`; the boxes are game markup in a DOM root)_
 - [ ] 2D and 3D particles (emitters, life/color/size curves, GPU when available)
 - [x] Chunked `BrioTileMap` rendering and Tiled/LDtk import (item 5.3 open) _(done in v0.2)_
 - [ ] Scene management with transitions (fade, wipe) and asynchronous loading
@@ -329,10 +329,10 @@ This file consolidates every feature, bug fix, architectural refactor and perfor
 ### 10.1. Phase 0: Engine prerequisites
 
 - [ ] Declarative `BrioSceneDocument` format + JSON Schema 2020-12 generated from the types (basis for `brio_scene_patch`)
-- [ ] Fixed-step `game.step(dt)` + seeded `BrioRandom`: deterministic replays
+- [x] Fixed-step `game.step(dt)` + seeded `BrioRandom`: deterministic replays _(see 8.3)_
 - [ ] Introspection API: entities and components, assets, layers, cameras, scenes and render statistics
-- [ ] Synthetic input injection (keyboard, mouse, touch, gamepad) through the `Brio*` input classes, without the DOM
-- [ ] `game.captureFrame()` on all backends (Canvas2D, WebGL2, WebGPU) and in headless mode
+- [x] Synthetic input injection (keyboard, mouse, touch, gamepad) through the `Brio*` input classes, without the DOM _(done after v0.2: `game.input.inject()` and `inject()` on each controller)_
+- [ ] `game.captureFrame()` on all backends (Canvas2D, WebGL2, WebGPU) and in headless mode _(Canvas2D and WebGL2 done after v0.2; WebGPU and headless mode are open)_
 - [ ] Per-entity binary snapshot diff (`BrioSerializer.diff(a, b)`)
 - [ ] Hot reload of scene documents and assets, preserving the ECS state when possible
 
