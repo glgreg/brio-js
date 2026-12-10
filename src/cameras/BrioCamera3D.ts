@@ -1,5 +1,7 @@
 import { BrioViewport } from "../core/BrioViewport";
 import { BrioVec3, Mat4, Matrix4, Vec3, Vector3 } from "../math/index";
+import { ScratchVec3 } from "../math/scratch";
+import type { BrioObject3D } from "../objects/BrioObject3D";
 
 /**
  * 3D projection mode supported by `BrioCamera3D`.
@@ -43,6 +45,22 @@ export interface BrioFog {
     far?: number;
     /** Density of exponential fog (defaults to `0.04`). */
     density?: number;
+}
+
+/** Options of `BrioCamera3D.follow`. */
+export interface BrioCameraFollow3DOptions {
+    /** Camera position relative to the target's world position (defaults to `{ x: 0, y: 3, z: 8 }`). */
+    offset?: Vec3;
+    /**
+     * Point looked at, relative to the target's world position (defaults to `{ x: 0, y: 0, z: 0 }`); `null` leaves
+     * `camera.target` alone, so the camera keeps its own aim.
+     */
+    lookOffset?: Vec3 | null;
+    /**
+     * Fraction of the remaining distance covered per 60 Hz frame, the same at any frame rate (defaults to `1`:
+     * no smoothing).
+     */
+    lerp?: number;
 }
 
 /**
@@ -155,6 +173,24 @@ export class BrioCamera3D {
     /** Six normalized frustum planes `(a, b, c, d)` in world space: left, right, bottom, top, near, far. */
     readonly #frustumPlanes: Float64Array = new Float64Array(24);
     #planesDirty: boolean = true;
+
+    /**
+     * Random source of `shake` (`Math.random` when unset). `BrioGame.addCamera()` and the active scene assign
+     * `game.random`, so shakes are reproducible with a fixed seed.
+     */
+    public random?: { next(): number };
+    #followTarget: BrioObject3D | undefined;
+    readonly #followOffset = new ScratchVec3();
+    readonly #followLook = new ScratchVec3();
+    #followLooks: boolean = true;
+    #followLerp: number = 1;
+    #shakeIntensity: number = 0;
+    #shakeDuration: number = 0;
+    #shakeElapsed: number = 0;
+    /** Current shake displacement, added to the eye and the target when the view matrix is built. */
+    readonly #shakeOffset = new ScratchVec3();
+    readonly #shakenEye = new ScratchVec3();
+    readonly #shakenTarget = new ScratchVec3();
 
     /**
      * Creates a new `BrioCamera3D` instance.
@@ -319,12 +355,129 @@ export class BrioCamera3D {
         this.#target.set(targetPos.x, targetPos.y, targetPos.z);
     }
 
+    /** Object followed by the camera (see `follow`), if any. */
+    public get followTarget(): BrioObject3D | undefined {
+        return this.#followTarget;
+    }
+
+    /**
+     * Makes the camera follow `target` from `offset`, looking at it (or at `lookOffset` from it), on each `update`.
+     * The game updates its cameras and the active scene's after the update callbacks, so the camera ends each frame
+     * where the target was drawn. Following overrides `position` (and `target`, unless `lookOffset` is `null`);
+     * do not combine it with orbit or first-person controls on the same camera.
+     *
+     * @param target Object to follow, or `undefined` to stop following
+     * @param options Offset, look offset and smoothing
+     * @example
+     * ```ts
+     * camera.follow(player, { offset: { x: 0, y: 4, z: 10 }, lookOffset: { x: 0, y: 1, z: 0 }, lerp: 0.1 });
+     * ```
+     */
+    public follow(target: BrioObject3D | undefined, options: BrioCameraFollow3DOptions = {}): void {
+        this.#followTarget = target;
+        const offset = options.offset ?? { x: 0, y: 3, z: 8 };
+        this.#followOffset.x = offset.x;
+        this.#followOffset.y = offset.y;
+        this.#followOffset.z = offset.z;
+        const look = options.lookOffset === undefined ? { x: 0, y: 0, z: 0 } : options.lookOffset;
+        this.#followLooks = look !== null;
+        this.#followLook.x = look?.x ?? 0;
+        this.#followLook.y = look?.y ?? 0;
+        this.#followLook.z = look?.z ?? 0;
+        this.#followLerp = Math.min(Math.max(options.lerp ?? 1, 0.001), 1);
+    }
+
+    /**
+     * Starts a decaying shake of `intensity` world units for `durationSeconds`: the view moves by a random offset
+     * (from `random`) on each `update`, shrinking to nothing. `position` and `target` are not changed.
+     *
+     * @param intensity Largest displacement on each axis, in world units
+     * @param durationSeconds How long the shake lasts
+     * @example
+     * ```ts
+     * camera.shake(0.3, 0.4);
+     * ```
+     */
+    public shake(intensity: number, durationSeconds: number): void {
+        this.#shakeIntensity = Math.max(0, intensity);
+        this.#shakeDuration = Math.max(0, durationSeconds);
+        this.#shakeElapsed = 0;
+    }
+
+    /**
+     * Advances following and shake by `dt` seconds. The game calls it for its cameras and the active scene's each
+     * frame; call it yourself for a camera you drive outside them.
+     *
+     * @param dt Elapsed time in seconds
+     */
+    public update(dt: number): void {
+        const target = this.#followTarget;
+        if (target) {
+            const world = target.transform.worldMatrix;
+            const t =
+                this.#followLerp >= 1
+                    ? 1
+                    : 1 - Math.pow(1 - this.#followLerp, Math.max(0, dt) * 60);
+            const position = this.#position;
+            const offset = this.#followOffset;
+            position.set(
+                position.x + (world[12] + offset.x - position.x) * t,
+                position.y + (world[13] + offset.y - position.y) * t,
+                position.z + (world[14] + offset.z - position.z) * t,
+            );
+            if (this.#followLooks) {
+                const aim = this.#target;
+                const look = this.#followLook;
+                aim.set(
+                    aim.x + (world[12] + look.x - aim.x) * t,
+                    aim.y + (world[13] + look.y - aim.y) * t,
+                    aim.z + (world[14] + look.z - aim.z) * t,
+                );
+            }
+        }
+
+        const shake = this.#shakeOffset;
+        if (this.#shakeDuration > 0) {
+            this.#shakeElapsed += dt;
+            if (this.#shakeElapsed >= this.#shakeDuration) {
+                this.#shakeDuration = 0;
+                shake.x = 0;
+                shake.y = 0;
+                shake.z = 0;
+            } else {
+                const magnitude =
+                    this.#shakeIntensity * (1 - this.#shakeElapsed / this.#shakeDuration);
+                const random = this.random;
+                shake.x = ((random ? random.next() : Math.random()) * 2 - 1) * magnitude;
+                shake.y = ((random ? random.next() : Math.random()) * 2 - 1) * magnitude;
+                shake.z = ((random ? random.next() : Math.random()) * 2 - 1) * magnitude;
+            }
+            this.#viewDirty = true;
+            this.#planesDirty = true;
+            this.#viewProjDirty = true;
+        }
+    }
+
     /**
      * Lazily computed 4x4 View Matrix (`Mat4`).
      */
     public get viewMatrix(): Mat4 {
         if (this.#viewDirty) {
-            Matrix4.lookAt(this.#viewMatrix, this.#position, this.#target, this.#up);
+            const shake = this.#shakeOffset;
+            if (shake.x === 0 && shake.y === 0 && shake.z === 0) {
+                Matrix4.lookAt(this.#viewMatrix, this.#position, this.#target, this.#up);
+            } else {
+                // The shake moves the eye and the target together, so the view translates without turning
+                const eye = this.#shakenEye;
+                const target = this.#shakenTarget;
+                eye.x = this.#position.x + shake.x;
+                eye.y = this.#position.y + shake.y;
+                eye.z = this.#position.z + shake.z;
+                target.x = this.#target.x + shake.x;
+                target.y = this.#target.y + shake.y;
+                target.z = this.#target.z + shake.z;
+                Matrix4.lookAt(this.#viewMatrix, eye, target, this.#up);
+            }
             this.#viewDirty = false;
         }
         return this.#viewMatrix;

@@ -241,6 +241,10 @@ _Avoid_: Trace, Probe, Physics test
 A kinematic controller for a player or creature: the game sets its `velocity` and calls `moveAndSlide(dt)`, and the body moves the object along it through shape casts, sliding along what it touches and reporting floors, walls and ceilings. It is not simulated by the physics step.
 _Avoid_: Kinematic body, Player controller, Rigid body (a `BrioRigidBody` is simulated)
 
+**Camera Controls (`BrioOrbitControls`, `BrioFirstPersonControls`, `BrioThirdPersonControls`)**:
+Objects that turn and place a `BrioCamera3D` from the mouse each frame (`controls.update(dt)`): around a point (orbit), from a character's eyes (first person) or on an arm behind it (third person).
+_Avoid_: Camera rig, Camera controller (a controller moves characters), Camera manager
+
 **One-Way Platform (`collision.oneWay`)**:
 A 2D solid collider that blocks a character body only when it comes down onto its top; the character passes through it from below and from the sides.
 _Avoid_: Jump-through platform, Semi-solid

@@ -1,12 +1,14 @@
 // Orbit Gallery: a simple 3D BrioJS scene. Drag to orbit, scroll to zoom, click a shape to select it.
-// Shows: procedural meshes (box, sphere, cylinder, cone, plane), configurable lights, BrioCamera3D orbit,
-// mouse picking with screenToRay, the GPU backend cascade (`?backend=canvas2d` forces the fallback), and audio.
+// Shows: procedural meshes (box, sphere, cylinder, cone, plane), configurable lights, BrioCamera3D with
+// BrioOrbitControls, mouse picking with screenToRay, the GPU backend cascade (`?backend=canvas2d` forces the
+// fallback), and audio.
 import {
     BrioGame,
     BrioMesh,
     BrioMaterial,
     BrioObject3D,
     BrioCamera3D,
+    BrioOrbitControls,
     BrioLight,
     BrioAudio,
 } from "../../dist/index.js";
@@ -81,7 +83,14 @@ const fill = new BrioLight("light_fill", "directional", {
     intensity: 0.4,
     direction: { x: 1, y: -0.3, z: 1 },
 });
+// Start 12 units away, 0.45 rad above the ground, on the side 0.6 rad from +x toward +z
 const camera = new BrioCamera3D("cam_orbit", {
+    position: {
+        x: Math.cos(0.6) * Math.cos(0.45) * 12,
+        y: Math.sin(0.45) * 12,
+        z: Math.sin(0.6) * Math.cos(0.45) * 12,
+    },
+    target: { x: 0, y: 0, z: 0 },
     fov: Math.PI / 3.5,
     clearColor: "#0b1220",
     near: 0.1,
@@ -109,10 +118,14 @@ game.load(() => {
     return [camera, sun, sky, fill, ground, ...shapes];
 });
 
-// Orbit state
-let yaw = 0.6;
-let pitch = 0.45;
-let distance = 12;
+// Drag to orbit, right-drag to pan, wheel to zoom
+const orbit = new BrioOrbitControls(camera, game.mouse, {
+    rotateSpeed: 0.008,
+    minDistance: 4,
+    maxDistance: 30,
+    minPitch: -0.2,
+    maxPitch: 1.45,
+});
 let dragDistance = 0;
 /** @type {any} */
 let selected;
@@ -142,24 +155,13 @@ game.update((updater, dt) => {
     const mouse = game.mouse;
     const keys = game.keyboard;
 
-    // Orbit with the mouse (drag) or the arrow keys, zoom with the wheel
-    if (mouse.isDown("left")) {
-        yaw += mouse.delta.x * 0.008;
-        pitch += mouse.delta.y * 0.008;
-        dragDistance += Math.abs(mouse.delta.x) + Math.abs(mouse.delta.y);
-    }
-    if (keys.isDown("ArrowLeft")) yaw -= 1.5 * dt;
-    if (keys.isDown("ArrowRight")) yaw += 1.5 * dt;
-    if (keys.isDown("ArrowUp")) pitch += 1.2 * dt;
-    if (keys.isDown("ArrowDown")) pitch -= 1.2 * dt;
-    distance = Math.min(30, Math.max(4, distance + mouse.wheelDelta * 0.01));
-    pitch = Math.min(1.45, Math.max(-0.2, pitch));
-    camera.position = {
-        x: Math.cos(yaw) * Math.cos(pitch) * distance,
-        y: Math.sin(pitch) * distance,
-        z: Math.sin(yaw) * Math.cos(pitch) * distance,
-    };
-    camera.lookAt({ x: 0, y: 0, z: 0 });
+    // The arrow keys orbit too, through the same controls
+    if (mouse.isDown("left")) dragDistance += Math.abs(mouse.delta.x) + Math.abs(mouse.delta.y);
+    if (keys.isDown("ArrowLeft")) orbit.rotate(1.5 * dt, 0);
+    if (keys.isDown("ArrowRight")) orbit.rotate(-1.5 * dt, 0);
+    if (keys.isDown("ArrowUp")) orbit.rotate(0, 1.2 * dt);
+    if (keys.isDown("ArrowDown")) orbit.rotate(0, -1.2 * dt);
+    orbit.update(dt);
 
     // Click (without dragging) to select the shape under the cursor
     if (mouse.isPressed("left")) dragDistance = 0;
@@ -189,7 +191,7 @@ game.update((updater, dt) => {
     if (keys.isPressed("l")) sun.enabled = !sun.enabled;
 
     hud.textContent =
-        `Backend: ${game.renderBackend?.backendType ?? "starting"}  |  drag/arrows: orbit  |  wheel: zoom  |  ` +
+        `Backend: ${game.renderBackend?.backendType ?? "starting"}  |  drag/arrows: orbit  |  right-drag: pan  |  wheel: zoom  |  ` +
         `click: select ${selected ? `(${selected.name.replace("obj_", "")})` : ""}  |  L: sun ${sun.enabled ? "on" : "off"}`;
 });
 
