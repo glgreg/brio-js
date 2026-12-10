@@ -220,6 +220,13 @@ export function randomInt(min: number, max: number, source: RandomSource = Math.
     return Math.floor(draw(source) * (floorMax - ceilMin + 1)) + ceilMin;
 }
 
+/**
+ * The helpers of this module as one object.
+ *
+ * @deprecated The package exports this module as the `BrioMath` namespace (`BrioMath.clamp(...)`), so this object
+ * only adds the duplicate paths `BrioMath.BrioMath` and `BrioMath.default`. Call the namespace functions directly;
+ * it will be removed before 1.0.
+ */
 export const BrioMath = {
     radToDeg,
     degToRad,
@@ -234,4 +241,9 @@ export const BrioMath = {
     randomInt,
 };
 
+/**
+ * Same object as the deprecated `BrioMath` constant of this module.
+ *
+ * @deprecated Use the functions of the `BrioMath` namespace directly; it will be removed before 1.0.
+ */
 export default BrioMath;
