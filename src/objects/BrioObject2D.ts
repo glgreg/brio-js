@@ -15,6 +15,7 @@ import {
  * Dictionary mapping keyboard keys to action callbacks.
  */
 export type KeyActions = {
+    /** Callback run for the key (a `KeyboardEvent.key` value). */
     [key: string]: () => void;
 };
 
@@ -40,11 +41,17 @@ export interface CollisionType {
  * `restoreCheckPoint()` / `restart()` bring them back too.
  */
 export interface BrioObject2DState {
+    /** Name of the attached `BrioSprite` asset. */
     readonly sprite: string;
+    /** Horizontal flip. */
     readonly flipX: boolean;
+    /** Vertical flip. */
     readonly flipY: boolean;
+    /** Parent transform, or `undefined` for a root object. */
     readonly parent: BrioTransform2D | undefined;
+    /** Free-form `tag`. */
     readonly tag: string;
+    /** A copy of the collider, or `undefined` without one. */
     readonly collision: CollisionType | undefined;
     /** Subclass state (see `captureExtraState()`). */
     readonly extra: unknown;

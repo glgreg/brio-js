@@ -68,10 +68,15 @@ export interface SnapshotInfo {
     activeCount: number;
     /** Floats (or words) per entity of each section: 2D transform, 3D transform, collider, rigid body, visual. */
     strides: {
+        /** Floats per entity of the 2D transform section. */
         transform2D: number;
+        /** Floats per entity of the 3D transform section. */
         transform3D: number;
+        /** Floats per entity of the collider section. */
         collider: number;
+        /** Floats per entity of the rigid body section. */
         rigidBody: number;
+        /** Words per entity of the visual section. */
         visual: number;
     };
     /** Whether this engine version can restore the snapshot (possibly migrating its strides). */

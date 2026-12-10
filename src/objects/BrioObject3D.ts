@@ -37,10 +37,15 @@ export interface Collision3DType {
  * child parts). Captured by checkpoints next to the ECS bytes.
  */
 export interface BrioObject3DState {
+    /** Mesh name. */
     readonly mesh: string;
+    /** Material name. */
     readonly material: string;
+    /** Free-form `tag`. */
     readonly tag: string;
+    /** A copy of the collider, or `undefined` without one. */
     readonly collision: Collision3DType | undefined;
+    /** Child parts at capture time. */
     readonly children: readonly BrioObject3D[];
 }
 

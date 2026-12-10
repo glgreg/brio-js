@@ -87,8 +87,11 @@ export interface BrioSpatialSoundOptions {
  * ```
  */
 export interface BrioAudioListenerPose {
+    /** World position of the listener. */
     readonly position: Vec3;
+    /** Direction the listener faces. */
     readonly forward: Vec3;
+    /** Up direction of the listener's head. */
     readonly up: Vec3;
 }
 
@@ -109,8 +112,24 @@ export interface BrioAudioEmitterState {
 
 /** What a sound can be attached to: anything with a 2D or 3D transform. */
 export type BrioSpatialTarget =
-    | { readonly transform: { getWorldPosition(out: { x: number; y: number }): unknown } }
-    | { readonly transform: { readonly worldMatrix: Mat4 } };
+    | {
+          /** A 2D transform, such as `BrioObject2D.transform`. */
+          readonly transform: {
+              /**
+               * Writes the world position into `out`.
+               *
+               * @param out Receives the world position
+               */
+              getWorldPosition(out: { x: number; y: number }): unknown;
+          };
+      }
+    | {
+          /** A 3D transform, such as `BrioObject3D.transform`. */
+          readonly transform: {
+              /** World matrix: its translation places the sound and its rotation aims the cones. */
+              readonly worldMatrix: Mat4;
+          };
+      };
 
 /** A listener source: a camera, a pose, or `undefined` for the first camera of the active scene or the game. */
 export type BrioAudioListenerSource =

@@ -104,7 +104,7 @@ export class BrioViewport implements ViewportRect {
      *
      * @param surfaceWidth Total canvas width in pixels
      * @param surfaceHeight Total canvas height in pixels
-     * @returns Pixel rectangle `{ x, y, width, height }`
+     * @returns Pixel rectangle `{ x, y, width, height }`, each value rounded to a whole pixel
      * @example
      * ```ts
      * const pxRect = viewport.toPixelRect(1280, 720);
@@ -113,7 +113,16 @@ export class BrioViewport implements ViewportRect {
     public toPixelRect(
         surfaceWidth: number,
         surfaceHeight: number,
-    ): { x: number; y: number; width: number; height: number } {
+    ): {
+        /** Left offset in pixels. */
+        x: number;
+        /** Top offset in pixels. */
+        y: number;
+        /** Width in pixels. */
+        width: number;
+        /** Height in pixels. */
+        height: number;
+    } {
         return {
             x: Math.round(this.#x * surfaceWidth),
             y: Math.round(this.#y * surfaceHeight),

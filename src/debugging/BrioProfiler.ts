@@ -5,9 +5,11 @@ export type BrioProfileSection = "fixed" | "update" | "collisions" | "render" | 
 
 /** Time of one system, smoothed over frames. */
 export interface BrioSystemTiming {
+    /** The timed system. */
     readonly system: BrioSystem;
     /** The system's `name`, or `"(unnamed)"`. */
     readonly name: string;
+    /** Phase the system runs in. */
     readonly phase: BrioSystemPhase;
     /** Milliseconds per frame, summed over the calls of a frame (fixed steps call a system more than once). */
     readonly ms: number;
@@ -56,6 +58,8 @@ export class BrioProfiler {
     readonly #now: () => number;
 
     /**
+     * Creates a disabled profiler.
+     *
      * @param now Clock in milliseconds (`performance.now` by default)
      */
     public constructor(now?: () => number) {
