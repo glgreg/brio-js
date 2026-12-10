@@ -2,6 +2,7 @@ import { parseTextMarkup, type BrioParsedText } from "./BrioTextMarkup";
 
 /** Something with a `text` property, such as a `BrioText` or a canvas label: it receives the visible plain text. */
 export interface BrioTextTarget {
+    /** Receives the revealed part of the plain text (markup removed). */
     text: string | number;
 }
 

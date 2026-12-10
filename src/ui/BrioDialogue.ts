@@ -54,7 +54,9 @@ export interface BrioDialogueChoice {
 export interface BrioDialogueNode {
     /** Default speaker of the node's lines. */
     readonly speaker?: string;
+    /** Lines shown in order; a string is a text key spoken by the node's `speaker`. */
     readonly lines?: readonly (BrioDialogueLine | string)[];
+    /** Options offered after the lines (those whose condition holds). */
     readonly choices?: readonly BrioDialogueChoice[];
     /** Node after the lines when no choice is offered. */
     readonly next?: string;
@@ -64,20 +66,35 @@ export interface BrioDialogueNode {
 export interface BrioDialogueScript {
     /** First node of `start()` without an argument; the first node of `nodes` when omitted. */
     readonly start?: string;
+    /** Nodes by name; at least one. */
     readonly nodes: Readonly<Record<string, BrioDialogueNode>>;
 }
 
 /** Reads and writes the flags that conditions and effects use: a state store, or the dialogue's own table. */
 export interface BrioDialogueFlags {
+    /**
+     * Reads a flag.
+     *
+     * @param key Flag name
+     * @returns The flag's value (`undefined` when never written, for the dialogue's own table)
+     */
     get(key: string): unknown;
+    /**
+     * Writes a flag.
+     *
+     * @param key Flag name
+     * @param value New value
+     */
     set(key: string, value: unknown): void;
 }
 
 /** Payload of the `"line"` event. */
 export interface BrioDialogueLineEvent {
+    /** Node of the line. */
     readonly node: string;
     /** Index of the line in its node. */
     readonly index: number;
+    /** Who speaks (the line's or the node's `speaker`; `""` when neither has one). */
     readonly speaker: string;
     /** The line's text key. */
     readonly key: string;
@@ -89,8 +106,11 @@ export interface BrioDialogueLineEvent {
 
 /** One offered option of the `"choices"` event. Pass `index` to `choose()`. */
 export interface BrioDialogueOption {
+    /** Index of the choice in its node's `choices` (offered options can skip indices). */
     readonly index: number;
+    /** The choice's text key. */
     readonly key: string;
+    /** The text, looked up in the dialogue's `texts`. */
     readonly text: string;
 }
 
@@ -107,7 +127,10 @@ export interface BrioDialogueEvents {
     /** The current node offers options; wait for `choose()`. */
     choices: readonly BrioDialogueOption[];
     /** A node is entered (before its first line). */
-    node: { readonly node: string };
+    node: {
+        /** Name of the entered node. */
+        readonly node: string;
+    };
     /** The dialogue ended. */
     end: BrioDialogueEndEvent;
 }
@@ -117,16 +140,23 @@ export type BrioDialogueStatus = "idle" | "line" | "choices" | "ended";
 
 /** The position of a dialogue, as plain data for saves (`save()` and `load()`). */
 export interface BrioDialogueSave {
+    /** Where the dialogue stood. */
     readonly status: BrioDialogueStatus;
+    /** The current node (`""` before `start()`). */
     readonly node: string;
+    /** Index of the current line in its node (`-1` before its first line). */
     readonly line: number;
 }
 
 /** Values of the state store a published dialogue keeps (see `BrioDialogueOptions.publish`). */
 export interface BrioDialogueStateValues extends BrioStateValues {
+    /** Where the dialogue stands. */
     status: BrioDialogueStatus;
+    /** The current node. */
     node: string;
+    /** Index of the current line in its node. */
     line: number;
+    /** Who speaks the current line (`""` unless a line or its options are shown). */
     speaker: string;
     /** Text of the current line, with markup. */
     text: string;
@@ -146,8 +176,17 @@ export interface BrioDialogueOptions {
      * position of the option in the store's `choices`). A canvas widget or a React component can then present it without holding the runner.
      */
     readonly publish?: {
-        readonly game: { readonly ui: BrioUI; readonly state: BrioStateRegistry };
-        /** @default "dialogue" */
+        /** The game (or any object with its `ui` and `state`) to publish to. */
+        readonly game: {
+            /** Interface that receives the requests (`game.ui`). */
+            readonly ui: BrioUI;
+            /** Registry that holds the store (`game.state`). */
+            readonly state: BrioStateRegistry;
+        };
+        /**
+         * Name of the store and prefix of the requests.
+         * @default "dialogue"
+         */
         readonly name?: string;
     };
 }
@@ -205,6 +244,8 @@ export class BrioDialogue {
     #unpublish: (() => void) | undefined;
 
     /**
+     * Creates a dialogue runner, idle until `start()`.
+     *
      * @param script Nodes as plain data
      * @param options Flags, locale table and publishing
      * @throws Error when the script has no nodes or `start` names a missing node
