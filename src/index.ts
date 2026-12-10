@@ -33,6 +33,11 @@ import { BrioUtils as Utils } from "./tools/BrioUtils";
 import { PlatformAdapter } from "./tools/PlatformAdapter";
 import { BrioCamera2D as Camera2D } from "./cameras/BrioCamera2D";
 import { BrioCamera3D as Camera3D } from "./cameras/BrioCamera3D";
+import {
+    BrioOrbitControls,
+    BrioFirstPersonControls,
+    BrioThirdPersonControls,
+} from "./cameras/BrioCameraControls";
 import { BrioAudio as Audio } from "./assets/BrioAudio";
 import { BrioAudioMixer as AudioMixer } from "./audio/BrioAudioMixer";
 import {
@@ -314,10 +319,16 @@ export type { CameraBounds2D, CameraScreenSpace2D } from "./cameras/BrioCamera2D
 export type {
     CameraProjection3D,
     BrioCamera3DOptions,
+    BrioCameraFollow3DOptions,
     BrioRay3D,
     ToneMappingMode,
     BrioFog,
 } from "./cameras/BrioCamera3D";
+export type {
+    BrioOrbitControlsOptions,
+    BrioFirstPersonControlsOptions,
+    BrioThirdPersonControlsOptions,
+} from "./cameras/BrioCameraControls";
 export type { LayerPolicy, BrioLayerOptions } from "./core/BrioLayer";
 export type { ViewportRect } from "./core/BrioViewport";
 export type { MouseButton } from "./input/BrioMouse";
@@ -401,6 +412,9 @@ export {
     InputMap as BrioInputMap,
     Camera2D as BrioCamera2D,
     Camera3D as BrioCamera3D,
+    BrioOrbitControls,
+    BrioFirstPersonControls,
+    BrioThirdPersonControls,
     Audio as BrioAudio,
     AudioMixer as BrioAudioMixer,
     SpatialAudio as BrioSpatialAudio,

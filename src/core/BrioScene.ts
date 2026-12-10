@@ -741,6 +741,10 @@ export class BrioScene {
         for (let i = 0; i < cameras.length; i++) {
             cameras[i].update(dt);
         }
+        const cameras3D = this.#cameras3D.list;
+        for (let i = 0; i < cameras3D.length; i++) {
+            cameras3D[i].update(dt);
+        }
         if (this.#onUpdate) {
             this.#onUpdate(this, dt);
         }

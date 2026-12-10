@@ -33,6 +33,12 @@ While the major version is `0`, minor releases may include breaking changes.
   direction. A floor that moves carries the character. `collision.oneWay` makes a 2D solid collider a one-way
   platform, and query options take a `filter` function. The tile platformer example moves its hero with a
   character body.
+- Camera controls (P-05): `BrioOrbitControls` (drag to turn, right-drag to pan, wheel to zoom, optional inertia),
+  `BrioFirstPersonControls` (mouse-look with pointer lock, riding an object at eye height, `forward` / `right` for
+  movement) and `BrioThirdPersonControls` (an arm behind a target that a sphere cast through `game.physics` keeps in
+  front of walls). Call `controls.update(dt)` once per frame. `BrioCamera3D.follow(target, options)` and
+  `shake(intensity, duration)` work like their 2D counterparts; the game updates 3D cameras each frame and gives
+  them `game.random`. The orbit gallery example uses `BrioOrbitControls`.
 
 - Save slots (C-05): `game.saves.save(slot, { label, data })` writes the game world, the active scene, positional
   sounds, the random state, every state store and every participant added with `game.saves.register()` to a

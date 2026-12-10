@@ -958,13 +958,22 @@ P2, L. Depends on P-02.
 
 Accept: a character walks on an imported level mesh.
 
-#### P-05 Camera controllers `[ ]`
+#### P-05 Camera controllers `[~]`
 
 P1, M. Depends on R-01; the third-person arm uses P-02. Design: WP-44.
 
 - `BrioOrbitControls`, `BrioFirstPersonControls`, `BrioThirdPersonControls` (an arm that shortens when a shape cast hits geometry, smoothed with `BrioSpring`); `BrioCamera3D.follow` and `shake`; render-target cameras for minimaps.
 
 Accept: as in WP-44.
+
+Slice 1 done: the three controls in `src/cameras/BrioCameraControls.ts`, `BrioCamera3D.follow` / `shake` / `update` (the game and the active scene update 3D cameras and give them `game.random`), tests in `tests/cameras/BrioCameraControls.test.ts` (orbit input and inertia, pointer-locked look, the arm against a wall and back, a reproducible shake through `game.step`), and the orbit gallery on `BrioOrbitControls` with unchanged golden frames. Decisions taken:
+
+- The controls are written for BrioJS rather than adapted from three.js: they keep yaw, pitch and distance and rebuild the camera from them, so no third-party header is needed.
+- Controls are plain objects updated by the game in `game.update`, once per frame, because they read that frame's mouse movement; replays stay deterministic through `game.step`.
+- The arm returns with exponential smoothing; `BrioSpring` comes with A-09 and can replace it.
+- The shake moves the eye and the target together inside the view matrix, so code reading `camera.position` never sees it.
+
+Slice 2 (open): render-target cameras for minimaps, after render targets (R-01 slice 3).
 
 ### Track C: content flow
 

@@ -2016,6 +2016,10 @@ export class BrioGame {
         for (let i = 0; i < cameras.length; i++) {
             cameras[i].update(deltaTime);
         }
+        const cameras3D = this.#assets.cameras3D.list;
+        for (let i = 0; i < cameras3D.length; i++) {
+            cameras3D[i].update(deltaTime);
+        }
 
         const interpolating = this.#interpolate && this.#fixedTimestep > 0;
         if (interpolating) this.#applyInterpolation();
@@ -2568,7 +2572,7 @@ export class BrioGame {
      * ```
      */
     public addCamera(camera: BrioCamera2D | BrioCamera3D): this {
-        if (camera instanceof BrioCamera2D && !camera.random) camera.random = this.#random;
+        if (!camera.random) camera.random = this.#random;
         if (camera instanceof BrioCamera3D) {
             this.#assets.cameras3D.add(camera);
         } else {
@@ -2881,6 +2885,9 @@ export class BrioGame {
         scene.mount(this.#assetLoaderParam());
         // Scene cameras shake with game.random too, so a fixed seed reproduces them (unless they have their own)
         scene.cameras2D.forEach((camera) => {
+            if (!camera.random) camera.random = this.#random;
+        });
+        scene.cameras3D.forEach((camera) => {
             if (!camera.random) camera.random = this.#random;
         });
         if (this.#activeScene && this.#activeScene !== scene) {
