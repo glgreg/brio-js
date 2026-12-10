@@ -121,7 +121,7 @@ node .keystone/bin/keystone.js stone doctor          # integrity audit; resolve 
 ## Reporting Issues
 
 Use the issue templates on GitHub. A bug report needs the BrioJS version, the browser and operating system, the
-render backend (`game.renderBackend`), the preset (`2d`, `3d` or hybrid) and a minimal reproduction.
+render backend (`game.renderBackend?.backendType`), the preset (`2d`, `3d` or `hybrid`) and a minimal reproduction.
 
 ## License
 
