@@ -8,6 +8,17 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- Physics in the ECS (P-01, first slice): `object.body = new BrioRigidBody(...)` on a `BrioObject2D` or
+  `BrioObject3D` makes the game simulate it in the fixed phase, after `fixedUpdate()`: it integrates gravity, forces
+  and friction, pushes the body out of solid colliders with its `restitution`, and shares the push and an impulse
+  between two moving bodies by mass. Triggers still only raise collision events, and objects without a body are not
+  moved. The body is a view of the object's ECS `rigidBody` slot, so checkpoints, `game.step` replays and saves
+  restore its velocity and settings. A body alone also turns on the default `1/60` fixed step. The step works on
+  the ECS slots and does not allocate per object or per contact (a `physics` scenario of the heap test checks it).
+  `BrioCollision.computeMTV3D()` and `resolveCollision3D()` separate 3D boxes and spheres, `BrioRigidBody.clone()`
+  copies a body, and clones made by `BrioObject2D.clone` / `BrioObject3D.clone` and `game.instantiate()` copy it.
+- `SpatialHash3D`, the new name of the uniform 3D broad-phase grid.
+
 - Save slots (C-05): `game.saves.save(slot, { label, data })` writes the game world, the active scene, positional
   sounds, the random state, every state store and every participant added with `game.saves.register()` to a
   `.briosave` file, and `game.saves.load(slot)` restores it, also after a page reload: objects are matched by name
@@ -157,6 +168,11 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Changed
 
+- Camera culling, the collision event sweep, sprite drawing and `BrioCollision` read the position of a registered
+  2D object from its ECS slot, and their per-frame scratch vectors keep unboxed number fields. With fractional
+  positions (any moving body) these paths allocated about 60 bytes per object per frame in Chromium; they now
+  allocate nothing per object.
+
 - glTF models keep their scene tree (A-02): `BrioModel.instantiate` recreates the node hierarchy, one
   `"<name>/<node>"` object per node with its local transform, instead of baking each mesh's first node into the
   vertices and returning flat `"<name>_part_<i>"` children. Mesh vertices therefore stay in local space. Load with
@@ -201,6 +217,11 @@ While the major version is `0`, minor releases may include breaking changes.
   `game.assets.sprites`, `meshes` and `materials` are `BrioAssetMap`s, still plain `Map`s by name.
 - A bound object keeps `flip`, `castShadow`, `receiveShadow` and its asset ids in its ECS slot; a direct write
   such as `transform.flip.x = true` now also redraws a cached `"static"` layer.
+
+### Deprecated
+
+- `SpatialOctree3D`: use `SpatialHash3D`. The grid is uniform, not an octree; the old name is an alias of the same
+  class and will be removed in a later minor version.
 
 ### Fixed
 

@@ -6,10 +6,12 @@ import { create } from "../math/vec2";
 import { BrioTransform2D } from "./BrioTransform2D";
 import { BrioAssetIdTable } from "../ecs/BrioAssetIdTable";
 import {
+    type ComponentStorage,
     VISUAL_ASSET_OFFSET,
     VISUAL_MATERIAL_OFFSET,
     type VisualSlotOwner,
 } from "../ecs/ComponentStorage";
+import { BrioRigidBody, type BrioRigidBodyState } from "../physics/BrioRigidBody";
 
 /**
  * Dictionary mapping keyboard keys to action callbacks.
@@ -53,8 +55,20 @@ export interface BrioObject2DState {
     readonly tag: string;
     /** A copy of the collider, or `undefined` without one. */
     readonly collision: CollisionType | undefined;
+    /** The rigid body and its gravity, or `undefined` without one (its other values live in the ECS slot). */
+    readonly body?: BrioRigidBodyState;
     /** Subclass state (see `captureExtraState()`). */
     readonly extra: unknown;
+}
+
+/**
+ * The state kept for a rigid body outside the ECS slot (its gravity), or `undefined` without a body.
+ *
+ * @internal
+ */
+export function captureBody(body: BrioRigidBody | undefined): BrioRigidBodyState | undefined {
+    if (!body) return undefined;
+    return { body, gravity: { x: body.gravity.x, y: body.gravity.y, z: body.gravity.z } };
 }
 
 /** Deep copy of a 2D collider (or `undefined`). */
@@ -214,6 +228,11 @@ export class BrioObject2D implements VisualSlotOwner {
     /** Optional 2D collider configuration (`shape`, `colliderType`, `pos`, `size`, `enabled`). */
     public collision?: CollisionType;
 
+    #body: BrioRigidBody | undefined;
+    /** Storage and slot the transform is bound to, so a body attached later binds to the same slot. */
+    #slotStorage: ComponentStorage | undefined;
+    #slotEntity: number = -1;
+
     /**
      * Creates a new `BrioObject2D` entity.
      *
@@ -284,6 +303,61 @@ export class BrioObject2D implements VisualSlotOwner {
     public writeVisualSlot(visual: Uint32Array, offset: number): void {
         visual[offset + VISUAL_ASSET_OFFSET] = this.#spriteId;
         visual[offset + VISUAL_MATERIAL_OFFSET] = 0;
+    }
+
+    /**
+     * Binds the rigid body to the slot the transform was just bound to.
+     *
+     * @internal
+     */
+    public bindSlot(storage: ComponentStorage, entityId: number, adopt: boolean): void {
+        this.#slotStorage = storage;
+        this.#slotEntity = entityId;
+        this.#body?.bindECS(storage, entityId, adopt);
+    }
+
+    /**
+     * Detaches the rigid body from the slot the transform is leaving.
+     *
+     * @internal
+     */
+    public unbindSlot(): void {
+        this.#body?.unbindECS();
+        this.#slotStorage = undefined;
+        this.#slotEntity = -1;
+    }
+
+    /**
+     * Rigid body simulated by the game in the fixed phase, or `undefined` (the default) for an object that only
+     * moves when game code moves it. The game integrates the body (gravity, forces, friction) and pushes it out of
+     * solid colliders, with `restitution` deciding the bounce; trigger colliders only raise collision events.
+     * While the object is registered, the body is a view of its ECS slot, so checkpoints and saves carry it. One
+     * body belongs to one object.
+     *
+     * @example
+     * ```ts
+     * ball.body = new BrioRigidBody({ gravity: { x: 0, y: 980, z: 0 }, restitution: 0.6 });
+     * BrioCollision.addCircle({ object: ball, colliderType: "solid", pos: { x: 0, y: 0 }, size: 16 });
+     * ```
+     */
+    public get body(): BrioRigidBody | undefined {
+        return this.#body;
+    }
+    public set body(body: BrioRigidBody | undefined) {
+        this.#setBody(body, false);
+    }
+
+    /** Attaches `body` (binding it to the current slot; `adopt` reads the slot into it) and releases the old one. */
+    #setBody(body: BrioRigidBody | undefined, adopt: boolean): void {
+        if (body === this.#body) return;
+        body?.attachTo(this);
+        const previous = this.#body;
+        if (previous) {
+            previous.unbindECS();
+            previous.attachTo(undefined);
+        }
+        this.#body = body;
+        if (body && this.#slotStorage) body.bindECS(this.#slotStorage, this.#slotEntity, adopt);
     }
 
     /**
@@ -371,6 +445,7 @@ export class BrioObject2D implements VisualSlotOwner {
         const object = gameObject.createCopy(name);
         BrioObject2D.copyTransform(gameObject, object);
         object.tag = gameObject.tag;
+        object.body = gameObject.#body?.clone();
 
         if (gameObject.collision) {
             switch (gameObject.collision.shape) {
@@ -428,6 +503,7 @@ export class BrioObject2D implements VisualSlotOwner {
             parent: this.transform.parent,
             tag: this.tag,
             collision: copyCollision(this.collision),
+            body: captureBody(this.#body),
             extra: this.captureExtraState(),
         };
     }
@@ -446,6 +522,12 @@ export class BrioObject2D implements VisualSlotOwner {
         if (this.transform.parent !== state.parent) this.transform.parent = state.parent;
         this.tag = state.tag;
         this.collision = copyCollision(state.collision);
+        // A bound object adopts the restored slot; an unbound one binds the body when its transform binds again
+        this.#setBody(state.body?.body, true);
+        if (state.body) {
+            const g = state.body.gravity;
+            state.body.body.gravity.set(g.x, g.y, g.z);
+        }
         this.restoreExtraState(state.extra);
     }
 

@@ -1,5 +1,6 @@
 import { BrioAssetIdTable } from "../ecs/BrioAssetIdTable";
 import {
+    type ComponentStorage,
     VISUAL_ASSET_OFFSET,
     VISUAL_FLAGS_OFFSET,
     VISUAL_MATERIAL_OFFSET,
@@ -8,7 +9,8 @@ import {
 } from "../ecs/ComponentStorage";
 import { CollisionListener, CollisionListeners } from "../physics/BrioCollisionEvents";
 import { Vec3 } from "../math/vec3";
-import { CollisionColliderType } from "./BrioObject2D";
+import { captureBody, CollisionColliderType } from "./BrioObject2D";
+import { BrioRigidBody, type BrioRigidBodyState } from "../physics/BrioRigidBody";
 import { BrioTransform3D } from "./BrioTransform3D";
 
 /**
@@ -45,6 +47,8 @@ export interface BrioObject3DState {
     readonly tag: string;
     /** A copy of the collider, or `undefined` without one. */
     readonly collision: Collision3DType | undefined;
+    /** The rigid body and its gravity, or `undefined` without one (its other values live in the ECS slot). */
+    readonly body?: BrioRigidBodyState;
     /** Child parts at capture time. */
     readonly children: readonly BrioObject3D[];
 }
@@ -195,6 +199,11 @@ export class BrioObject3D implements VisualSlotOwner {
     /** Optional 3D collider configuration. */
     public collision?: Collision3DType;
 
+    #body: BrioRigidBody | undefined;
+    /** Storage and slot the transform is bound to, so a body attached later binds to the same slot. */
+    #slotStorage: ComponentStorage | undefined;
+    #slotEntity: number = -1;
+
     static #emptyInstance?: BrioObject3D;
 
     /**
@@ -277,6 +286,61 @@ export class BrioObject3D implements VisualSlotOwner {
         visual[offset + VISUAL_FLAGS_OFFSET] = this.#flagBits(visual[offset + VISUAL_FLAGS_OFFSET]);
     }
 
+    /**
+     * Binds the rigid body to the slot the transform was just bound to.
+     *
+     * @internal
+     */
+    public bindSlot(storage: ComponentStorage, entityId: number, adopt: boolean): void {
+        this.#slotStorage = storage;
+        this.#slotEntity = entityId;
+        this.#body?.bindECS(storage, entityId, adopt);
+    }
+
+    /**
+     * Detaches the rigid body from the slot the transform is leaving.
+     *
+     * @internal
+     */
+    public unbindSlot(): void {
+        this.#body?.unbindECS();
+        this.#slotStorage = undefined;
+        this.#slotEntity = -1;
+    }
+
+    /**
+     * Rigid body simulated by the game in the fixed phase, or `undefined` (the default). The game integrates the
+     * body and pushes it out of solid `"box"` and `"sphere"` colliders, with `restitution` deciding the bounce.
+     * Only objects registered with the game or a scene are simulated, not child parts. While the object is
+     * registered, the body is a view of its ECS slot, so checkpoints and saves carry it. One body belongs to one
+     * object.
+     *
+     * @example
+     * ```ts
+     * crate.body = new BrioRigidBody({ gravity: { x: 0, y: -9.8, z: 0 }, restitution: 0.2 });
+     * crate.addCollider3D("box", "solid", { x: 0, y: 0, z: 0 }, { x: 1, y: 1, z: 1 });
+     * ```
+     */
+    public get body(): BrioRigidBody | undefined {
+        return this.#body;
+    }
+    public set body(body: BrioRigidBody | undefined) {
+        this.#setBody(body, false);
+    }
+
+    /** Attaches `body` (binding it to the current slot; `adopt` reads the slot into it) and releases the old one. */
+    #setBody(body: BrioRigidBody | undefined, adopt: boolean): void {
+        if (body === this.#body) return;
+        body?.attachTo(this);
+        const previous = this.#body;
+        if (previous) {
+            previous.unbindECS();
+            previous.attachTo(undefined);
+        }
+        this.#body = body;
+        if (body && this.#slotStorage) body.bindECS(this.#slotStorage, this.#slotEntity, adopt);
+    }
+
     #flagBits(current: number): number {
         const shadowBits = VisualFlag.CAST_SHADOW | VisualFlag.RECEIVE_SHADOW;
         return (
@@ -349,6 +413,7 @@ export class BrioObject3D implements VisualSlotOwner {
             source.#transform.depth,
         );
         copy.tag = source.tag;
+        copy.body = source.#body?.clone();
         copy.castShadow = source.castShadow;
         copy.receiveShadow = source.receiveShadow;
         copy.transform.position = {
@@ -413,6 +478,7 @@ export class BrioObject3D implements VisualSlotOwner {
             material: this.#material,
             tag: this.tag,
             collision: copyCollision3D(this.collision),
+            body: captureBody(this.#body),
             children: this.#children.slice(),
         };
     }
@@ -428,6 +494,11 @@ export class BrioObject3D implements VisualSlotOwner {
         this.material = state.material;
         this.tag = state.tag;
         this.collision = copyCollision3D(state.collision);
+        this.#setBody(state.body?.body, true);
+        if (state.body) {
+            const g = state.body.gravity;
+            state.body.body.gravity.set(g.x, g.y, g.z);
+        }
         for (let i = this.#children.length - 1; i >= 0; i--) {
             const child = this.#children[i];
             if (!state.children.includes(child)) this.removeChild(child);

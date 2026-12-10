@@ -18,7 +18,7 @@ const FIXED_BUDGET = 512;
  */
 const PER_OBJECT_BUDGET = 4;
 
-type Scenario = "sprites2d" | "collisions" | "text" | "tilemap" | "boxes3d";
+type Scenario = "sprites2d" | "collisions" | "text" | "tilemap" | "boxes3d" | "physics";
 
 async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number): Promise<number> {
     await page.goto("/e2e/pages/blank.html");
@@ -89,11 +89,36 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                                 size: { x: 16, y: 16 },
                             });
                             object.onCollisionStay(() => {});
+                        } else if (scenario === "physics") {
+                            // Bodies that fall, land on each other and on the floor: every frame integrates and
+                            // separates solid pairs (P-01)
+                            B.BrioCollision.addRectangle({
+                                object,
+                                colliderType: "solid",
+                                pos: { x: 0, y: 0 },
+                                size: { x: 16, y: 16 },
+                            });
+                            object.body = new B.BrioRigidBody({
+                                gravity: { x: 0, y: 600, z: 0 },
+                                restitution: 0.2,
+                            });
                         }
                         ui.addObject(object);
                         out.push(object);
                         moving.push(object);
                     }
+                }
+                if (scenario === "physics") {
+                    const floor = new B.BrioObject2D("floor");
+                    B.BrioCollision.addRectangle({
+                        object: floor,
+                        colliderType: "solid",
+                        pos: { x: 0, y: 0 },
+                        size: { x: 640, y: 20 },
+                    });
+                    floor.transform.position = { x: 0, y: 340 };
+                    ui.addObject(floor);
+                    out.push(floor);
                 }
                 return out as never[];
             });
@@ -102,7 +127,7 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                 for (let i = 0; i < moving.length; i++) {
                     const t = moving[i].transform;
                     if (scenario === "boxes3d") t.rotation.y += 0.01;
-                    else t.position.x = (t.position.x + 1) % 600;
+                    else if (scenario !== "physics") t.position.x = (t.position.x + 1) % 600;
                 }
             };
             (window as unknown as { __run: (n: number) => void }).__run = (n) => {
@@ -153,6 +178,7 @@ test.describe("game loop allocation budget", () => {
         ["text", 5, 100],
         ["tilemap", 2, 40],
         ["boxes3d", 5, 100],
+        ["physics", 10, 200],
     ] as [Scenario, number, number][]) {
         test(`${scenario}: engine garbage does not grow with the object count`, async ({
             page,

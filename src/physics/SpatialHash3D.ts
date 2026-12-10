@@ -6,16 +6,16 @@ import { collectPairs, GridBuckets, SpatialKeys } from "./GridBuckets";
  * Avoids $O(N^2)$ pair checks by hashing 3D bounding volumes into uniform cubic cells of
  * `cellSize` world units; it is the 3D counterpart of `SpatialHash2D`.
  *
- * Despite its name, this is not a hierarchical octree: every cell has the same size and there is
- * no subdivision. The name is kept for backward compatibility.
+ * Every cell has the same size and there is no subdivision (it was named `SpatialOctree3D` before, which is kept as
+ * a deprecated alias).
  *
  * @example
  * ```ts
- * const octree = new SpatialOctree3D(32);
- * const pairs = octree.getPotentialPairs(sceneObjects3D);
+ * const grid = new SpatialHash3D(32);
+ * const pairs = grid.getPotentialPairs(sceneObjects3D);
  * ```
  */
-export class SpatialOctree3D {
+export class SpatialHash3D {
     readonly #cellSize: number = 0;
     readonly #invCellSize: number = 0;
     /** Cells reused between rebuilds (numeric keys, pooled buckets). */
@@ -26,7 +26,7 @@ export class SpatialOctree3D {
     readonly #seenPairs = new Set<number>();
 
     /**
-     * Creates a new `SpatialOctree3D` instance.
+     * Creates a new `SpatialHash3D` instance.
      *
      * @param cellSize Side length of each 3D spatial cell in world units (defaults to `32`)
      */
@@ -112,3 +112,12 @@ export class SpatialOctree3D {
         return collectPairs(this.#cells, this.#indices, this.#seenPairs, out);
     }
 }
+
+/**
+ * Former name of `SpatialHash3D`, which is a uniform grid and not an octree.
+ *
+ * @deprecated Use `SpatialHash3D`; this alias will be removed in a later minor version.
+ */
+export const SpatialOctree3D = SpatialHash3D;
+/** @deprecated Use `SpatialHash3D`. */
+export type SpatialOctree3D = SpatialHash3D;

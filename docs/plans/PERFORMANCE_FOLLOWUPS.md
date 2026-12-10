@@ -42,6 +42,7 @@ Chromium 1.64 (SwiftShader), notebook, 2026-11-05, engine code only:
 | `text` (`BrioText` with outline)                   | 127 B (5)   | 131 B (100)  | 0.04 B           | Passes                     |
 | `tilemap` (one 4x4 map per object)                 | 124 B (2)   | 166 B (40)   | 1.12 B           | Passes with the 4 B budget |
 | `boxes3d` (WebGL2, rotating cubes)                 | 1400 B (5)  | 6410 B (100) | **52.7 B**       | **Fails: P-1**             |
+| `physics` (falling solid bodies on a floor, P-01)  | 433 B (10)  | 171 B (200)  | -1.38 B          | Passes (2026-12-10)        |
 
 The fixed cost of roughly 130 B per frame is V8 boxing floating-point values that cross into the Canvas and
 WebGL APIs (`translate`, `drawImage`, `uniform*`). It does not grow with the scene, so it is accepted and capped.
@@ -75,6 +76,26 @@ section):
 | 12.5 / 24.4    | `BrioVec3` getter, test harness                                                                                           | `rotation.y += 0.01` in the test itself; not engine work.                                                                                                                                                                                                                                                                                                      |
 
 Done when `boxes3d` passes `e2e/heap.spec.ts`: remove its `test.fixme` line.
+
+### P-4: fractional positions boxed by bound vector accessors
+
+**Found on 2026-12-10** with the `physics` scenario, the first one whose positions are fractional (the others move
+by whole pixels, which V8 keeps as small integers). Before the fixes it measured 314 B per added object per frame:
+
+- The own accessors of a bound `BrioVec2` / `BrioVec3` (`x`, `y`, `z`, defined per instance so spreading and deep
+  equality see the components) are not inlined by V8, so every fractional value they read from the ECS buffer is
+  boxed. Prototype getters are inlined, but would change what `{ ...v }` and `toEqual` see. Fixed in the per-object
+  loops instead: `BrioTransform2D.copyPosition` (internal) and `getWorldPosition` read the slot, and culling, the
+  collision event sweep, sprite drawing and `BrioCollision` use them; the physics step reads and writes the slots.
+- Module scratch objects written as `{ x: 0, y: 0 }` (culling, collision sweep, spatial audio) had tagged fields,
+  so each store of a fractional value allocated; they are now `ScratchVec2` instances.
+- `Array.prototype.fill(undefined, 0, n)` on a pooled list made the stores of the next frame allocate; cleared with
+  a loop now.
+- Sort comparators returning a fractional difference were boxed through the shared `sortInPlace`.
+
+Still open: the remaining reads through bound accessors in per-object code (`renderSize` / `size` in
+`BrioCamera2D.isVisible`, `colliderExtent3D`, the 3D compositor), and any game code that reads `position.x` of many
+objects per frame. Done when a 3D physics scenario and a fractional-size 2D scenario pass `e2e/heap.spec.ts`.
 
 ### P-2: frame time not measured
 

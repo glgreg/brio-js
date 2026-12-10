@@ -118,7 +118,7 @@ This file consolidates every feature, bug fix, architectural refactor and perfor
 ### 5.4. Physics and Collisions (`BrioCollision`, `BrioRigidBody`, Broad Phase)
 
 - [x] Implement automatic physical resolution via the _Minimum Translation Vector_ (MTV) for `"solid"` colliders and non-blocking event emission/detection for `"trigger"`
-- [x] Implement `SpatialHash2D` and `SpatialOctree3D` for an automatic broad phase
+- [x] Implement `SpatialHash2D` and `SpatialHash3D` (formerly `SpatialOctree3D`) for an automatic broad phase
 - [x] Implement the optional `BrioRigidBody` component/profile (velocity, acceleration, gravity, mass, friction and restitution)
 
 ### 5.5. Input, Audio, Serialization, Storage and Platform
@@ -285,8 +285,10 @@ This file consolidates every feature, bug fix, architectural refactor and perfor
 
 ### 9.4. 3D Physics
 
-- [ ] 3D collision resolution (today only the `SpatialOctree3D` broad phase and colliders): AABB, sphere, capsule, OBB
-- [ ] 3D `BrioRigidBody` (gravity, mass, friction, restitution) and a character controller (capsule with steps and slopes)
+- [x] 3D collision resolution for AABB and sphere (`BrioCollision.computeMTV3D`, `resolveCollision3D`, and the game's physics step, P-01)
+- [ ] 3D collision resolution for capsule and OBB
+- [x] 3D `BrioRigidBody` (gravity, mass, friction, restitution) stepped by the game (`object.body`, P-01)
+- [ ] A character controller (capsule with steps and slopes, P-03)
 - [ ] Raycast/shapecast in the 2D and 3D world (`world.raycast(origin, dir)`), the basis for shooting, selection and AI
 - [ ] Collision against static meshes (triangle mesh) with a BVH
 - [ ] Simple joints (distance, hinge) as a future phase

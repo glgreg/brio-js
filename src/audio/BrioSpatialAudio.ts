@@ -5,6 +5,7 @@ import type { Vec2 } from "../math/vec2";
 import type { Vec3 } from "../math/vec3";
 import type { Mat4 } from "../math/mat4";
 import { BrioAudioMixer } from "./BrioAudioMixer";
+import { ScratchVec2 } from "../math/scratch";
 
 /**
  * How a positional sound fades and pans. Distances are world units: meters in 3D, world pixels in 2D. Defaults are
@@ -143,8 +144,8 @@ const DEFAULT_MAX_DISTANCE = 10000;
 const DEFAULT_2D_REF_DISTANCE = 100;
 
 /** Scratch storage, so updates do not allocate. */
-const SCRATCH_2D = { x: 0, y: 0 };
-const SCREEN_CENTER = { x: 0, y: 0 };
+const SCRATCH_2D = new ScratchVec2();
+const SCREEN_CENTER = new ScratchVec2();
 
 /**
  * Gain of the Web Audio distance models (Web Audio API, `PannerNode` distance models), used where no

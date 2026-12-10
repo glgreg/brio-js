@@ -241,6 +241,7 @@ export class BrioTransform2D implements Transform2D {
             storage.visual[vis] = this.#visibility ? 1 : 0;
         }
         this.#visualOwner?.writeVisualSlot(storage.visual, storage.getVisualOffset(entityId));
+        this.#visualOwner?.bindSlot?.(storage, entityId, adopt);
         return this;
     }
 
@@ -256,6 +257,7 @@ export class BrioTransform2D implements Transform2D {
      */
     public unbindECS(): this {
         if (!this.#ecsStorage || this.#entityId < 0) return this;
+        this.#visualOwner?.unbindSlot?.();
         const base = this.#ecsStorage.getTransform2DOffset(this.#entityId);
         const buf = this.#ecsStorage.transform2D;
         this.#rotation = buf[base + 12];
@@ -327,6 +329,27 @@ export class BrioTransform2D implements Transform2D {
     }
 
     /**
+     * `transform2D` buffer of the slot this transform is bound to (`undefined` while unbound). The physics step
+     * writes positions here (at `ecsOffset`) and then calls `markDirty()`.
+     *
+     * @internal
+     */
+    public get ecsBuffer(): Float32Array | undefined {
+        return this.#entityId >= 0 ? this.#ecsStorage?.transform2D : undefined;
+    }
+
+    /**
+     * Index of this transform's slot in `ecsBuffer` (`-1` while unbound).
+     *
+     * @internal
+     */
+    public get ecsOffset(): number {
+        return this.#ecsStorage && this.#entityId >= 0
+            ? this.#ecsStorage.getTransform2DOffset(this.#entityId)
+            : -1;
+    }
+
+    /**
      * Local 2D coordinates (`x`, `y`) of the object in pixels.
      *
      * @default { x: 0, y: 0 }
@@ -373,12 +396,33 @@ export class BrioTransform2D implements Transform2D {
         /** World y of the top-left corner. */
         y: number;
     } {
-        out.x = this.#position.x;
-        out.y = this.#position.y;
+        this.copyPosition(out);
         let parent = this.#parent;
         while (parent) {
             parent.#toParentFrame(out);
             parent = parent.#parent;
+        }
+        return out;
+    }
+
+    /**
+     * Writes the local position into `out`. A bound transform is read from its ECS slot directly: the accessors of
+     * a bound `BrioVec2` are not inlined by V8 and box every fractional value they return, so the per-object loops
+     * of the engine (culling, collision events, sprite drawing) read positions through this.
+     *
+     * @param out Receives the local position
+     * @returns `out`
+     * @internal
+     */
+    public copyPosition(out: { x: number; y: number }): { x: number; y: number } {
+        const storage = this.#ecsStorage;
+        if (storage && this.#entityId >= 0) {
+            const base = storage.getTransform2DOffset(this.#entityId);
+            out.x = storage.transform2D[base];
+            out.y = storage.transform2D[base + 1];
+        } else {
+            out.x = this.#position.x;
+            out.y = this.#position.y;
         }
         return out;
     }

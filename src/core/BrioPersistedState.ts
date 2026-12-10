@@ -4,6 +4,7 @@ import type { BrioLayer } from "./BrioLayer";
 import type { BrioTileMap } from "../assets/BrioTileMap";
 import type { CollisionType } from "../objects/BrioObject2D";
 import type { Collision3DType } from "../objects/BrioObject3D";
+import { BrioRigidBody, type BrioRigidBodyState } from "../physics/BrioRigidBody";
 
 /**
  * A world captured for a checkpoint: ECS bytes paired with live object references (the shape of `BrioSceneState`
@@ -32,6 +33,11 @@ export interface CapturedWorld {
     readonly tileMaps: ReadonlyArray<{ map: BrioTileMap; tiles: Uint32Array }>;
 }
 
+/** The part of a rigid body kept outside the ECS slot. */
+export interface PersistedBody {
+    gravity: [number, number, number];
+}
+
 /** A 2D object of a persisted world: its slot and the state kept outside the ECS, with references as names. */
 export interface PersistedObject2D {
     name: string;
@@ -44,6 +50,8 @@ export interface PersistedObject2D {
     parent?: string;
     tag: string;
     collision?: CollisionType;
+    /** The rigid body's gravity, when the object has a body (its other values are in the ECS snapshot). */
+    body?: PersistedBody;
     /** Subclass state (`captureExtraState()`), kept only when it is plain JSON data. */
     extra?: unknown;
 }
@@ -56,6 +64,8 @@ export interface PersistedObject3D {
     material: string;
     tag: string;
     collision?: Collision3DType;
+    /** The rigid body's gravity, when the object has a body. */
+    body?: PersistedBody;
     /** Names of its child parts. */
     children: string[];
 }
@@ -99,6 +109,36 @@ function plainData(value: unknown): unknown {
     }
 }
 
+/** The persisted form of a captured body, or `undefined` without one. */
+function persistBody(state: BrioRigidBodyState | undefined): PersistedBody | undefined {
+    if (!state) return undefined;
+    return { gravity: [state.gravity.x, state.gravity.y, state.gravity.z] };
+}
+
+/**
+ * The body a persisted entry gives `object`: its current body (or a new one when it has none) with the saved
+ * gravity. Nothing is changed on the object here; `restoreState` attaches the body and sets the gravity.
+ */
+function resolveBody(
+    value: unknown,
+    object: BrioObject2D | BrioObject3D,
+    name: string,
+): BrioRigidBodyState | undefined {
+    if (value === undefined) return undefined;
+    const gravity = (value as PersistedBody | null)?.gravity;
+    if (
+        !Array.isArray(gravity) ||
+        gravity.length !== 3 ||
+        !gravity.every((n) => typeof n === "number" && Number.isFinite(n))
+    ) {
+        throw new Error(`Save data is malformed: the body of '${name}' has no valid gravity.`);
+    }
+    return {
+        body: object.body ?? new BrioRigidBody(),
+        gravity: { x: gravity[0], y: gravity[1], z: gravity[2] },
+    };
+}
+
 const bytesOf = (array: Uint32Array): Uint8Array =>
     new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
 
@@ -118,6 +158,7 @@ export function persistWorld(world: CapturedWorld, sections: Uint8Array[]): Pers
         material: entry.state.material,
         tag: entry.state.tag,
         ...(entry.state.collision ? { collision: entry.state.collision } : {}),
+        ...(entry.state.body ? { body: persistBody(entry.state.body) } : {}),
         children: entry.state.children.map((child) => child.name),
     });
 
@@ -137,6 +178,7 @@ export function persistWorld(world: CapturedWorld, sections: Uint8Array[]): Pers
                 ...(parent !== undefined ? { parent } : {}),
                 tag: state.tag,
                 ...(state.collision ? { collision: state.collision } : {}),
+                ...(state.body ? { body: persistBody(state.body) } : {}),
                 ...(extra !== undefined ? { extra } : {}),
             };
         }),
@@ -227,17 +269,21 @@ export function resolveWorld(
     };
     const roots = list<PersistedObject3D>(persisted.objects3D, "objects3D").map(resolve3D);
     const parts = list<PersistedObject3D>(persisted.parts3D, "parts3D").map(resolve3D);
-    const state3D = (entry: PersistedObject3D, name: string): BrioObject3DState => ({
-        mesh: text(entry.mesh, `the mesh of '${name}'`),
-        material: text(entry.material, `the material of '${name}'`),
-        tag: text(entry.tag, `the tag of '${name}'`),
-        collision: entry.collision,
-        children: list<string>(entry.children, `the children of '${name}'`).flatMap((child) => {
-            const part = resolved3D.get(child) ?? lookup.object3D(child);
-            if (!part) warnings.push(`Part '${child}' of '${name}' is missing; left out.`);
-            return part ? [part] : [];
-        }),
-    });
+    const state3D = (entry: PersistedObject3D, object: BrioObject3D): BrioObject3DState => {
+        const name = object.name;
+        return {
+            mesh: text(entry.mesh, `the mesh of '${name}'`),
+            material: text(entry.material, `the material of '${name}'`),
+            tag: text(entry.tag, `the tag of '${name}'`),
+            collision: entry.collision,
+            body: resolveBody(entry.body, object, name),
+            children: list<string>(entry.children, `the children of '${name}'`).flatMap((child) => {
+                const part = resolved3D.get(child) ?? lookup.object3D(child);
+                if (!part) warnings.push(`Part '${child}' of '${name}' is missing; left out.`);
+                return part ? [part] : [];
+            }),
+        };
+    };
 
     const tileMaps = list<{ name: string; tiles: number }>(persisted.tileMaps, "tileMaps").flatMap(
         ({ name, tiles }) => {
@@ -285,6 +331,7 @@ export function resolveWorld(
                     parent,
                     tag: text(entry.tag, `the tag of '${object.name}'`),
                     collision: entry.collision,
+                    body: resolveBody(entry.body, object, object.name),
                     extra: entry.extra,
                 },
             };
@@ -292,12 +339,12 @@ export function resolveWorld(
         objects3D: roots.map(({ entry, object, entityId }) => ({
             object,
             entityId,
-            state: state3D(entry, object.name),
+            state: state3D(entry, object),
         })),
         parts3D: parts.map(({ entry, object, entityId }) => ({
             object,
             entityId,
-            state: state3D(entry, object.name),
+            state: state3D(entry, object),
         })),
         tileMaps,
     };

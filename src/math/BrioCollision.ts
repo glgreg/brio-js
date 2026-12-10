@@ -1,6 +1,8 @@
 import { BrioObject2D, CollisionColliderType } from "../objects/BrioObject2D";
 import { BrioObject3D } from "../objects/BrioObject3D";
 import { Vec2 } from "./index";
+import type { Vec3 } from "./vec3";
+import { ScratchVec2 } from "./scratch";
 
 /**
  * Configuration object for attaching a rectangular AABB collider to a `BrioObject2D`.
@@ -45,16 +47,16 @@ export type CircleCollisionType = {
 };
 
 /** Scratch world positions of the two objects of a 2D test (tests never allocate). */
-const POSITION_A = { x: 0, y: 0 };
-const POSITION_B = { x: 0, y: 0 };
+const POSITION_A = new ScratchVec2();
+const POSITION_B = new ScratchVec2();
 
 /**
  * World-space position of a 2D object: its own `transform.position` for a root, or the position computed through its
  * ancestors (written into `out`) for a child, so a collider attached to a child sits where the child is drawn.
  */
 function positionOf(object: BrioObject2D, out: { x: number; y: number }): { x: number; y: number } {
-    const transform = object.transform;
-    return transform.parent ? transform.getWorldPosition(out) : transform.position;
+    // Copied into the plain `out` so callers read one shape of object, from the ECS slot when bound (no boxing)
+    return object.transform.getWorldPosition(out);
 }
 
 /** A 2D object whose collision mask is set. */
@@ -65,6 +67,15 @@ function vector(out: Vec2 | undefined, x: number, y: number): Vec2 {
     if (out === undefined) return { x, y };
     out.x = x;
     out.y = y;
+    return out;
+}
+
+/** Writes `(x, y, z)` into `out`, or returns a new vector when `out` is not given (`+ 0` turns `-0` into `0`). */
+function vector3(out: Vec3 | undefined, x: number, y: number, z: number): Vec3 {
+    if (out === undefined) return { x: x + 0, y: y + 0, z: z + 0 };
+    out.x = x + 0;
+    out.y = y + 0;
+    out.z = z + 0;
     return out;
 }
 
@@ -442,6 +453,154 @@ export class BrioCollision {
             aMaxZ <= bMinZ ||
             bMaxZ <= aMinZ
         );
+    }
+
+    /**
+     * Computes the Minimum Translation Vector (MTV) that pushes `one` out of `two` for 3D colliders (box vs box,
+     * sphere vs sphere, and sphere vs box in either order). Boxes are axis-aligned at `transform.position +
+     * collision.pos`, as in `isColliding3D`. A box pair pushes along the axis of least overlap; a sphere inside a
+     * box leaves through the nearest face. Touching shapes yield a zero-length MTV.
+     *
+     * @param one Moving or primary `BrioObject3D`
+     * @param two Obstacle or secondary `BrioObject3D`
+     * @param out Optional destination vector, so per-step resolution does not allocate (left unchanged when the
+     * objects do not overlap)
+     * @returns Translation `{ x, y, z }` to apply to `one` (`out` when given), or `null` if not overlapping
+     * @example
+     * ```ts
+     * const mtv = BrioCollision.computeMTV3D(crate, floor);
+     * if (mtv) crate.transform.position.y += mtv.y;
+     * ```
+     */
+    public static computeMTV3D(one: BrioObject3D, two: BrioObject3D, out?: Vec3): Vec3 | null {
+        const c1 = one.collision;
+        const c2 = two.collision;
+        if (!c1 || !c2 || !c1.enabled || !c2.enabled) return null;
+        const p1 = one.transform.position;
+        const p2 = two.transform.position;
+
+        if (c1.shape === "sphere" && c2.shape === "sphere") {
+            const r1 = c1.size.x * 0.5;
+            const r2 = c2.size.x * 0.5;
+            const dx = p1.x + c1.pos.x + r1 - (p2.x + c2.pos.x + r2);
+            const dy = p1.y + c1.pos.y + r1 - (p2.y + c2.pos.y + r2);
+            const dz = p1.z + c1.pos.z + r1 - (p2.z + c2.pos.z + r2);
+            const dist = Math.hypot(dx, dy, dz);
+            const overlap = r1 + r2 - dist;
+            if (overlap < 0) return null;
+            if (dist === 0) return vector3(out, overlap, 0, 0);
+            const k = overlap / dist;
+            return vector3(out, dx * k, dy * k, dz * k);
+        }
+
+        if (c1.shape === "sphere" || c2.shape === "sphere") {
+            const sphereIsOne = c1.shape === "sphere";
+            const sc = sphereIsOne ? c1 : c2;
+            const bc = sphereIsOne ? c2 : c1;
+            const sp = sphereIsOne ? p1 : p2;
+            const bp = sphereIsOne ? p2 : p1;
+            const r = sc.size.x * 0.5;
+            const cx = sp.x + sc.pos.x + r;
+            const cy = sp.y + sc.pos.y + r;
+            const cz = sp.z + sc.pos.z + r;
+            const minX = bp.x + bc.pos.x;
+            const minY = bp.y + bc.pos.y;
+            const minZ = bp.z + bc.pos.z;
+            const maxX = minX + bc.size.x;
+            const maxY = minY + bc.size.y;
+            const maxZ = minZ + bc.size.z;
+
+            const dx = cx - Math.max(minX, Math.min(cx, maxX));
+            const dy = cy - Math.max(minY, Math.min(cy, maxY));
+            const dz = cz - Math.max(minZ, Math.min(cz, maxZ));
+            const dist = Math.hypot(dx, dy, dz);
+            if (dist > r) return null;
+
+            let nx = 0;
+            let ny = 0;
+            let nz = 0;
+            let depth: number;
+            if (dist > 0) {
+                // Center outside the box: push along the closest-point normal
+                nx = dx / dist;
+                ny = dy / dist;
+                nz = dz / dist;
+                depth = r - dist;
+            } else {
+                // Center inside the box: leave through the nearest face
+                const faces = [cx - minX, maxX - cx, cy - minY, maxY - cy, cz - minZ, maxZ - cz];
+                let face = 0;
+                for (let i = 1; i < 6; i++) if (faces[i] < faces[face]) face = i;
+                const sign = face % 2 === 0 ? -1 : 1;
+                if (face < 2) nx = sign;
+                else if (face < 4) ny = sign;
+                else nz = sign;
+                depth = faces[face] + r;
+            }
+            // Moves `one`: away from the box when `one` is the sphere, toward it otherwise
+            const push = sphereIsOne ? depth : -depth;
+            return vector3(out, nx * push, ny * push, nz * push);
+        }
+
+        const ax = p1.x + c1.pos.x;
+        const ay = p1.y + c1.pos.y;
+        const az = p1.z + c1.pos.z;
+        const bx = p2.x + c2.pos.x;
+        const by = p2.y + c2.pos.y;
+        const bz = p2.z + c2.pos.z;
+        const left = ax + c1.size.x - bx;
+        const right = bx + c2.size.x - ax;
+        const down = ay + c1.size.y - by;
+        const up = by + c2.size.y - ay;
+        const back = az + c1.size.z - bz;
+        const front = bz + c2.size.z - az;
+        if (left < 0 || right < 0 || down < 0 || up < 0 || back < 0 || front < 0) return null;
+
+        const mx = left < right ? -left : right;
+        const my = down < up ? -down : up;
+        const mz = back < front ? -back : front;
+        const axm = Math.abs(mx);
+        const aym = Math.abs(my);
+        const azm = Math.abs(mz);
+        if (axm <= aym && axm <= azm) return vector3(out, mx, 0, 0);
+        if (aym <= azm) return vector3(out, 0, my, 0);
+        return vector3(out, 0, 0, mz);
+    }
+
+    /**
+     * Resolves physical penetration between two 3D objects when both colliders are `"solid"`, moving only `mover`
+     * (the 3D counterpart of `resolveCollision`). Pass the returned MTV to `BrioRigidBody.applyCollisionResponse` to
+     * update the mover's velocity.
+     *
+     * @param mover `BrioObject3D` whose position is adjusted
+     * @param obstacle Solid obstacle `BrioObject3D`
+     * @param out Optional destination vector for the MTV (not the mover's own `transform.position`)
+     * @returns Applied MTV `{ x, y, z }` (`out` when given), or `null` if no solid collision occurred
+     * @example
+     * ```ts
+     * const mtv = BrioCollision.resolveCollision3D(crate, floor);
+     * if (mtv) crate.body?.applyCollisionResponse(mtv);
+     * ```
+     */
+    public static resolveCollision3D(
+        mover: BrioObject3D,
+        obstacle: BrioObject3D,
+        out?: Vec3,
+    ): Vec3 | null {
+        if (!mover.collision || !obstacle.collision) return null;
+        if (
+            mover.collision.colliderType !== "solid" ||
+            obstacle.collision.colliderType !== "solid"
+        ) {
+            return null;
+        }
+        const mtv = this.computeMTV3D(mover, obstacle, out);
+        if (!mtv) return null;
+        const position = mover.transform.position;
+        position.x += mtv.x;
+        position.y += mtv.y;
+        position.z += mtv.z;
+        return mtv;
     }
 
     /**

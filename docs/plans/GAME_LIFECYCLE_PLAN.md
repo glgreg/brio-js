@@ -85,7 +85,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-43 canvas scaling | DPR and `"fit"` done; integer scale and render scale open | Q-01 |
 | WP-44 camera controllers | Pointer Lock done; controllers, follow, shake, render-target camera open | P-05 |
 | WP-45 input | Input map, injection and virtual controls done | U-02 for canvas-widget controls |
-| WP-46 physics | Open (D-21) | P-01 to P-04 |
+| WP-46 physics | Bodies in the `rigidBody` buffer and the fixed-phase step done (P-01 slice 1); colliders in the buffer, queries, controller open | P-01 to P-04 |
 | WP-47 spatial audio | Positional audio (S-01), music (S-03) and the voice budget with custom buses (S-02) done; effects open | S-04 |
 | WP-48 profiler | Stats overlay, profiler, GPU timer, wireframe and bounds views and frame capture done (X-01); the other views come with their packages | X-01 |
 | WP-49 to WP-51 demos | Lantern Courtyard and the showcase games exist; the three target demos do not | X-04 |
@@ -892,13 +892,22 @@ Accept: entering a zone ramps the send; an occluder between listener and emitter
 
 ### Track P: physics, queries, controllers
 
-#### P-01 Physics in the ECS `[ ]`
+#### P-01 Physics in the ECS `[~]`
 
 P1, L. Depends on F-04. Design: WP-46, first half. Fixes D-21.
 
 - Colliders and bodies in the `collider` and `rigidBody` buffers with facades as views; a physics system in the fixed phase; solid pairs resolved; trigger and collision events from a persistent pair set; numeric broad-phase keys; rename `SpatialOctree3D` with a deprecated alias.
 
 Accept: as in WP-46; determinism through snapshots.
+
+Slice 1 done: `object.body` (opt-in `BrioRigidBody`) is a view of the `rigidBody` slot, bound through the transforms' `bindSlot` / `unbindSlot` owner hooks; the game runs one physics step per fixed step after the game's fixed code (integrate, solid pairs through a sort-and-sweep along X over the ECS slots without allocating, checked by the `physics` scenario of `e2e/heap.spec.ts`; a static obstacle takes no push, two dynamic bodies share the push by inverse mass and exchange an impulse); `computeMTV3D` / `resolveCollision3D` for boxes and spheres; `SpatialHash3D` with `SpatialOctree3D` as a deprecated alias; checkpoints and saves carry bodies (determinism test through checkpoints). Collision events with a persistent pair set and numeric broad-phase keys were already in place. Decisions taken:
+
+- The stride stays at 10 floats, as the study planned: gravity is a setting of the body, kept in the facade and in `captureState()` / the save document, not simulated state in the slot.
+- One pass of pairwise separation per step, in sweep order (stable for equal edges), without iterations: it is deterministic and cheap, and stacking is not a target class need. A solver stays out of scope (study, WP-46).
+- The step runs over registered roots only (not 3D child parts), with local positions, like `resolveCollision`.
+- `ComponentStorage.boundBodies` decides whether the step runs, so games without bodies pay nothing.
+
+Slice 2 (open): colliders as views of the `collider` buffer, so snapshots carry them and the step reads one buffer; bodies setting `ComponentMask.RIGIDBODY` through the world so systems can query them; the step driven from `world.query` instead of the object lists.
 
 #### P-02 Queries `[ ]`
 

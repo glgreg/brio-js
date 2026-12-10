@@ -4,7 +4,7 @@ import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { BrioCollision } from "../../src/math/BrioCollision";
 import { BrioRigidBody } from "../../src/physics/BrioRigidBody";
 import { SpatialHash2D } from "../../src/physics/SpatialHash2D";
-import { SpatialOctree3D } from "../../src/physics/SpatialOctree3D";
+import { SpatialHash3D } from "../../src/physics/SpatialHash3D";
 
 describe("Spatial grids dedupe pairs by identity", () => {
     it("SpatialHash2D keeps every pair of same-named objects", () => {
@@ -37,8 +37,8 @@ describe("Spatial grids dedupe pairs by identity", () => {
         expect(grid.getPotentialPairs([a, b])).toEqual([[a, b]]);
     });
 
-    it("SpatialOctree3D keeps every pair of same-named objects", () => {
-        const grid = new SpatialOctree3D(32);
+    it("SpatialHash3D keeps every pair of same-named objects", () => {
+        const grid = new SpatialHash3D(32);
         const a = new BrioObject3D("obj_dup");
         a.addCollider3D("box", "solid", { x: 0, y: 0, z: 0 }, { x: 10, y: 10, z: 10 });
         const b = new BrioObject3D("obj_dup");

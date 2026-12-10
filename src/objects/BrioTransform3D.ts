@@ -190,6 +190,7 @@ export class BrioTransform3D implements Transform3D, TransformNode3D {
         }
         this.#visualOwner?.writeVisualSlot(storage.visual, storage.getVisualOffset(entityId));
         this.#attachHierarchy(storage, entityId);
+        this.#visualOwner?.bindSlot?.(storage, entityId, adopt);
         return this;
     }
 
@@ -253,6 +254,7 @@ export class BrioTransform3D implements Transform3D, TransformNode3D {
      */
     public unbindECS(): this {
         if (!this.#ecsStorage || this.#entityId < 0) return this;
+        this.#visualOwner?.unbindSlot?.();
         const base = this.#ecsStorage.getTransform3DOffset(this.#entityId);
         const buf = this.#ecsStorage.transform3D;
         this.#opacity = buf[base + 13];
@@ -280,6 +282,37 @@ export class BrioTransform3D implements Transform3D, TransformNode3D {
      */
     public attachVisualOwner(owner: VisualSlotOwner): void {
         this.#visualOwner = owner;
+    }
+
+    /**
+     * `transform3D` buffer of the slot this transform is bound to (`undefined` while unbound). The physics step
+     * writes positions here (at `ecsOffset`) and then calls `positionWritten()`.
+     *
+     * @internal
+     */
+    public get ecsBuffer(): Float32Array | undefined {
+        return this.#entityId >= 0 ? this.#ecsStorage?.transform3D : undefined;
+    }
+
+    /**
+     * Index of this transform's slot in `ecsBuffer` (`-1` while unbound).
+     *
+     * @internal
+     */
+    public get ecsOffset(): number {
+        return this.#ecsStorage && this.#entityId >= 0
+            ? this.#ecsStorage.getTransform3DOffset(this.#entityId)
+            : -1;
+    }
+
+    /**
+     * Invalidates the matrices after a direct write of the position into `ecsBuffer`, as a write through
+     * `position` would.
+     *
+     * @internal
+     */
+    public positionWritten(): void {
+        this.#markLocalDirty();
     }
 
     /**

@@ -4,7 +4,7 @@ import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { collectPairs, GridBuckets, SpatialKeys } from "../../src/physics/GridBuckets";
 import { SpatialHash2D } from "../../src/physics/SpatialHash2D";
-import { SpatialOctree3D } from "../../src/physics/SpatialOctree3D";
+import { SpatialHash3D } from "../../src/physics/SpatialHash3D";
 
 /** The grids before cell reuse: string keys, fresh buckets and a fresh pair list on every call. */
 function referencePairs2D(
@@ -284,9 +284,9 @@ describe("spatial grids with reused cells", () => {
         expect(grid.queryNear(player)).toEqual([]);
     });
 
-    it("SpatialOctree3D returns the same pairs, in the same order, as fresh string-keyed cells", () => {
+    it("SpatialHash3D returns the same pairs, in the same order, as fresh string-keyed cells", () => {
         const random = new BrioRandom(11);
-        const grid = new SpatialOctree3D(32);
+        const grid = new SpatialHash3D(32);
         const scratch: [BrioObject3D, BrioObject3D][] = [];
         const scenes = [
             scene3D(random, 80, 200),

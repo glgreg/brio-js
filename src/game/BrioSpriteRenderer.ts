@@ -5,6 +5,7 @@ import type { BrioTransform2D } from "../objects/BrioTransform2D";
 import { BrioText } from "../objects/BrioText";
 import { Vec2 } from "../math/index";
 import { BrioAssetManager } from "./BrioAssetManager";
+import { ScratchVec2 } from "../math/scratch";
 
 /**
  * Screen anchor positions for the debug FPS counter overlay.
@@ -24,6 +25,9 @@ export type CanvasFPSPosition =
     | "right-top"
     | "right-center"
     | "right-bottom";
+
+/** Scratch local position of the sprite being drawn (read from the ECS slot without boxing). */
+const SPRITE_POSITION = new ScratchVec2();
 
 /**
  * Applies the child frame of `transform` and of all its ancestors to `ctx`, root first: translation, rotation and
@@ -193,7 +197,7 @@ export class BrioSpriteRenderer {
         const offsetX = flip.x ? renderWidth * gameScale : 0;
         const offsetY = flip.y ? renderHeight * gameScale : 0;
 
-        const position = transform.position;
+        const position = transform.copyPosition(SPRITE_POSITION);
         const rawTx = position.x * gameScale + offsetX;
         const rawTy = position.y * gameScale + offsetY;
 
