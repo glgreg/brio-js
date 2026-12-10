@@ -1,4 +1,5 @@
 import { BrioObject3D } from "../objects/BrioObject3D";
+import { collectPairs, GridBuckets, SpatialKeys } from "./GridBuckets";
 
 /**
  * Uniform 3D spatial hash grid for broadphase partitioning of `BrioObject3D` colliders.
@@ -17,7 +18,8 @@ import { BrioObject3D } from "../objects/BrioObject3D";
 export class SpatialOctree3D {
     readonly #cellSize: number = 0;
     readonly #invCellSize: number = 0;
-    readonly #cells = new Map<string, BrioObject3D[]>();
+    /** Cells reused between rebuilds (numeric keys, pooled buckets). */
+    readonly #cells = new GridBuckets<BrioObject3D>();
     /** Insertion index of each object since the last `clear()`, used for identity-based pair keys. */
     readonly #indices = new Map<BrioObject3D, number>();
     /** Numeric pair keys already emitted by `getPotentialPairs`; reused between calls. */
@@ -42,7 +44,7 @@ export class SpatialOctree3D {
      * Clears all 3D spatial cells.
      */
     public clear(): void {
-        this.#cells.clear();
+        this.#cells.reset();
         this.#indices.clear();
     }
 
@@ -70,16 +72,11 @@ export class SpatialOctree3D {
         const z0 = Math.floor(minZ * this.#invCellSize);
         const z1 = Math.floor((minZ + sz) * this.#invCellSize);
 
+        const cells = this.#cells;
         for (let cx = x0; cx <= x1; cx++) {
             for (let cy = y0; cy <= y1; cy++) {
                 for (let cz = z0; cz <= z1; cz++) {
-                    const key = `${cx},${cy},${cz}`;
-                    let bucket = this.#cells.get(key);
-                    if (!bucket) {
-                        bucket = [];
-                        this.#cells.set(key, bucket);
-                    }
-                    bucket.push(object);
+                    cells.add(SpatialKeys.cell3D(cx, cy, cz), object);
                 }
             }
         }
@@ -88,12 +85,23 @@ export class SpatialOctree3D {
     /**
      * Partitions `objects` and returns all unique candidate 3D collision pairs `[a, b]`.
      * Pairs are deduplicated by object identity, so objects that share a `name` are still paired.
-     * The grid is cleared and rebuilt on every call.
+     * The grid is cleared and rebuilt on every call; its cells and buckets are reused, so a rebuild per frame does
+     * not allocate once they exist (pass `out` to reuse the pair list too).
      *
      * @param objects Iterable collection of `BrioObject3D` instances
-     * @returns Array of unique candidate `[BrioObject3D, BrioObject3D]` pairs
+     * @param out Optional destination list: its tuples are overwritten in place and it is truncated to the pair
+     * count, so do not keep its tuples across calls
+     * @returns Array of unique candidate `[BrioObject3D, BrioObject3D]` pairs (`out` when given)
+     * @example
+     * ```ts
+     * const scratch: [BrioObject3D, BrioObject3D][] = [];
+     * const pairs = octree.getPotentialPairs(sceneObjects3D, scratch);
+     * ```
      */
-    public getPotentialPairs(objects: Iterable<BrioObject3D>): [BrioObject3D, BrioObject3D][] {
+    public getPotentialPairs(
+        objects: Iterable<BrioObject3D>,
+        out: [BrioObject3D, BrioObject3D][] = [],
+    ): [BrioObject3D, BrioObject3D][] {
         this.clear();
         for (const obj of objects) {
             if (obj.collision && obj.collision.enabled) {
@@ -101,32 +109,6 @@ export class SpatialOctree3D {
             }
         }
 
-        const seen = this.#seenPairs;
-        const indices = this.#indices;
-        const count = indices.size;
-        seen.clear();
-        const pairs: [BrioObject3D, BrioObject3D][] = [];
-
-        for (const bucket of this.#cells.values()) {
-            const len = bucket.length;
-            if (len < 2) continue;
-
-            for (let i = 0; i < len; i++) {
-                for (let j = i + 1; j < len; j++) {
-                    const a = bucket[i];
-                    const b = bucket[j];
-                    if (a === b) continue;
-                    // Identity-based key: objects sharing a name still yield distinct pairs.
-                    const ia = indices.get(a)!;
-                    const ib = indices.get(b)!;
-                    const key = ia < ib ? ia * count + ib : ib * count + ia;
-                    if (!seen.has(key)) {
-                        seen.add(key);
-                        pairs.push([a, b]);
-                    }
-                }
-            }
-        }
-        return pairs;
+        return collectPairs(this.#cells, this.#indices, this.#seenPairs, out);
     }
 }
