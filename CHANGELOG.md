@@ -8,6 +8,14 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- Save slots (C-05): `game.saves.save(slot, { label, data })` writes the game world, the active scene, positional
+  sounds, the random state, every state store and every participant added with `game.saves.register()` to a
+  `.briosave` file, and `game.saves.load(slot)` restores it, also after a page reload: objects are matched by name
+  in the rebuilt game, and objects that no longer exist are recreated and listed in the result's `warnings`.
+  `configure({ version, migrate, storage })` versions saves and migrates older ones in order; saves from a newer
+  version are refused. `list()`, `has()`, `delete()`, `export()` and `import()` manage slots and files. A corrupt or
+  foreign file, or a world that does not fit the game, is rejected with `BrioSaveFileError` or an `Error` before
+  anything changes. `BrioSerializer.validateSnapshot()` runs the restore checks without restoring.
 - glTF scene tree (A-02): `ParsedModelData.nodes` lists a model's nodes (parent, translation, rotation, scale, meshes,
   skin, joint) and `BrioModel.nodes` exposes them. Meshes are shared by every node that draws them, and joints become
   objects only when they lead to a mesh or a non-joint node. `bake: true` (`GLTFLoadOptions`, accepted by

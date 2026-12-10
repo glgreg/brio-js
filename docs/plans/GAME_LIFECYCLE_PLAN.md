@@ -59,7 +59,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-03, WP-05 | Done (D-01, D-04, D-06, D-12, D-14, D-18, D-19, D-20) | None |
 | WP-04 glTF accessors | Done (D-02) | A-01 |
 | WP-07, WP-08, WP-09 ECS groundwork | Done | F-04 |
-| WP-10 snapshot with name table | Format v3 exists; restore after reload open (D-17) | C-05 |
+| WP-10 snapshot with name table | Format v3 exists; restore after reload done through the save name table (C-05) | C-05 |
 | WP-11 contract v2 | Open | R-01 |
 | WP-12 culling | Sphere culling done; layer masks open | R-10 |
 | WP-13 mesh and texture v2 | Only `filter` and `wrap` | R-02 |
@@ -75,7 +75,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-24 to WP-28 animation | Scene tree done (A-02); skinning, clips and state machines open | A-02 to A-06 |
 | WP-29 tweens, sprite animator | Done (D-13); state machine with WP-27 | T-06 |
 | WP-30 asset manager | `unloadAsset`, progress and reference counting on scene removal exist | C-01 |
-| WP-31 to WP-34 scenes, storage, saves | Storage v2 (D-15, D-16) and state stores (U-01) done; scenes and saves open | C-02, C-03, C-05 |
+| WP-31 to WP-34 scenes, storage, saves | Storage v2 (D-15, D-16), state stores (U-01) and saves (C-05) done; scenes open | C-02, C-03, C-05 |
 | WP-35, WP-36 GPU 2D, 2D visuals | Open | T-01, T-02 |
 | WP-37 text | `BrioText` done; `FontFace` loading and bitmap fonts open | T-02 |
 | WP-38 tile maps | Chunks and Tiled import done; flips, animated tiles, several tilesets open (`ROADMAP.md`) | T-02 |
@@ -967,7 +967,7 @@ Done: `src/storage/BrioStorage.ts`, `BrioStorageErrors.ts`, `BrioOPFSStorage.ts`
 - OPFS writes use `createWritable()`, whose swap file replaces the target only on `close()`; that is the temp-file-and-rename behavior without a second file. Where the page cannot create writables (some Safari versions allow them only in workers), `opfs` uses the namespace's `db`.
 - Requests that hit `blocked` keep waiting; engine connections close on `versionchange`, so engine tabs do not block each other.
 
-#### C-05 Saves `[ ]`
+#### C-05 Saves `[x]`
 
 P1, M. Depends on C-04, F-04, U-01. Design: WP-34 and WP-10. Fixes D-17.
 
@@ -975,6 +975,13 @@ P1, M. Depends on C-04, F-04, U-01. Design: WP-34 and WP-10. Fixes D-17.
 - State stores, animator state, dialogue position and emitter state are included.
 
 Accept: as in WP-34 and WP-10.
+
+Done on 2026-12-10: `game.saves` (slots, `configure({ version, migrate, storage })`, `register()` participants, `list`, `has`, `delete`, `export`, `import`, `readBytes`, `loadBytes`) over the `.briosave` container (`src/storage/BrioSaveFile.ts`, CRC32). Acceptance: `tests/game/BrioSaves.test.ts` covers the round trip, a reload into a freshly built game, migration, a corrupted file and a world that does not fit; `e2e/saves.spec.ts` saves in Chromium, reloads the page and gets the same frame back, through OPFS. Decisions taken here:
+
+- The name table lives in the save document, not in snapshot format v3: objects, parents, layers, parts and tile maps are named there (`src/core/BrioPersistedState.ts`), and the snapshot keeps its format, so checkpoints pay nothing for it. A later format version can still embed it if snapshots need to travel alone.
+- Objects that a reloaded game does not create again are recreated as plain `BrioObject2D` / `BrioObject3D` with their saved assets and reported in `warnings`; subclass state is saved only when it is plain JSON data.
+- Migrators rewrite only the game-owned part (`data`, `stores`, `participants`); world data is versioned by the engine.
+- The dialogue position is saved through `game.saves.register("dialogue", { save: () => dialogue.save(), load })`, not automatically, because a game may run several dialogues. Animator state joins with A-04, which creates the animator. Autosave rotation is left to game code (`list()` gives the slots by date).
 
 #### C-06 Scene documents `[ ]`
 

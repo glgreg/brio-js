@@ -80,6 +80,10 @@ _Avoid_: Cache, Dump, StringifiedState
 An in-memory capture of a game or scene: its **Snapshot** bytes plus what lives outside the ECS (each object's sprite, flip, parent, tag, collider and text, 3D parts, tile map contents, the `game.random` state, positional sounds), restored by `restoreCheckPoint()` and used by `restart()`.
 _Avoid_: Save (for the in-memory capture), Savepoint
 
+**Save (`game.saves`)**:
+A **Checkpoint** written to storage as a `.briosave` file in a named slot, with the state stores and registered participants, so it can be restored after a page reload. Objects are recorded by name and matched to the live objects of the rebuilt game.
+_Avoid_: Savegame, Save state, Persisted checkpoint
+
 **Storage Tier**:
 One place `BrioStorage` keeps data: `state` (memory), `session`, `local` (Web Storage), `db` (IndexedDB), `opfs` (origin private file system) or `file` (user-visible files).
 _Avoid_: Backend, Store (for the tier itself)
