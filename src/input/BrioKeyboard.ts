@@ -361,14 +361,14 @@ export class BrioKeyboard {
      *
      * @example
      * ```ts
-     * game.keyboard.removeListener();
+     * game.keyboard.detach();
      * game.keyboard.attach();
      * ```
      */
     public attach(): void {
         if (this.#attached || typeof window === "undefined") return;
         const previous = BrioKeyboard.#activeByState.get(this.#keyboardState);
-        if (previous && previous !== this) previous.removeListener();
+        if (previous && previous !== this) previous.detach();
 
         window.addEventListener("keydown", this.#onKeyDown);
         window.addEventListener("keyup", this.#onKeyUp);
@@ -382,15 +382,25 @@ export class BrioKeyboard {
     }
 
     /**
+     * Same as `detach()`.
+     *
+     * @deprecated Use `detach()`, the counterpart of `attach()` and `isAttached`; `removeListener()` reads like
+     * removing one event listener and will be removed before 1.0.
+     */
+    public removeListener(): void {
+        this.detach();
+    }
+
+    /**
      * Removes the `keydown`, `keyup`, `blur` and `visibilitychange` listeners. Idempotent.
      *
      * @example
      * ```ts
      * game.useKeyboard();
-     * game.keyboard.removeListener();
+     * game.keyboard.detach();
      * ```
      */
-    public removeListener(): void {
+    public detach(): void {
         if (!this.#attached) return;
         window.removeEventListener("keydown", this.#onKeyDown);
         window.removeEventListener("keyup", this.#onKeyUp);

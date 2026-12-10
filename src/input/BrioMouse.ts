@@ -415,14 +415,14 @@ export class BrioMouse {
      *
      * @example
      * ```ts
-     * game.mouse.removeListener();
+     * game.mouse.detach();
      * game.mouse.attach();
      * ```
      */
     public attach(): void {
         if (this.#attached) return;
         const previous = BrioMouse.#activeByTarget.get(this.#target);
-        if (previous && previous !== this) previous.removeListener();
+        if (previous && previous !== this) previous.detach();
 
         this.#target.addEventListener("mousemove", this.#onMouseMove as EventListener);
         this.#target.addEventListener("mousedown", this.#onMouseDown as EventListener);
@@ -441,15 +441,25 @@ export class BrioMouse {
     }
 
     /**
+     * Same as `detach()`.
+     *
+     * @deprecated Use `detach()`, the counterpart of `attach()` and `isAttached`; `removeListener()` reads like
+     * removing one event listener and will be removed before 1.0.
+     */
+    public removeListener(): void {
+        this.detach();
+    }
+
+    /**
      * Detaches all DOM event listeners registered by this `BrioMouse` instance and rejects a pending
      * `requestPointerLock()`. Idempotent. An active pointer lock is left alone (`exitPointerLock()` ends it).
      *
      * @example
      * ```ts
-     * game.mouse.removeListener();
+     * game.mouse.detach();
      * ```
      */
-    public removeListener(): void {
+    public detach(): void {
         if (!this.#attached) return;
         this.#target.removeEventListener("mousemove", this.#onMouseMove as EventListener);
         this.#target.removeEventListener("mousedown", this.#onMouseDown as EventListener);
