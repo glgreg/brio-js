@@ -229,6 +229,12 @@ export function parseOBJGeometry(objText: string, options: OBJGeometryOptions): 
         let previous = addFaceVertex(tokens[2]);
         // Polygon fan triangulation (3 vertices = 1 triangle, 4 vertices = 2 triangles, ...)
         for (let t = 3; t < tokens.length; t++) {
+            // Reused vertices add indices without adding vertices, so indices are capped on their own
+            if (current.indices.length + 3 > maxComponents) {
+                throw new ModelLimitError(
+                    `OBJ group '${current.group}' decodes more than ${maxComponents} indices.`,
+                );
+            }
             const next = addFaceVertex(tokens[t]);
             current.indices.push(first, previous, next);
             previous = next;

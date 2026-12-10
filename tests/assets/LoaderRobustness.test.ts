@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { OBJLoader } from "../../src/assets/loaders/OBJLoader";
-import { configureModelLoaderLimits } from "../../src/assets/loaders/limits";
+import { configureModelLoaderLimits, ModelLimitError } from "../../src/assets/loaders/limits";
 import { GLBLoader } from "../../src/assets/loaders/GLBLoader";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { packBuffers } from "../helpers/glb";
@@ -121,5 +121,19 @@ describe("Model loader correctness", () => {
         const p = GLBLoader.extractModelData(plain.json, plain.bin, "m");
         expect(Array.from(p.meshes[0].indices)).toEqual([0, 1, 2, 1, 3, 2]);
         expect(p.warnings).toEqual([]);
+    });
+
+    it("caps the triangle indices of an OBJ group, not only its vertices", () => {
+        // Faces that reuse three vertices add indices without adding vertices: a polygon line such as
+        // "f 1 2 3 1 2 3 ..." decodes three indices per two bytes of text
+        configureModelLoaderLimits({ maxAccessorComponents: 30 });
+        const faces = new Array(20).fill("f 1 2 3").join("\n");
+        const obj = `v 0 0 0\nv 1 0 0\nv 0 1 0\n${faces}`;
+        expect(() => BrioMesh.fromOBJ("m", obj)).toThrow(ModelLimitError);
+        expect(() => OBJLoader.parse(obj, undefined, "m")).toThrow(/indices/);
+
+        // Within the limit the same file loads
+        configureModelLoaderLimits({ maxAccessorComponents: 60 });
+        expect(BrioMesh.fromOBJ("m", obj).indices.length).toBe(60);
     });
 });
