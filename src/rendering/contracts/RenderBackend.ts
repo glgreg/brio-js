@@ -15,13 +15,17 @@ export const SHADOW_RECEIVE = 2;
  * Camera-dependent values of one 3D pass (`RenderBackend.setPassParameters()`).
  */
 export interface RenderPassParameters {
-    /** Camera world position. */
+    /** Camera world position, X (`BrioCamera3D.position`). */
     cameraX: number;
+    /** Camera world position, Y. */
     cameraY: number;
+    /** Camera world position, Z. */
     cameraZ: number;
-    /** Point the camera looks at: the center of the directional shadow box. */
+    /** Point the camera looks at (`BrioCamera3D.target`), X: the center of the directional shadow box. */
     targetX: number;
+    /** Point the camera looks at, Y. */
     targetY: number;
+    /** Point the camera looks at, Z. */
     targetZ: number;
     /** Game time in seconds (`game.time`), exposed to custom shaders as `TIME`. */
     time: number;
@@ -31,10 +35,13 @@ export interface RenderPassParameters {
     exposure: number;
     /** Fog mode: `0` none, `1` linear, `2` exponential, `3` exponential squared. */
     fogMode: number;
-    /** Fog CSS color. */
+    /** Fog CSS color (`BrioFog.color`, else the camera `clearColor`, else `"#c8d2dc"`). */
     fogColor: string;
+    /** Distance from the camera, in world units, where `"linear"` fog starts (`BrioFog.near`, defaults to `10`). */
     fogNear: number;
+    /** Distance from the camera, in world units, where `"linear"` fog is full (`BrioFog.far`, defaults to `50`). */
     fogFar: number;
+    /** Density of exponential fog, per world unit (`BrioFog.density`, defaults to `0.04`). */
     fogDensity: number;
 }
 
@@ -44,8 +51,11 @@ export interface RenderPassParameters {
 export type RenderBackendType = "webgpu" | "webgl2" | "webgl1" | "canvas2d";
 
 /**
- * Deterministic rendering contract (`RenderBackend`) implemented by all BrioJS graphics backends
- * (ADR-0001). Guarantees visual parity across WebGPU, WebGL2, WebGL1, and Canvas2D.
+ * Rendering contract (`RenderBackend`) implemented by every BrioJS graphics backend (ADR-0001), so the same
+ * compositor calls drive each API. Backends render the 3D passes only (2D layers are drawn by the game canvas
+ * context). Output is equivalent in geometry, camera and draw order, not pixel-identical: `Canvas2DBackend`, for
+ * example, has no texture sampling and shades one color per triangle. `WebGL2Backend` and `Canvas2DBackend` are
+ * implemented; other types are plugged in with `BrioRenderer.registerBackend()`.
  */
 export interface RenderBackend {
     /** Identifier of the active graphics API. */
@@ -63,7 +73,7 @@ export interface RenderBackend {
      * Begins a frame pass within the specified normalized `viewport`.
      *
      * @param viewport Normalized `[0..1]` viewport region
-     * @param clearColor Optional CSS background clear color
+     * @param clearColor Optional CSS color the viewport is filled with first (cleared to transparent when omitted)
      */
     beginFrame(viewport: ViewportRect, clearColor?: string): void;
 

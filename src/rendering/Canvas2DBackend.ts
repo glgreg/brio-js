@@ -209,7 +209,8 @@ export class Canvas2DBackend implements RenderBackend {
     }
 
     /**
-     * Begins a frame pass for `viewport` and optionally fills `clearColor`.
+     * Begins a frame pass for `viewport`: clips drawing to it and fills it with `clearColor`, or clears it to
+     * transparent when no color is given.
      *
      * @param viewport Normalized viewport `[0..1]`
      * @param clearColor Optional CSS color string
