@@ -123,12 +123,25 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                 return out as never[];
             });
             await game.ready();
+            // Queries every frame (P-02): their records and lists are reused after the first frames
+            const origin = { x: 0, y: 170 };
+            const right = { x: 1, y: 0 };
+            const down = { x: 0, y: 1 };
+            const query = () => {
+                const physics = game.physics;
+                physics.raycast2D(origin, right);
+                physics.raycastAll2D(origin, right, 640);
+                physics.overlapCircle2D(origin, 120);
+                physics.circleCast2D(origin, 8, down, 300);
+                physics.rectCast2D(origin, { x: 16, y: 16 }, right, 640);
+            };
             const move = () => {
                 for (let i = 0; i < moving.length; i++) {
                     const t = moving[i].transform;
                     if (scenario === "boxes3d") t.rotation.y += 0.01;
                     else if (scenario !== "physics") t.position.x = (t.position.x + 1) % 600;
                 }
+                if (scenario === "physics") query();
             };
             (window as unknown as { __run: (n: number) => void }).__run = (n) => {
                 for (let i = 0; i < n; i++) {

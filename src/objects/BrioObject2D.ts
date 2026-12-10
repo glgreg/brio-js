@@ -35,6 +35,11 @@ export interface CollisionType {
     pos: Vec2;
     /** Dimensions `{ x, y }` of the collider in pixels (for `"circle"`, `size.x` and `size.y` store the diameter). */
     size: Vec2;
+    /**
+     * Collision groups this collider belongs to, as bit flags (defaults to `1` when omitted). Queries such as
+     * `game.physics.raycast2D` only report colliders that share a bit with their `groups` option.
+     */
+    groups?: number;
 }
 
 /**
@@ -80,6 +85,7 @@ function copyCollision(collision: CollisionType | undefined): CollisionType | un
         shape: collision.shape,
         pos: { x: collision.pos.x, y: collision.pos.y },
         size: { x: collision.size.x, y: collision.size.y },
+        ...(collision.groups !== undefined ? { groups: collision.groups } : {}),
     };
 }
 
@@ -476,6 +482,9 @@ export class BrioObject2D implements VisualSlotOwner {
             }
             if (object.collision) {
                 object.collision.enabled = gameObject.collision.enabled;
+                if (gameObject.collision.groups !== undefined) {
+                    object.collision.groups = gameObject.collision.groups;
+                }
             }
         }
 
