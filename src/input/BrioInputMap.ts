@@ -282,6 +282,15 @@ const DEFAULT_AXIS_THRESHOLD = 0.5;
 /** Pads scanned by `captureNext()`; browsers report at most four. */
 const CAPTURE_PADS = 4;
 const CURRENT_VERSION = 1;
+/** Devices `inject()` routes, which every replayed event must name. */
+const REPLAY_DEVICES: ReadonlySet<string> = new Set([
+    "keyboard",
+    "mouse",
+    "touch",
+    "gamepad",
+    "virtual",
+    "request",
+]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
@@ -1063,6 +1072,24 @@ export class BrioInputMap<A extends string = string> {
             !Array.isArray(recording.events)
         ) {
             throw new Error("BrioInputMap.replay: not a version 1 input recording");
+        }
+        // beginFrame() injects each event and only then moves past it, so a malformed event would throw on
+        // every frame of the replay: check them all before starting
+        const events: readonly unknown[] = recording.events;
+        for (let i = 0; i < events.length; i++) {
+            const entry = events[i];
+            const frame = isRecord(entry) ? entry.frame : undefined;
+            const event = isRecord(entry) ? entry.event : undefined;
+            if (
+                !Number.isInteger(frame) ||
+                (frame as number) < 0 ||
+                !isRecord(event) ||
+                !REPLAY_DEVICES.has(event.device as string)
+            ) {
+                throw new Error(
+                    `BrioInputMap.replay: event ${i} needs a non-negative integer frame and an event of a known device`,
+                );
+            }
         }
         this.#replay = { recording, frame: 0, next: 0 };
     }
