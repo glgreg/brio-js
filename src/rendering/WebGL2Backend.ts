@@ -616,6 +616,11 @@ export class WebGL2Backend implements RenderBackend {
     #ownedTextures: WebGLTexture[] = [];
     #programs = new Map<number, ProgramInfo>();
     #linearColors = new Map<string, Float32Array>();
+    /**
+     * Resolved clear colors (`null` when unresolvable). Resolving goes through the 2D context's `fillStyle` and
+     * allocates the parsed array, so it runs once per color instead of once per pass.
+     */
+    readonly #clearColors = new Map<string, [number, number, number, number] | null>();
     #materialIds = new WeakMap<BrioMaterial, number>();
     #nextMaterialId = 1;
 
@@ -926,7 +931,7 @@ export class WebGL2Backend implements RenderBackend {
         gl.viewport(this.#px, glY, this.#pw, this.#ph);
         gl.scissor(this.#px, glY, this.#pw, this.#ph);
 
-        const rgba = clearColor ? this.#resolveColor(clearColor) : undefined;
+        const rgba = clearColor ? this.#clearColorOf(clearColor) : undefined;
         if (rgba) {
             // Clear values are written as-is to the sRGB canvas, premultiplied like the shader output
             gl.clearColor(
@@ -1800,6 +1805,16 @@ export class WebGL2Backend implements RenderBackend {
             throw new Error(`WebGL2Backend: shader compilation failed: ${log}`);
         }
         return shader;
+    }
+
+    /** Cached `#resolveColor()` of a clear color; `undefined` when it cannot be resolved. */
+    #clearColorOf(color: string): [number, number, number, number] | undefined {
+        let rgba = this.#clearColors.get(color);
+        if (rgba === undefined) {
+            rgba = this.#resolveColor(color) ?? null;
+            this.#clearColors.set(color, rgba);
+        }
+        return rgba ?? undefined;
     }
 
     /** Resolves any CSS color to `[r, g, b, a]` through the 2D context (`r, g, b` in `0..255`). */

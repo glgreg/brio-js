@@ -385,6 +385,42 @@ describe("WebGL2Backend", () => {
         expect(uniformsOf("uniform4fv", "uColor")).toHaveLength(1);
     });
 
+    it("resolves each clear color through the 2D context once, not on every pass", async () => {
+        const backend = await createBackend();
+        let style: unknown = "#000000";
+        let writes = 0;
+        Object.defineProperty(rec.ctx, "fillStyle", {
+            configurable: true,
+            get: () => style,
+            set: (value: unknown) => {
+                writes++;
+                // Normalizes like a browser context: named colors become hex
+                style = value === "red" ? "#ff0000" : value;
+            },
+        });
+
+        for (let frame = 0; frame < 3; frame++) {
+            backend.beginFrame(FULL, "red");
+            backend.endFrame();
+        }
+        const firstColorWrites = writes;
+        expect(firstColorWrites).toBeGreaterThan(0);
+        expect(fake.callsOf("clearColor")).toEqual([
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+        ]);
+
+        // A different color is resolved once more, and the first one is still cached
+        backend.beginFrame(FULL, "#00ff00");
+        backend.beginFrame(FULL, "red");
+        expect(writes).toBe(firstColorWrites * 2);
+        expect(fake.callsOf("clearColor").slice(-2)).toEqual([
+            [0, 1, 0, 1],
+            [1, 0, 0, 1],
+        ]);
+    });
+
     it("uploads nearest, clamped textures with a single level and no mipmaps (pixel art)", async () => {
         const backend = await createBackend();
         const bitmap = { width: 64, height: 32, close() {} } as unknown as ImageBitmap;
