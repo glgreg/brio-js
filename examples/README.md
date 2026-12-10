@@ -17,7 +17,7 @@ original work under the repository's MIT license.
 ```bash
 npm install
 npm run build
-npx http-server . -p 8080 -c-1   # any static server works; serve the repository root
+node e2e/serve.mjs 8080   # zero-dependency static server for the repository root; any static server works
 ```
 
 Then open:

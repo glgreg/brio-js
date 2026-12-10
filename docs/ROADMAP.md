@@ -11,13 +11,13 @@ particles, interface in two tiers with a React package, positional audio, physic
 packages it cites is in [`docs/plans/ENGINE_COMPLETION_PLAN.md`](./plans/ENGINE_COMPLETION_PLAN.md), with its evidence in
 [`ENGINE_COMPLETION_STUDY.md`](./architecture/ENGINE_COMPLETION_STUDY.md). The TCC sprint
 ([`TCC_FINAL_SPRINT.md`](./plans/TCC_FINAL_SPRINT.md)) is closed. The older
-engineering checklist (in Portuguese) lives in [`TODO.md`](../TODO.md); architecture decisions are in
+engineering checklist lives in [`TODO.md`](../TODO.md); architecture decisions are in
 [`docs/adr/`](./adr/).
 
 The "Planned for v0.3" and "Later" lists below predate the current plan; the plan's order of work replaces them until
-the maintainers choose the scope of v0.3.
+the maintainers choose the scope of v0.3. Items already merged into `develop` are listed under "Done on `develop`".
 
-Last updated: 2026-11-04 (v0.2.0).
+Last updated: 2026-12-10 (v0.2.0 and `develop`).
 
 ## Known issues
 
@@ -56,20 +56,40 @@ Last updated: 2026-11-04 (v0.2.0).
   [`RENDERING_STUDY_THREEJS.md`](./architecture/RENDERING_STUDY_THREEJS.md)).
 - **UI widgets** on the `"ui"` layer (buttons, panels, bars) with keyboard/gamepad focus, built on `BrioText`.
 - **Ready-made camera controllers** (orbit, first-person with Pointer Lock) and engine-level 3D picking.
-- **Point and spot lights** with range and decay.
-- **Unified render stats** across backends (draw calls, triangles, programs, GPU memory).
-- **Particles** (2D first) and **tweens** (`BrioTween`).
+- **Unified render stats** across backends (programs and GPU memory; 3D draw calls and triangles are in
+  `game.renderStats` on `develop`).
+- **Particles** (2D first).
 
 ## Later
 
-- PBR materials (metallic-roughness), image-based lighting, shadow maps, tone mapping, and GPU sprite batching.
-- glTF skinning and animation (`BrioAnimator3D`), tweens, and animation state machines.
+- Image-based lighting, cascaded shadow maps and shadows from point and spot lights, and GPU sprite batching.
+- glTF skinning and animation (`BrioAnimator3D`) and animation state machines.
 - 3D physics: collision resolution, rigid bodies, character controller, raycasts.
-- Particles, dialogue boxes, scene transitions.
+- Particles and scene transitions.
 - Declarative scene documents (`BrioSceneDocument`) and the MCP server for agentic game authoring
   ([ADR-0006](./adr/0006-mcp-agentic-game-authoring.md)).
 - Networking and PWA packaging.
 - WebXR (virtual and mixed reality): under study, see [`XR_STUDY_PLAN.md`](./plans/XR_STUDY_PLAN.md).
+
+## Done on `develop` (unreleased)
+
+The details are under `[Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md).
+
+- 3D look: point and spot lights, metallic-roughness (`"standard"`) shading with emissive materials, directional
+  shadow maps, tone mapping, exposure and fog per camera, custom GLSL hooks (`BrioShader`), texture filter and wrap
+  modes, and a visible error material for shaders that fail to compile.
+- Animation and logic: `BrioTween` with `BrioEasing`, per-object sprite clips (`BrioSpriteAnimator`), systems with
+  frame phases (`game.systems`), a command buffer for structural ECS changes, and an error boundary in the frame loop.
+- Audio: positional 2D and 3D sound (`game.audio.playAt()` / `playOn()`), music with crossfades and loop regions
+  (`game.music`), ducking, custom buses and a voice budget with virtual voices.
+- Interface: state stores, requests and notices (`game.state`, `game.ui`), DOM roots over the canvas, touch controls
+  (`BrioVirtualStick`, `BrioVirtualButton`), and a dialogue runner with text reveal (`BrioDialogue`,
+  `BrioTextReveal`), shown by the new `2d-visual-novel` example.
+- Storage v2: per-game namespaces, OPFS files, file export and import, batched IndexedDB access and quota handling.
+- Tools: input injection, recording and replay, a profiler with a stats overlay, 3D wireframe and bounds views, frame
+  capture on every backend, and scripted benchmarks (`npm run bench`).
+- glTF: correct accessor decoding (signed, normalized, sparse), `KHR_mesh_quantization`, and extension decoders
+  through `BrioModel.registerExtension()`.
 
 ## Done in v0.2.0
 
