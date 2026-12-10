@@ -26,7 +26,10 @@ export interface BrioLayerOptions {
     order: number;
     /** Rendering update policy (defaults to `"dynamic"`). */
     policy?: LayerPolicy;
-    /** Camera scroll multiplier for `"parallax"` layers (defaults to `{ x: 1, y: 1 }`). */
+    /**
+     * Camera scroll multiplier for `"parallax"` layers (defaults to `{ x: 1, y: 1 }`, or `{ x: 0, y: 0 }` for
+     * `"ui"` layers).
+     */
     scrollFactor?: Vec2;
     /** Whether this layer is visible (defaults to `true`). */
     visible?: boolean;
@@ -91,7 +94,10 @@ export class BrioLayer {
         this.#dirty = true;
     }
 
-    /** Update policy (`"static"`, `"parallax"`, `"dynamic"`, or `"ui"`). */
+    /**
+     * Update policy (`"static"`, `"parallax"`, `"dynamic"`, or `"ui"`). Switching to `"ui"` resets `scrollFactor`
+     * to `{ x: 0, y: 0 }`.
+     */
     public get policy(): LayerPolicy {
         return this.#policy;
     }

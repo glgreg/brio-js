@@ -708,7 +708,8 @@ export class BrioScene {
     }
 
     /**
-     * Advances the scene's `BrioTimer`, cameras, and user `onUpdate` callback by `dt` seconds.
+     * Advances the scene's `BrioTimer`, 2D cameras (follow and shake), and user `onUpdate` callback by `dt`
+     * seconds. Does nothing while the scene is paused or when `dt <= 0`.
      *
      * @param dt Elapsed frame delta time in seconds
      */
