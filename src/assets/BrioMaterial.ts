@@ -12,8 +12,11 @@ export type ShaderParameterValue = number | readonly number[] | CSSColor;
 /**
  * Shading model applied when rendering a `BrioMaterial`:
  * - `"unlit"`: Constant surface color without lighting calculation.
- * - `"flat"`: Per-triangle directional diffuse shading.
- * - `"lambert"`: Smooth per-vertex Lambertian diffuse shading.
+ * - `"flat"`: Lambertian diffuse shading with one normal per triangle (faceted look).
+ * - `"lambert"`: Lambertian diffuse shading with interpolated vertex normals (smooth look).
+ *
+ * Every lit mode receives all the lights of the pass. `Canvas2DBackend` shades one color per triangle in every mode
+ * and treats `"standard"` like `"lambert"`.
  * - `"standard"`: Physically based metallic-roughness shading (GGX specular highlights, Fresnel and reflections of
  *   the hemisphere sky), configured by `roughness` and `metalness` like glTF materials.
  */
@@ -56,8 +59,9 @@ export interface BrioMaterialOptions {
 
 /**
  * Defines the surface appearance (`BrioMaterial`) of a 3D `BrioMesh`, specifying base `color`,
- * `shading` mode (`"unlit"`, `"flat"`, `"lambert"`), `opacity`, `wireframe`, optional `texture`,
- * face culling (`doubleSided`), and alpha testing (`alphaCutoff`).
+ * `shading` mode (`"unlit"`, `"flat"`, `"lambert"`, `"standard"` with `roughness` and `metalness`), `opacity`,
+ * `wireframe`, optional `texture`, face culling (`doubleSided`), alpha testing (`alphaCutoff`), `emissive` light,
+ * and optional custom GLSL hooks (`shader` and `parameters`).
  *
  * @example
  * ```ts
@@ -70,10 +74,31 @@ export interface BrioMaterialOptions {
  */
 export class BrioMaterial {
     readonly #name: string;
+    /**
+     * Base surface color, multiplied by `texture` when one is set.
+     *
+     * @default "#ffffff"
+     */
     public color: CSSColor;
+    /**
+     * Shading model (see `MaterialShadingMode`).
+     *
+     * @default "lambert"
+     */
     public shading: MaterialShadingMode;
+    /**
+     * Whether triangle edges are drawn as lines instead of filled triangles.
+     *
+     * @default false
+     */
     public wireframe: boolean;
+    /** Diffuse texture multiplied by `color` (sRGB-encoded), or `undefined` for none. */
     public texture?: BrioTexture;
+    /**
+     * Whether both faces of every triangle are drawn instead of culling back faces.
+     *
+     * @default false
+     */
     public doubleSided: boolean;
     #opacity: number = 0;
     #alphaCutoff: number = 0;
@@ -131,7 +156,7 @@ export class BrioMaterial {
     }
 
     /**
-     * Microsurface roughness of `"standard"` shading in `[0, 1]` (`0` sharp reflections, `1` matte).
+     * Microsurface roughness of `"standard"` shading, clamped to `[0, 1]` (`0` sharp reflections, `1` matte).
      *
      * @example
      * ```ts
@@ -145,7 +170,7 @@ export class BrioMaterial {
         this.#roughness = clamp(value, 0, 1);
     }
 
-    /** Metalness of `"standard"` shading in `[0, 1]`. */
+    /** Metalness of `"standard"` shading, clamped to `[0, 1]` (`1` tints reflections with `color`). */
     public get metalness(): number {
         return this.#metalness;
     }
