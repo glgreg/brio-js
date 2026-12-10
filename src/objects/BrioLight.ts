@@ -192,7 +192,10 @@ export class BrioLight {
         this.#version++;
     }
 
-    /** Direction the rays of a `"directional"` light travel (need not be normalized). */
+    /**
+     * Direction the rays of a `"directional"` light travel, or the axis a `"spot"` points along (need not be
+     * normalized).
+     */
     public get direction(): Vec3 {
         return this.#direction;
     }
@@ -201,7 +204,8 @@ export class BrioLight {
     }
 
     /**
-     * Points a `"directional"` light from `from` toward `to`.
+     * Sets `direction` so the light points from `from` toward `to` (for `"directional"` and `"spot"` lights; the
+     * light's `position` is not changed).
      *
      * @param from Light position
      * @param to Target point
@@ -210,7 +214,6 @@ export class BrioLight {
         this.#direction.set(to.x - from.x, to.y - from.y, to.z - from.z);
     }
 
-    /** Counter incremented on every change, so backends can skip re-uploading unchanged lights. */
     /**
      * World position of a `"point"` or `"spot"` light. Moving it (`light.position.x += 1`) updates the lighting.
      *
@@ -226,7 +229,7 @@ export class BrioLight {
         this.#position.set(value.x, value.y, value.z);
     }
 
-    /** Distance where a point or spot light fades out completely (`0`: no cutoff). */
+    /** Distance where a point or spot light fades out completely (`0`: no cutoff); negative values become `0`. */
     public get range(): number {
         return this.#range;
     }
@@ -235,7 +238,7 @@ export class BrioLight {
         this.#version++;
     }
 
-    /** Exponent of the distance falloff (`2` is physically based). */
+    /** Exponent of the distance falloff (`2` is physically based); negative values become `0`. */
     public get decay(): number {
         return this.#decay;
     }
@@ -244,7 +247,7 @@ export class BrioLight {
         this.#version++;
     }
 
-    /** Half-angle of a spot cone in radians. */
+    /** Half-angle of a spot cone in radians, clamped to `[0.001, PI / 2]`. */
     public get angle(): number {
         return this.#angle;
     }
@@ -253,7 +256,7 @@ export class BrioLight {
         this.#version++;
     }
 
-    /** Soft edge of a spot cone (`0` hard, `1` fades from the center). */
+    /** Soft edge of a spot cone (`0` hard, `1` fades from the center), clamped to `[0, 1]`. */
     public get penumbra(): number {
         return this.#penumbra;
     }
