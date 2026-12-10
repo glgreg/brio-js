@@ -293,6 +293,14 @@ export type {
     CircleCollisionType,
 } from "./math/BrioCollision";
 export type { BrioRigidBodyOptions, BrioRigidBodyState } from "./physics/BrioRigidBody";
+export type {
+    BrioPhysics,
+    BrioQueryOptions,
+    BrioRaycastHit2D,
+    BrioRaycastHit3D,
+    BrioPickOptions,
+    BrioPickHit,
+} from "./physics/BrioPhysics";
 export type { CameraBounds2D, CameraScreenSpace2D } from "./cameras/BrioCamera2D";
 export type {
     CameraProjection3D,

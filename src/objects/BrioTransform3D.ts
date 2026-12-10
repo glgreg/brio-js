@@ -285,6 +285,34 @@ export class BrioTransform3D implements Transform3D, TransformNode3D {
     }
 
     /**
+     * Writes the local position into `out`. A bound transform is read from its ECS slot directly: the accessors of
+     * a bound `BrioVec3` are not inlined by V8 and box every fractional value they return, so per-object loops of the
+     * engine read positions through this.
+     *
+     * @param out Receives the local position
+     * @returns `out`
+     * @internal
+     */
+    public copyPosition(out: { x: number; y: number; z: number }): {
+        x: number;
+        y: number;
+        z: number;
+    } {
+        const storage = this.#ecsStorage;
+        if (storage && this.#entityId >= 0) {
+            const base = storage.getTransform3DOffset(this.#entityId);
+            out.x = storage.transform3D[base];
+            out.y = storage.transform3D[base + 1];
+            out.z = storage.transform3D[base + 2];
+        } else {
+            out.x = this.#position.x;
+            out.y = this.#position.y;
+            out.z = this.#position.z;
+        }
+        return out;
+    }
+
+    /**
      * `transform3D` buffer of the slot this transform is bound to (`undefined` while unbound). The physics step
      * writes positions here (at `ecsOffset`) and then calls `positionWritten()`.
      *

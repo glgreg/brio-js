@@ -66,6 +66,7 @@ import { BrioCollision } from "../math/BrioCollision";
 import { CollisionEventSystem } from "../physics/BrioCollisionEvents";
 import { PhysicsStep } from "../physics/PhysicsStep";
 import { ScratchVec2 } from "../math/scratch";
+import { BrioPhysics, type BrioPickHit, type BrioPickOptions } from "../physics/BrioPhysics";
 
 // #region --> TYPES-INTERFACES
 
@@ -581,6 +582,8 @@ export class BrioGame {
     };
     /** Integrates the rigid bodies and separates solid colliders in the fixed phase (`object.body`). */
     readonly #physics = new PhysicsStep();
+    /** Raycasts, overlaps, shape casts and picking over the game's and the active scene's objects. */
+    #queries: BrioPhysics | undefined;
     /** Whether `pause()` suspended the shared `BrioAudioMixer`, so `resume()` / `end()` release it. */
     #audioSuspended: boolean = false;
     // #endregion - UPDATE-LOGIC
@@ -3158,6 +3161,66 @@ export class BrioGame {
             },
             true,
         );
+    }
+
+    /**
+     * Spatial queries over the colliders of the game and of the active scene: raycasts, overlap tests and shape
+     * casts in 2D and 3D, filtered by collision groups (see `BrioPhysics`).
+     *
+     * @example
+     * ```ts
+     * const hit = game.physics.raycast2D(player.transform.position, { x: 1, y: 0 }, 200, { exclude: player });
+     * ```
+     */
+    public get physics(): BrioPhysics {
+        if (!this.#queries) {
+            const game = this;
+            const scene = (): BrioScene | undefined => this.#activeScene;
+            this.#queries = new BrioPhysics({
+                forEachObject2D: (visit) => {
+                    this.#assets.objects.forEach(visit);
+                    scene()?.objects2D.forEach(visit);
+                },
+                forEachObject3D: (visit) => {
+                    const objects3D = this.#assets.objects3d.list;
+                    for (let i = 0; i < objects3D.length; i++) visit(objects3D[i]);
+                    scene()?.objects3D.forEach(visit);
+                },
+                mesh: (name) => this.#assets.meshes.get(name),
+                camera3D: () => {
+                    const source = this.#activeScene?.compositorSource;
+                    if (source && source.cameras3D.length > 0) return source.cameras3D[0];
+                    const cameras3D = this.#assets.cameras3D.list;
+                    return cameras3D.length > 0 ? cameras3D[0] : undefined;
+                },
+                get width() {
+                    return game.#width;
+                },
+                get height() {
+                    return game.#height;
+                },
+            });
+        }
+        return this.#queries;
+    }
+
+    /**
+     * Finds the closest visible 3D object under a canvas point: the ray of the camera (the first 3D camera of the
+     * active scene, then of the game) against each mesh's bounding box, or its triangles with `triangles: true`.
+     * Shorthand for `game.physics.pick`.
+     *
+     * @param x Canvas X in CSS pixels (as `game.mouse.position.x`)
+     * @param y Canvas Y in CSS pixels
+     * @param options Camera, triangle test and filter
+     * @returns The hit (a record reused by the next pick), or `null`
+     * @example
+     * ```ts
+     * const hit = game.pick(game.mouse.position.x, game.mouse.position.y, { triangles: true });
+     * if (hit) hit.object.material = "mat_selected";
+     * ```
+     */
+    public pick(x: number, y: number, options?: BrioPickOptions): BrioPickHit | null {
+        return this.physics.pick(x, y, options);
     }
 
     /**

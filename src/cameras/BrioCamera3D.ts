@@ -145,6 +145,9 @@ export class BrioCamera3D {
     readonly #projectionMatrix: Mat4 = Matrix4.create();
     readonly #viewProjectionMatrix: Mat4 = Matrix4.create();
     readonly #inverseViewProjection: Mat4 = Matrix4.create();
+    /** Scratch points of `ndcToRay`, so a ray written into `out` does not allocate. */
+    readonly #ndcScratch: Vec3 = { x: 0, y: 0, z: 0 };
+    readonly #farScratch: Vec3 = { x: 0, y: 0, z: 0 };
     #viewDirty: boolean = true;
     #projDirty: boolean = true;
     /** Whether the view or the projection changed since `viewProjectionMatrix` was last multiplied. */
@@ -393,18 +396,28 @@ export class BrioCamera3D {
      *
      * @param ndcX Horizontal NDC coordinate
      * @param ndcY Vertical NDC coordinate
-     * @returns Ray with origin on the near plane and unit direction
+     * @param out Optional ray to write into instead of allocating one
+     * @returns Ray with origin on the near plane and unit direction (`out` when given)
      * @example
      * ```ts
      * const ray = camera3D.ndcToRay(0, 0); // through the viewport center
      * ```
      */
-    public ndcToRay(ndcX: number, ndcY: number): BrioRay3D {
+    public ndcToRay(ndcX: number, ndcY: number, out?: BrioRay3D): BrioRay3D {
         const inverse = Matrix4.invert(this.#inverseViewProjection, this.viewProjectionMatrix);
-        const near = Matrix4.transformPoint(Vector3.create(), { x: ndcX, y: ndcY, z: -1 }, inverse);
-        const far = Matrix4.transformPoint(Vector3.create(), { x: ndcX, y: ndcY, z: 1 }, inverse);
-        const direction = Vector3.normalizeSelf(Vector3.subtract(Vector3.create(), far, near));
-        return { origin: near, direction };
+        const ndc = this.#ndcScratch;
+        ndc.x = ndcX;
+        ndc.y = ndcY;
+        ndc.z = -1;
+        const near = Matrix4.transformPoint(out ? out.origin : Vector3.create(), ndc, inverse);
+        ndc.z = 1;
+        const far = Matrix4.transformPoint(this.#farScratch, ndc, inverse);
+        const direction = out ? out.direction : Vector3.create();
+        direction.x = far.x - near.x;
+        direction.y = far.y - near.y;
+        direction.z = far.z - near.z;
+        Vector3.normalizeSelf(direction);
+        return out ?? { origin: near, direction };
     }
 
     /**
@@ -415,7 +428,8 @@ export class BrioCamera3D {
      * @param screenY Canvas Y in pixels (top = `0`)
      * @param canvasWidth Canvas width in pixels (`game.width`)
      * @param canvasHeight Canvas height in pixels (`game.height`)
-     * @returns Ray with origin on the near plane and unit direction
+     * @param out Optional ray to write into instead of allocating one
+     * @returns Ray with origin on the near plane and unit direction (`out` when given)
      * @example
      * ```ts
      * const ray = camera3D.screenToRay(game.mouse.position.x, game.mouse.position.y, game.width, game.height);
@@ -426,6 +440,7 @@ export class BrioCamera3D {
         screenY: number,
         canvasWidth: number,
         canvasHeight: number,
+        out?: BrioRay3D,
     ): BrioRay3D {
         const vp = this.#viewport;
         const left = vp.x * canvasWidth;
@@ -434,7 +449,7 @@ export class BrioCamera3D {
         const height = Math.max(1e-6, vp.height * canvasHeight);
         const ndcX = ((screenX - left) / width) * 2 - 1;
         const ndcY = 1 - ((screenY - top) / height) * 2;
-        return this.ndcToRay(ndcX, ndcY);
+        return this.ndcToRay(ndcX, ndcY, out);
     }
 
     /**

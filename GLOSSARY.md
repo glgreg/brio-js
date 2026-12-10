@@ -229,6 +229,14 @@ _Avoid_: PhysicsBody, Mover
 The pass the game runs once per fixed step, after the game's own fixed code, while any rigid body is registered: it integrates every dynamic body and separates it from the solid colliders it overlaps. It is not a contact solver.
 _Avoid_: Physics tick, Simulation loop, Solver
 
+**Collision Group (`collision.groups`)**:
+Bit flags on a collider (`1` when omitted) naming the groups it belongs to. A query reports a collider only when it shares a bit with the query's `groups` option (all bits by default).
+_Avoid_: Layer (reserved for render layers), Category, Mask (as the collider's own field)
+
+**Query**:
+A question asked of the colliders at one instant through `game.physics` (raycast, overlap test, shape cast) or `game.pick`, answered without moving anything; results go into reused or caller-provided records.
+_Avoid_: Trace, Probe, Physics test
+
 ## Audio
 
 **Bus**:

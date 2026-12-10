@@ -13,3 +13,14 @@ export class ScratchVec2 {
     public x = 0;
     public y = 0;
 }
+
+/**
+ * The 3D counterpart of `ScratchVec2`: a mutable `{ x, y, z }` with a hidden class of its own.
+ *
+ * @internal
+ */
+export class ScratchVec3 {
+    public x = 0;
+    public y = 0;
+    public z = 0;
+}

@@ -85,7 +85,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-43 canvas scaling | DPR and `"fit"` done; integer scale and render scale open | Q-01 |
 | WP-44 camera controllers | Pointer Lock done; controllers, follow, shake, render-target camera open | P-05 |
 | WP-45 input | Input map, injection and virtual controls done | U-02 for canvas-widget controls |
-| WP-46 physics | Bodies in the `rigidBody` buffer and the fixed-phase step done (P-01 slice 1); colliders in the buffer, queries, controller open | P-01 to P-04 |
+| WP-46 physics | Bodies in the `rigidBody` buffer and the fixed-phase step done (P-01 slice 1); queries and `game.pick` done (P-02); colliders in the buffer, controller open | P-01 to P-04 |
 | WP-47 spatial audio | Positional audio (S-01), music (S-03) and the voice budget with custom buses (S-02) done; effects open | S-04 |
 | WP-48 profiler | Stats overlay, profiler, GPU timer, wireframe and bounds views and frame capture done (X-01); the other views come with their packages | X-01 |
 | WP-49 to WP-51 demos | Lantern Courtyard and the showcase games exist; the three target demos do not | X-04 |
@@ -909,7 +909,7 @@ Slice 1 done: `object.body` (opt-in `BrioRigidBody`) is a view of the `rigidBody
 
 Slice 2 (open): colliders as views of the `collider` buffer, so snapshots carry them and the step reads one buffer; bodies setting `ComponentMask.RIGIDBODY` through the world so systems can query them; the step driven from `world.query` instead of the object lists.
 
-#### P-02 Queries `[ ]`
+#### P-02 Queries `[x]`
 
 P1, M. Depends on P-01.
 
@@ -917,6 +917,13 @@ P1, M. Depends on P-01.
 - `game.pick(x, y)` for 3D objects: ray against bounds, then triangles by option.
 
 Why: controllers, shooting, selection, camera arms, audio occlusion and AI all start from a query. Accept: tests against analytic cases; no allocation per query after warm-up.
+
+Done: `game.physics` (`BrioPhysics`) with the raycasts, overlaps and shape casts above and `game.pick`; analytic tests in `tests/physics/BrioPhysicsQueries.test.ts`; five queries per frame in the `physics` scenario of `e2e/heap.spec.ts`, under the per-object budget. Decisions taken:
+
+- The layer mask is `collision.groups` (bit flags, `1` when omitted) against the query's `groups` option (all bits by default), so existing colliders answer every query; "layer" stays the name of render layers.
+- Queries scan the colliders once each, with no broad phase: the target games have hundreds of colliders, and a persistent index would need colliders in the ECS buffer (P-01 slice 2).
+- Results go into reused records unless the caller passes its own, as the collision events and math helpers do.
+- `pick` tests mesh bounds in local space and triangles only on request, so selection stays cheap by default.
 
 #### P-03 Character controller `[ ]`
 

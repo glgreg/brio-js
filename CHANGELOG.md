@@ -18,6 +18,13 @@ While the major version is `0`, minor releases may include breaking changes.
   `BrioCollision.computeMTV3D()` and `resolveCollision3D()` separate 3D boxes and spheres, `BrioRigidBody.clone()`
   copies a body, and clones made by `BrioObject2D.clone` / `BrioObject3D.clone` and `game.instantiate()` copy it.
 - `SpatialHash3D`, the new name of the uniform 3D broad-phase grid.
+- Physics queries (P-02) through `game.physics`: `raycast2D` / `raycast3D` and their `raycastAll*` forms,
+  `overlapRect2D`, `overlapCircle2D`, `overlapBox3D`, `overlapSphere3D`, `overlapCapsule3D`, and the shape casts
+  `circleCast2D`, `rectCast2D`, `sphereCast3D`, `boxCast3D`. Options filter by collision groups (new optional
+  `collision.groups` bit flags, `1` by default), skip triggers or exclude an object. `game.pick(x, y)` returns the 3D
+  object under a canvas point, by mesh bounds or, with `{ triangles: true }`, by triangle. Results are written into
+  reused or caller-provided records, so queries do not allocate after warm-up. `BrioCamera3D.ndcToRay` and
+  `screenToRay` accept an optional `out` ray.
 
 - Save slots (C-05): `game.saves.save(slot, { label, data })` writes the game world, the active scene, positional
   sounds, the random state, every state store and every participant added with `game.saves.register()` to a

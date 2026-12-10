@@ -32,6 +32,11 @@ export interface Collision3DType {
     pos: Vec3;
     /** Dimensions `{ x, y, z }` of the collider (for `"sphere"`, `size.x` stores the diameter). */
     size: Vec3;
+    /**
+     * Collision groups this collider belongs to, as bit flags (defaults to `1` when omitted). Queries such as
+     * `game.physics.raycast3D` only report colliders that share a bit with their `groups` option.
+     */
+    groups?: number;
 }
 
 /**
@@ -62,6 +67,7 @@ function copyCollision3D(collision: Collision3DType | undefined): Collision3DTyp
         colliderType: collision.colliderType,
         pos: { x: collision.pos.x, y: collision.pos.y, z: collision.pos.z },
         size: { x: collision.size.x, y: collision.size.y, z: collision.size.z },
+        ...(collision.groups !== undefined ? { groups: collision.groups } : {}),
     };
 }
 
@@ -435,23 +441,7 @@ export class BrioObject3D implements VisualSlotOwner {
         copy.transform.visibility = source.transform.visibility;
         copy.transform.opacity = source.transform.opacity;
 
-        if (source.collision) {
-            copy.collision = {
-                enabled: source.collision.enabled,
-                shape: source.collision.shape,
-                colliderType: source.collision.colliderType,
-                pos: {
-                    x: source.collision.pos.x,
-                    y: source.collision.pos.y,
-                    z: source.collision.pos.z,
-                },
-                size: {
-                    x: source.collision.size.x,
-                    y: source.collision.size.y,
-                    z: source.collision.size.z,
-                },
-            };
-        }
+        copy.collision = copyCollision3D(source.collision);
         for (const child of source.#children) {
             const childName = child.#name.startsWith(source.#name)
                 ? name + child.#name.slice(source.#name.length)

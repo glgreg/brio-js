@@ -92,6 +92,10 @@ by whole pixels, which V8 keeps as small integers). Before the fixes it measured
 - `Array.prototype.fill(undefined, 0, n)` on a pooled list made the stores of the next frame allocate; cleared with
   a loop now.
 - Sort comparators returning a fractional difference were boxed through the shared `sortInPlace`.
+- Physics queries (P-02): numbers passed to and returned from the per-collider helpers were boxed; they now travel in
+  the fields of small classes. One more case found there: in `BrioPhysics.#sweep`, the numeric fields of a box
+  received as a parameter were loaded generically and allocated a number per collider, while the same loads through
+  `this.#box` did not, so the method reads the field.
 
 Still open: the remaining reads through bound accessors in per-object code (`renderSize` / `size` in
 `BrioCamera2D.isVisible`, `colliderExtent3D`, the 3D compositor), and any game code that reads `position.x` of many
