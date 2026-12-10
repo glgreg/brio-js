@@ -5,8 +5,24 @@ BrioJS is an educational and rapid-prototyping 2D and 3D web game engine that br
 ## Core Lifecycle & World
 
 **Game (`BrioGame`)**:
-The central application entrypoint that manages the host container, dimension preset (`"2d"` or `"3d"`) or advanced configuration object, global subsystems, and scene orchestration.
+The central application entrypoint that manages the host container, dimension **Preset** (`"2d"`, `"3d"` or `"hybrid"`) or advanced configuration object, global subsystems, and scene orchestration.
 _Avoid_: App, Engine, Context, Stage
+
+**Preset**:
+The dimension a game is created for: `"2d"` (the default; no 3D transform buffer, `BrioObject3D` rejected), `"3d"` or `"hybrid"` (both). Presets are the only configuration values with aliases.
+_Avoid_: Mode, Profile, Template
+
+**Fixed Step (`fixedUpdate()`, `fixedTimestep`)**:
+Simulation run at a constant rate (`1 / 60` by default) a whole number of times per frame, at most `maxFixedSteps`, independent of the display rate; scenes join it with `onFixedUpdate()` and systems with the `"fixed"` phase.
+_Avoid_: Physics Tick, Fixed Frame
+
+**Interpolation (`interpolate: true`)**:
+Drawing each object between its last two fixed-step states (position, rotation, scale) by the fraction of a step left over, then restoring the simulated values, so motion looks smooth while the simulation stays fixed.
+_Avoid_: Extrapolation, Smoothing (for this)
+
+**Timer (`BrioTimer`)**:
+The game-time scheduler of a game or scene (`game.timer`, `scene.timer`): delayed, repeating and progress tasks that stop while the game is paused and follow `game.step()`.
+_Avoid_: Clock, Scheduler (for the class), setTimeout
 
 **Scene (`BrioScene`)**:
 An isolated, self-contained game stage (such as a main menu, playable level, or game-over screen) that owns its lifecycle phases (`preload`, `load`, `update`), active objects, layers, and cameras.
@@ -58,6 +74,11 @@ _Avoid_: Deferred Queue, Pending Changes
 
 **Snapshot**:
 A high-speed binary capture of a scene's complete entity and component state at a specific moment in time, used for instant checkpoints, scene restarts, or translation to persistent storage.
+_Avoid_: Cache, Dump, StringifiedState
+
+**Checkpoint**:
+An in-memory capture of a game or scene: its **Snapshot** bytes plus what lives outside the ECS (each object's sprite, flip, parent, tag, collider and text, 3D parts, tile map contents, the `game.random` state, positional sounds), restored by `restoreCheckPoint()` and used by `restart()`.
+_Avoid_: Save (for the in-memory capture), Savepoint
 
 **Storage Tier**:
 One place `BrioStorage` keeps data: `state` (memory), `session`, `local` (Web Storage), `db` (IndexedDB), `opfs` (origin private file system) or `file` (user-visible files).
@@ -66,7 +87,6 @@ _Avoid_: Backend, Store (for the tier itself)
 **Storage Namespace (`BrioStorage.namespace(name)`)**:
 The storage tiers of one game, isolated from other games on the same origin by key prefix, database name and folder.
 _Avoid_: Profile, Bucket
-_Avoid_: Cache, Dump, StringifiedState
 
 ## Rendering, Cameras & Composition
 
@@ -90,6 +110,14 @@ _Avoid_: Color Grading, HDR (for the curve itself)
 The number of canvas pixels per logical pixel. Game code, cameras and input always use logical pixels; the backing store is scaled by the pixel ratio (device pixel ratio times the fit scale).
 _Avoid_: Resolution, DPI, Zoom (for this factor)
 
+**Render Backend (`RenderBackend`)**:
+The graphics API implementation that draws the 3D passes (`WebGL2Backend`, the `Canvas2DBackend` software fallback, WebGPU planned), chosen by the backend cascade of `BrioRenderer` and loaded on demand. 2D content is drawn on the canvas 2D context, not by a backend.
+_Avoid_: Renderer (for the backend), Driver, Storage Backend (a storage tier is not a backend)
+
+**Compositor (`BrioCompositor`)**:
+The per-frame stage that draws the game, then the active scene: 2D passes per 2D camera, 3D passes per 3D camera, then every `ui` layer on top.
+_Avoid_: Render Loop, Pipeline (for the frame composition)
+
 **Render List (`RenderList`)**:
 The draws a backend queued for one pass, pooled and split into opaque (sorted by a packed state key, then front-to-back) and transparent (back-to-front). It makes no graphics API call, so every GPU backend shares it.
 _Avoid_: Draw Queue, Command Buffer (for the list itself)
@@ -97,6 +125,10 @@ _Avoid_: Draw Queue, Command Buffer (for the list itself)
 **Layer (`BrioLayer`)**:
 A discrete rendering plane with a defined update policy (`static`, `parallax`, `dynamic`, or `ui`) and ordering index, used to isolate redraw costs and stack gameplay graphics, dialogue boxes, and HUD overlays.
 _Avoid_: Z-Index, Depth, Priority
+
+**Light (`BrioLight`)**:
+A light of a scene's 3D passes: `"ambient"`, `"hemisphere"`, `"directional"` (optionally casting shadows), `"point"` or `"spot"`. Without lights, a default rig is used.
+_Avoid_: Lamp, LightSource
 
 **Viewport**:
 A normalized rectangular region of the screen assigned to a camera, enabling full-screen views, minimaps, or local multiplayer split-screen layouts.
@@ -157,6 +189,10 @@ _Avoid_: Geometry, Shape3D
 **Material (`BrioMaterial`)**:
 The surface appearance definition of a 3D mesh, specifying color, textures, shading mode, and opacity.
 _Avoid_: Skin, ShaderConfig
+
+**Model (`BrioModel`)**:
+A loaded 3D file (glTF 2.0, GLB, OBJ) whose meshes and materials are registered under `"<model>/<name>"` and turned into objects with `instantiate()`.
+_Avoid_: Scene (for the file), Asset Pack, Prefab (for the loaded file)
 
 **Model Extension (`BrioModel.registerExtension`)**:
 A handler that rewrites a glTF document using an extension (a compressed buffer, a compressed mesh) into core glTF before the loader reads it. `KHR_mesh_quantization` is built in; decoders are plugins.
