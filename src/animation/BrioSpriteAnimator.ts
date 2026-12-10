@@ -46,6 +46,8 @@ export class BrioSpriteAnimator implements BrioSystem {
     #clip?: BrioAnimation;
 
     /**
+     * Creates an animator with no clip; call `play()` to start one.
+     *
      * @param target Object whose `sprite` the animator sets
      */
     constructor(target: BrioObject2D) {

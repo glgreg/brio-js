@@ -56,13 +56,15 @@ export class BrioTween {
     #onComplete?: () => void;
 
     /**
+     * Creates an empty tween; add steps, then call `start()`.
+     *
      * @param timer Timer that drives the tween (usually `game.timer` or `scene.timer`)
      */
     constructor(timer: BrioTimer) {
         this.#timer = timer;
     }
 
-    /** Whether the tween has started and not yet finished or been cancelled. */
+    /** Whether the tween has started and is not paused, finished or cancelled. */
     public get isPlaying(): boolean {
         return this.#index >= 0 && !this.#finished && !this.#cancelled && !this.#paused;
     }
