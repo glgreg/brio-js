@@ -138,6 +138,13 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Changed
 
+- 3D transform hierarchy over arrays (WP-08, completes F-04): world matrices of the 3D objects bound to a game or
+  scene live in `storage.worldMatrix3D`, parent links in `storage.parent3D`, and one pass per drawn frame computes
+  them parents first instead of each object walking up its ancestors. On a benchmark of 4,000 cubes in chains of 8
+  whose roots turn every frame, computing the world matrices costs about 0.45 ms instead of 0.65 ms; flat scenes
+  cost about the same (0.2 ms). `transform.worldMatrix` stays exact between frames, and while bound it returns a
+  view of the storage row, so keep reading it from the transform rather than caching an array across a bind.
+  New benchmark scene `meshes-4k-hierarchy`.
 - `game.keyboard` and the input map ignore key presses into text fields (`<input>`, `<textarea>`, `<select>` and
   editable elements), and do not call `preventDefault()` on them, so typing in a menu does not move the player. Key
   releases still apply.

@@ -1,3 +1,5 @@
+import { TransformHierarchy3D } from "./TransformHierarchy3D";
+
 /**
  * Bitmask flags identifying component types attached to an entity in `ECSWorld`.
  *
@@ -161,6 +163,26 @@ export class ComponentStorage {
     public readonly visual: Uint32Array;
 
     /**
+     * Parent entity of each 3D transform (`Int32Array(capacity)`, `-1` for none or for a parent bound elsewhere).
+     * Written by `BrioTransform3D` when it binds or changes parent; empty when the layout disables 3D.
+     */
+    public readonly parent3D: Int32Array;
+
+    /**
+     * World matrix of each bound 3D transform (`capacity * 16` floats, column-major), computed parents first by the
+     * hierarchy pass of every drawn frame and on demand by `transform.worldMatrix`. Derived data: snapshots do not
+     * carry it. Empty when the layout disables 3D.
+     */
+    public readonly worldMatrix3D: Float32Array;
+
+    /**
+     * Update order and pass of the 3D transforms bound to this storage (`undefined` when the layout disables 3D).
+     *
+     * @internal
+     */
+    public readonly hierarchy3D: TransformHierarchy3D | undefined;
+
+    /**
      * Allocates contiguous SoA component buffers for up to `capacity` entities.
      *
      * @param capacity Maximum number of simultaneous entities (defaults to `4096`)
@@ -213,6 +235,13 @@ export class ComponentStorage {
         this.visual = new Uint32Array(
             allocBuffer(this.#capacity * VISUAL_STRIDE * Uint32Array.BYTES_PER_ELEMENT),
         );
+        this.parent3D = new Int32Array(
+            allocBuffer(has3D ? this.#capacity * Int32Array.BYTES_PER_ELEMENT : 0),
+        ).fill(-1);
+        this.worldMatrix3D = new Float32Array(
+            allocBuffer(has3D ? this.#capacity * 16 * Float32Array.BYTES_PER_ELEMENT : 0),
+        );
+        this.hierarchy3D = has3D ? new TransformHierarchy3D(this.parent3D) : undefined;
     }
 
     /** Maximum number of entities supported by this storage instance. */

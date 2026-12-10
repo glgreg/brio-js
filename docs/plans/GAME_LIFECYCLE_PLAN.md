@@ -58,7 +58,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-02 rig and benchmarks | Done (rig, 3D heap scenario, benchmark harness) | F-02, F-03 |
 | WP-03, WP-05 | Done (D-01, D-04, D-06, D-12, D-14, D-18, D-19, D-20) | None |
 | WP-04 glTF accessors | Done (D-02) | A-01 |
-| WP-07, WP-08, WP-09 ECS groundwork | WP-07 and WP-09 done; WP-08 open | F-04 |
+| WP-07, WP-08, WP-09 ECS groundwork | Done | F-04 |
 | WP-10 snapshot with name table | Format v3 exists; restore after reload open (D-17) | C-05 |
 | WP-11 contract v2 | Open | R-01 |
 | WP-12 culling | Sphere culling done; layer masks open | R-10 |
@@ -166,7 +166,7 @@ Why: every budget in these documents is a proposal until this exists. Accept: a 
 
 Done on 2026-12-08: `npm run bench` (`benchmarks/run.mjs`) measures three scenes and the bundle size per preset, the CI job `benchmark` stores the JSON as an artifact, and the render study, section 6, holds the first measured baseline. The skinned and post-processed scenes are declared and report `pending` until A-03 and R-06 exist; the three.js comparison is not done.
 
-#### F-04 ECS groundwork `[ ]`
+#### F-04 ECS groundwork `[x]`
 
 P1, L. Depends on F-03 (to measure). Design: WP-07, WP-08, WP-09. Stones: `ecs`, `objects`, `game`, `scenes`.
 
@@ -180,6 +180,13 @@ Why: skinning, instancing, physics and scene documents all read these buffers. A
 Progress on 2026-12-08: WP-07 done. Sprite, mesh and material ids, flip and shadow flags live in the `visual` slot; the render path reads `BrioAssetMap.byId`. Decision recorded here: one page-wide `BrioAssetIdTable.shared` instead of one table per game, because objects intern their names before they belong to any game or scene, and a single table keeps the ids of every world in agreement with the asset maps; snapshots that outlive the page carry names (WP-10). Measured with F-03 and a CPU microbenchmark of the compositor: no change outside the noise (the 3D compositor costs about 0.6 ms per frame for 3,500 objects with or without the change), so the value is the data layout for R-01 and WP-10, not speed.
 
 WP-09 done the same day: `game.systems` with five phases and an explicit order (engine systems negative), `world.commands` played back after each phase and before drawing, and a dense query index per mask. Decision recorded here: `game.destroy()` stays immediate instead of going through the command buffer, because the object registries and the collision event pass already tolerate removal during their own iteration (tested in `CollisionEvents.test.ts`), and deferring it would keep destroyed objects visible for one frame. The engine systems named in WP-09 (animators, physics, particles) register when their packages exist; world matrices join with WP-08.
+
+Done on 2026-12-10 (branch `feat/f-04-transform-hierarchy`): WP-08. `storage.parent3D` and `storage.worldMatrix3D` hold the parent links and world matrices of the bound 3D transforms, and `TransformHierarchy3D` keeps them in update order (parents first, rebuilt only when a link or a binding changes) and runs one pass before the 3D passes of every drawn frame. Measured with the new F-03 scene `meshes-4k-hierarchy` (500 chains of 8, every root turning) and a CPU microbenchmark of the world matrix work per frame, five runs of 300 frames each: 0.57 to 0.72 ms with the recursive getters, 0.42 to 0.49 ms with the pass; on `meshes-4k-static` 0.15 to 0.22 ms then 0.20 to 0.28 ms, a small fixed cost of the extra loop. The whole frame (about 42 ms under the software renderer of CI) does not move outside the noise. Decisions recorded here:
+
+- The pass is not a registered system: it runs inside the compositor, right before the 3D passes of each source, so systems of every phase, interpolation and a manual `renderFrame()` are all seen, and a game cannot remove it.
+- `transform.worldMatrix` stays lazy and exact between passes, so game code that moves an object and reads its world position in the same update keeps working; only the renderer reads the matrices of the pass without checks (`frameWorldMatrix`, internal, valid between `update()` and `close()` of the hierarchy).
+- The 10-float compare that detects direct writes into a slot stays: removing it would save at most the 0.15 to 0.2 ms the flat scene costs in total, and the guarantee matters to physics and restores that write slots directly.
+- No snapshot version bump for F-04: WP-07 used the existing `visual` stride, WP-09 adds no data, and the WP-08 buffers are derived from the object graph, rebuilt on every `bindECS`, including after a restore.
 
 ### Track R: render core, materials, scale
 

@@ -4,6 +4,7 @@ import {
     VISUAL_VISIBILITY_OFFSET,
     type VisualSlotOwner,
 } from "../ecs/ComponentStorage";
+import type { TransformHierarchy3D, TransformNode3D } from "../ecs/TransformHierarchy3D";
 import { clamp } from "../math/BrioMath";
 import { BrioQuat, BrioVec3, Mat4, Matrix4, Quat, Quaternion, Vec3, Vector3 } from "../math/index";
 
@@ -67,7 +68,7 @@ const SYNC_QUAT = new QuatScratch();
  * const worldMat = transform3D.worldMatrix;
  * ```
  */
-export class BrioTransform3D implements Transform3D {
+export class BrioTransform3D implements Transform3D, TransformNode3D {
     #position: BrioVec3;
     #scale: BrioVec3;
     #rotation: BrioVec3;
@@ -79,7 +80,9 @@ export class BrioTransform3D implements Transform3D {
     #parent?: BrioTransform3D;
     #children: BrioTransform3D[] = [];
     #localMatrix: Mat4 = Matrix4.create();
-    #worldMatrix: Mat4 = Matrix4.create();
+    /** World matrix used while unbound; a bound transform writes into its row of `storage.worldMatrix3D`. */
+    readonly #ownWorldMatrix: Mat4 = Matrix4.create();
+    #worldMatrix: Mat4 = this.#ownWorldMatrix;
     #localDirty: boolean = true;
     #worldDirty: boolean = true;
     #syncingRotation: boolean = false;
@@ -95,6 +98,9 @@ export class BrioTransform3D implements Transform3D {
     #ecsStorage?: ComponentStorage;
     #entityId: number = -1;
     #visualOwner?: VisualSlotOwner;
+    /** Hierarchy pass of the storage this transform is bound to, and the number of the last pass it took part in. */
+    #hierarchy?: TransformHierarchy3D;
+    #passStamp: number = -1;
 
     /**
      * Creates a new `BrioTransform3D` instance.
@@ -183,7 +189,60 @@ export class BrioTransform3D implements Transform3D {
             storage.visual[vis] = this.#visibility ? 1 : 0;
         }
         this.#visualOwner?.writeVisualSlot(storage.visual, storage.getVisualOffset(entityId));
+        this.#attachHierarchy(storage, entityId);
         return this;
+    }
+
+    /**
+     * Moves the world matrix into the storage row of `entityId` and links the slot to its parent and children that
+     * are bound to the same storage.
+     */
+    #attachHierarchy(storage: ComponentStorage, entityId: number): void {
+        const hierarchy = storage.hierarchy3D;
+        if (!hierarchy) return;
+        const row = entityId * 16;
+        const view = storage.worldMatrix3D.subarray(row, row + 16);
+        view.set(this.#worldMatrix);
+        this.#worldMatrix = view;
+        this.#worldDirty = true;
+        this.#hierarchy = hierarchy;
+        this.#passStamp = -1;
+        hierarchy.attach(entityId, this);
+        const parent = this.#parent;
+        hierarchy.setParent(
+            entityId,
+            parent && parent.#hierarchy === hierarchy ? parent.#entityId : -1,
+        );
+        for (let i = 0; i < this.#children.length; i++) {
+            const child = this.#children[i];
+            if (child.#hierarchy === hierarchy) hierarchy.setParent(child.#entityId, entityId);
+        }
+    }
+
+    /** Gives the world matrix its own array again and unlinks the slot from the storage hierarchy. */
+    #detachHierarchy(): void {
+        const hierarchy = this.#hierarchy;
+        if (!hierarchy) return;
+        this.#ownWorldMatrix.set(this.#worldMatrix);
+        this.#worldMatrix = this.#ownWorldMatrix;
+        for (let i = 0; i < this.#children.length; i++) {
+            const child = this.#children[i];
+            if (child.#hierarchy === hierarchy) hierarchy.setParent(child.#entityId, -1);
+        }
+        hierarchy.detach(this.#entityId);
+        this.#hierarchy = undefined;
+        this.#passStamp = -1;
+    }
+
+    /** Links a bound child's slot to this transform's slot when both live in the same storage. */
+    #linkChild(child: BrioTransform3D): void {
+        const hierarchy = child.#hierarchy;
+        if (!hierarchy) return;
+        const parent = child.#parent;
+        hierarchy.setParent(
+            child.#entityId,
+            parent && parent.#hierarchy === hierarchy ? parent.#entityId : -1,
+        );
     }
 
     /**
@@ -203,6 +262,7 @@ export class BrioTransform3D implements Transform3D {
                 this.#ecsStorage.getVisualOffset(this.#entityId) + VISUAL_VISIBILITY_OFFSET
             ] !== 0;
 
+        this.#detachHierarchy();
         this.#position.unbindBuffer();
         this.#scale.unbindBuffer();
         this.#rotation.unbindBuffer();
@@ -397,6 +457,7 @@ export class BrioTransform3D implements Transform3D {
         }
         child.#parent = this;
         this.#children.push(child);
+        this.#linkChild(child);
         child.#markWorldDirty();
         return this;
     }
@@ -412,6 +473,7 @@ export class BrioTransform3D implements Transform3D {
         if (idx !== -1) {
             this.#children.splice(idx, 1);
             child.#parent = undefined;
+            this.#linkChild(child);
             child.#markWorldDirty();
         }
         return this;
@@ -474,6 +536,44 @@ export class BrioTransform3D implements Transform3D {
         const parent = this.#parent;
         const parentWorld = parent ? parent.worldMatrix : undefined;
         const parentVersion = parent ? parent.#worldVersion : -1;
+        this.#refreshWorld(local, parentWorld, parentVersion);
+        return this.#worldMatrix;
+    }
+
+    /**
+     * World matrix for the renderer: while the frame of the storage's hierarchy pass is open and this transform took
+     * part in it, the matrix of that pass, read without checks; otherwise `worldMatrix`.
+     *
+     * @internal
+     */
+    public get frameWorldMatrix(): Mat4 {
+        const hierarchy = this.#hierarchy;
+        return hierarchy !== undefined && hierarchy.open && this.#passStamp === hierarchy.stamp
+            ? this.#worldMatrix
+            : this.worldMatrix;
+    }
+
+    /**
+     * Step of the hierarchy pass (`TransformHierarchy3D.update`): the same checks as `worldMatrix`, without walking
+     * up the tree, since a parent of the same storage was brought up to date earlier in the pass.
+     *
+     * @internal
+     */
+    public updateWorldInPass(stamp: number): void {
+        const local = this.localMatrix;
+        const parent = this.#parent;
+        let parentWorld: Mat4 | undefined;
+        let parentVersion = -1;
+        if (parent) {
+            parentWorld = parent.#passStamp === stamp ? parent.#worldMatrix : parent.worldMatrix;
+            parentVersion = parent.#worldVersion;
+        }
+        this.#refreshWorld(local, parentWorld, parentVersion);
+        this.#passStamp = stamp;
+    }
+
+    /** Rebuilds the world matrix when this node, its local matrix or its parent's world matrix changed. */
+    #refreshWorld(local: Mat4, parentWorld: Mat4 | undefined, parentVersion: number): void {
         if (
             this.#worldDirty ||
             this.#worldLocalVersion !== this.#localVersion ||
@@ -489,7 +589,6 @@ export class BrioTransform3D implements Transform3D {
             this.#worldParentVersion = parentVersion;
             this.#worldVersion++;
         }
-        return this.#worldMatrix;
     }
 
     #markLocalDirty(): void {
