@@ -597,11 +597,11 @@ function applySparse(
  * @returns Decoded `Float32Array`, `Uint16Array`, or `Uint32Array`
  */
 export function extractGLTFAccessor(
-    json: GLTFDocument,
+    json: unknown,
     buffers: GLTFBinaryBuffers,
     accessorIndex: number,
 ): GLTFAccessorArray {
-    return decodeAccessor(json, buffers, accessorIndex, false);
+    return decodeAccessor(json as GLTFDocument, buffers, accessorIndex, false);
 }
 
 /**
@@ -615,11 +615,11 @@ export function extractGLTFAccessor(
  * @returns Decoded `Float32Array`
  */
 export function extractGLTFAccessorAsFloat(
-    json: GLTFDocument,
+    json: unknown,
     buffers: GLTFBinaryBuffers,
     accessorIndex: number,
 ): Float32Array {
-    return decodeAccessor(json, buffers, accessorIndex, true) as Float32Array;
+    return decodeAccessor(json as GLTFDocument, buffers, accessorIndex, true) as Float32Array;
 }
 
 /**
