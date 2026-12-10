@@ -168,12 +168,13 @@ game.preload(() => [BrioMesh.createBox("mesh_box"), new BrioMaterial("mat_orange
 
 ## Examples
 
-The [`examples/`](./examples/README.md) folder has four complete, runnable projects with no binary assets:
+The [`examples/`](./examples/README.md) folder has five complete, runnable projects with no binary assets:
 
 | Example | Dimension | What it shows |
 | --- | --- | --- |
 | **Star Catcher** | 2D | Title and play scenes, a text HUD, collision events, an input map with gamepad support, camera shake, fixed-step simulation, sound, and a saved best score. |
 | **Tile Platformer** | 2D | A Tiled map drawn in chunks, tile colliders, coins spawned from a prefab, checkpoints, and a camera that follows the player, fitted to the window. |
+| **Visual Novel** | 2D | A dialogue script with a choice and flags, text revealed over game time with inline markup, an interface in a DOM root with focus navigation, a backlog, and saving in the middle of a line. |
 | **Orbit Gallery** | 3D | Procedural meshes, lights, an orbit camera, and mouse picking; add `?backend=canvas2d` to see the fallback renderer. |
 | **Lantern Courtyard** | 3D | Physically based materials, point and spot lights, shadows, fog, tone mapping, and a water pool written as a custom GLSL shader. |
 
@@ -220,7 +221,7 @@ node e2e/serve.mjs 8080   # zero-dependency static server; then open http://loca
 | **Screen** | `pixelRatio` keeps the game sharp on high-DPI screens; `game.useFullScreen("fit")` scales a fixed logical resolution to the window. |
 | **Layers and cameras** | `BrioLayer` planes (`static` cached, `parallax`, `dynamic` culled, `ui` in screen space); one pass per `BrioCamera2D` / `BrioCamera3D` viewport for split-screen and minimaps. |
 | **Rendering backends** | The cascade picks WebGL2 when available and moves to the next backend if one fails to initialize, ending with the Canvas2D rasterizer. |
-| **Lights** | `BrioLight` (`directional`, `ambient`, `hemisphere`) per game or scene; without lights a default sky-and-sun rig is used. |
+| **Lights** | `BrioLight` (`directional`, `ambient`, `hemisphere`, and `point` and `spot` on `develop`) per game or scene; without lights a default sky-and-sun rig is used. |
 | **Models** | `BrioModel` loads GLB, glTF, and OBJ/MTL with textures; names are namespaced as `"<model>/<name>"`. |
 
 </details>
@@ -251,9 +252,12 @@ versions (see the breaking changes in [`CHANGELOG.md`](./CHANGELOG.md)).
 | WebGL2 3D renderer and Canvas2D fallback | Stable, with per-object frustum culling and context-loss recovery (tested in browsers) |
 | Text, tile maps (Tiled JSON / CSV), input map, high-DPI and fit-to-window | New in v0.2 |
 | Lights | Directional, ambient, and hemisphere in v0.2; point/spot lights, PBR, and shadows are on `develop` for the next release (see [`CHANGELOG.md`](./CHANGELOG.md)) |
-| glTF / GLB / OBJ | Static meshes and textures; skinning and animation are planned |
+| glTF / GLB / OBJ | Static meshes and textures; `KHR_mesh_quantization` and extension decoders (`BrioModel.registerExtension`) are on `develop`; skinning and animation are planned |
 | Web Audio | Buses (custom too), autoplay unlock, positional 2D and 3D sound with directional cones, music crossfades and ducking, a voice budget with virtual voices (on `develop`) |
 | WebGPU backend | Planned for v0.3 |
+| Tweens and sprite animation | `BrioTween` with easing curves and per-object sprite clips (`BrioSpriteAnimator`), on `develop` |
+| Tools | Systems with frame phases, a profiler with a stats overlay, frame capture, and input injection, recording and replay (on `develop`) |
+| Storage | `state`, `session`, `local`, and IndexedDB in v0.2; per-game namespaces, OPFS files, file export and import, and quota handling are on `develop` |
 | Interface | State stores, requests and notices, DOM roots over the canvas, touch controls, and a dialogue runner with text reveal (on `develop`); canvas widgets and the React package are planned |
 | Particles | Planned |
 

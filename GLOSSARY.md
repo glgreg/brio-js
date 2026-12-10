@@ -5,7 +5,7 @@ BrioJS is an educational and rapid-prototyping 2D and 3D web game engine that br
 ## Core Lifecycle & World
 
 **Game (`BrioGame`)**:
-The central application entrypoint that manages the host container, dimension preset (`"2d"` or `"3d"`) or advanced configuration object, global subsystems, and scene orchestration.
+The central application entrypoint that manages the host container, dimension preset (`"2d"`, `"3d"` or `"hybrid"`) or advanced configuration object, global subsystems, and scene orchestration.
 _Avoid_: App, Engine, Context, Stage
 
 **Scene (`BrioScene`)**:
@@ -58,6 +58,7 @@ _Avoid_: Deferred Queue, Pending Changes
 
 **Snapshot**:
 A high-speed binary capture of a scene's complete entity and component state at a specific moment in time, used for instant checkpoints, scene restarts, or translation to persistent storage.
+_Avoid_: Cache, Dump, StringifiedState
 
 **Storage Tier**:
 One place `BrioStorage` keeps data: `state` (memory), `session`, `local` (Web Storage), `db` (IndexedDB), `opfs` (origin private file system) or `file` (user-visible files).
@@ -66,7 +67,6 @@ _Avoid_: Backend, Store (for the tier itself)
 **Storage Namespace (`BrioStorage.namespace(name)`)**:
 The storage tiers of one game, isolated from other games on the same origin by key prefix, database name and folder.
 _Avoid_: Profile, Bucket
-_Avoid_: Cache, Dump, StringifiedState
 
 ## Rendering, Cameras & Composition
 
