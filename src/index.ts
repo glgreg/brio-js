@@ -166,6 +166,7 @@ export type {
     BrioDialogueOption,
     BrioDialogueEndEvent,
     BrioDialogueEvents,
+    BrioDialogueListener,
     BrioDialogueStatus,
     BrioDialogueSave,
     BrioDialogueStateValues,

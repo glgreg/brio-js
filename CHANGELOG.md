@@ -8,6 +8,9 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- `detach()` on `BrioKeyboard`, `BrioMouse` and `BrioTouch`, the counterpart of `attach()` and `isAttached`.
+- `BrioCamera2D.position` and `renderPosition`, named like every other position in the API.
+- The `BrioDialogueListener<K>` type, the listener of `dialogue.on()`, is exported.
 - glTF extensions (R-11, first slice): `KHR_mesh_quantization` models load (integer and normalized attributes,
   dequantized by their node transforms). `BrioModel.registerExtension(name, handler)` lets a decoder rewrite a
   document that uses an extension into core glTF before it is read; its output is checked like any file, and the new
@@ -145,6 +148,9 @@ While the major version is `0`, minor releases may include breaking changes.
   cost about the same (0.2 ms). `transform.worldMatrix` stays exact between frames, and while bound it returns a
   view of the storage row, so keep reading it from the transform rather than caching an array across a bind.
   New benchmark scene `meshes-4k-hierarchy`.
+- Deprecated, kept until 1.0: `removeListener()` on the keyboard, mouse and touch controllers (use `detach()`),
+  `BrioCamera2D.pos` and `renderPos` (use `position` and `renderPosition`), and the duplicate `BrioMath.BrioMath`
+  and `BrioMath.default` paths (call the `BrioMath` functions directly).
 - `game.keyboard` and the input map ignore key presses into text fields (`<input>`, `<textarea>`, `<select>` and
   editable elements), and do not call `preventDefault()` on them, so typing in a menu does not move the player. Key
   releases still apply.

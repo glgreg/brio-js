@@ -134,14 +134,14 @@ export class BrioTouch {
      *
      * @example
      * ```ts
-     * game.touch.removeListener();
+     * game.touch.detach();
      * game.touch.attach();
      * ```
      */
     public attach(): void {
         if (this.#attached) return;
         const previous = BrioTouch.#activeByTarget.get(this.#target);
-        if (previous && previous !== this) previous.removeListener();
+        if (previous && previous !== this) previous.detach();
 
         this.#target.addEventListener("touchstart", this.#onTouchStart as EventListener, {
             passive: true,
@@ -221,14 +221,24 @@ export class BrioTouch {
     }
 
     /**
+     * Same as `detach()`.
+     *
+     * @deprecated Use `detach()`, the counterpart of `attach()` and `isAttached`; `removeListener()` reads like
+     * removing one event listener and will be removed before 1.0.
+     */
+    public removeListener(): void {
+        this.detach();
+    }
+
+    /**
      * Detaches all touch event listeners. Idempotent.
      *
      * @example
      * ```ts
-     * game.touch.removeListener();
+     * game.touch.detach();
      * ```
      */
-    public removeListener(): void {
+    public detach(): void {
         if (!this.#attached) return;
         this.#target.removeEventListener("touchstart", this.#onTouchStart as EventListener);
         this.#target.removeEventListener("touchmove", this.#onTouchMove as EventListener);

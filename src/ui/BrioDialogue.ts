@@ -152,7 +152,18 @@ export interface BrioDialogueOptions {
     };
 }
 
-type Listener<K extends keyof BrioDialogueEvents> = (payload: BrioDialogueEvents[K]) => void;
+/**
+ * Receives the payload of one `BrioDialogue` event, registered with `dialogue.on(event, listener)`.
+ *
+ * @example
+ * ```ts
+ * const onLine: BrioDialogueListener<"line"> = (line) => console.log(line.speaker, line.text);
+ * dialogue.on("line", onLine);
+ * ```
+ */
+export type BrioDialogueListener<K extends keyof BrioDialogueEvents> = (
+    payload: BrioDialogueEvents[K],
+) => void;
 
 /** Node entries in a row without a shown line or choice before the script is considered a loop. */
 const MAX_HOPS = 1000;
@@ -188,7 +199,7 @@ export class BrioDialogue {
     readonly #script: BrioDialogueScript;
     readonly #flags: BrioDialogueFlags;
     #texts: BrioDialogueOptions["texts"];
-    readonly #listeners: { [K in keyof BrioDialogueEvents]: Listener<K>[] } = {
+    readonly #listeners: { [K in keyof BrioDialogueEvents]: BrioDialogueListener<K>[] } = {
         line: [],
         choices: [],
         node: [],
@@ -267,8 +278,11 @@ export class BrioDialogue {
      * @param listener Receives the payload
      * @returns A function that removes the listener
      */
-    public on<K extends keyof BrioDialogueEvents>(event: K, listener: Listener<K>): () => void {
-        const list = this.#listeners[event] as Listener<K>[];
+    public on<K extends keyof BrioDialogueEvents>(
+        event: K,
+        listener: BrioDialogueListener<K>,
+    ): () => void {
+        const list = this.#listeners[event] as BrioDialogueListener<K>[];
         list.push(listener);
         return () => {
             const index = list.indexOf(listener);
@@ -480,7 +494,8 @@ export class BrioDialogue {
 
     #emit<K extends keyof BrioDialogueEvents>(event: K, payload: BrioDialogueEvents[K]): void {
         // A copy, so a listener that removes itself or adds another does not skip one
-        for (const listener of [...(this.#listeners[event] as Listener<K>[])]) listener(payload);
+        for (const listener of [...(this.#listeners[event] as BrioDialogueListener<K>[])])
+            listener(payload);
     }
 
     #publish(game: { readonly ui: BrioUI; readonly state: BrioStateRegistry }, name: string): void {

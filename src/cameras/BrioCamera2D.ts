@@ -107,18 +107,18 @@ export class BrioCamera2D {
      * Creates a new `BrioCamera2D` instance.
      *
      * @param name Unique camera identifier
-     * @param pos Initial top-left world position `{ x, y }` (defaults to `{ x: 0, y: 0 }`)
+     * @param position Initial top-left world position `{ x, y }` (defaults to `{ x: 0, y: 0 }`)
      * @param size Viewport dimensions `{ x, y }` in pixels (defaults to `{ x: 640, y: 480 }`)
      * @param viewport Optional normalized screen `BrioViewport` (defaults to full-screen)
      */
     constructor(
         name: string,
-        pos: Vec2 = { x: 0, y: 0 },
+        position: Vec2 = { x: 0, y: 0 },
         size: Vec2 = { x: 640, y: 480 },
         viewport: BrioViewport = new BrioViewport(0, 0, 1, 1),
     ) {
         this.#name = name;
-        this.#pos = new BrioVec2(pos.x, pos.y);
+        this.#pos = new BrioVec2(position.x, position.y);
         this.#size = new BrioVec2(Math.max(1, size.x), Math.max(1, size.y));
         this.#viewport = viewport;
     }
@@ -128,13 +128,35 @@ export class BrioCamera2D {
         return this.#name;
     }
 
-    /** Top-left world position `{ x, y }` of the camera view. */
-    public get pos(): Vec2 {
+    /**
+     * Top-left world position `{ x, y }` of the camera view. Assigning it (or calling `position.set()`) moves the
+     * camera within its bounds.
+     *
+     * @example
+     * ```ts
+     * camera.position = { x: 320, y: 0 };
+     * camera.position.x += 16;
+     * ```
+     */
+    public get position(): Vec2 {
         return this.#pos;
     }
-    public set pos(value: Vec2) {
+    public set position(value: Vec2) {
         this.#pos.set(value.x, value.y);
         this.#applyBounds();
+    }
+
+    /**
+     * Same as `position`.
+     *
+     * @deprecated Use `position`, the name every other position in the API uses (`BrioCamera3D.position`,
+     * `transform.position`, `light.position`); `pos` will be removed before 1.0.
+     */
+    public get pos(): Vec2 {
+        return this.position;
+    }
+    public set pos(value: Vec2) {
+        this.position = value;
     }
 
     /** Effective camera X position including active screen shake offset (allocation-free). */
@@ -147,12 +169,24 @@ export class BrioCamera2D {
         return this.#pos.y + this.#shakeOffset.y;
     }
 
-    /** Effective camera position including active screen shake offset. */
-    public get renderPos(): Vec2 {
+    /**
+     * Effective camera position including active screen shake offset, as a new object (`renderX` and `renderY`
+     * read it without allocating).
+     */
+    public get renderPosition(): Vec2 {
         return {
             x: this.#pos.x + this.#shakeOffset.x,
             y: this.#pos.y + this.#shakeOffset.y,
         };
+    }
+
+    /**
+     * Same as `renderPosition`.
+     *
+     * @deprecated Use `renderPosition`; `renderPos` will be removed before 1.0.
+     */
+    public get renderPos(): Vec2 {
+        return this.renderPosition;
     }
 
     /** Viewport dimensions `{ x, y }` in pixels. */

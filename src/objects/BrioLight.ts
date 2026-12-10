@@ -290,6 +290,17 @@ export class BrioLight {
         this.#version++;
     }
 
+    /**
+     * Change counter, bumped whenever a setting of the light changes (color, intensity, direction, position,
+     * shadow, ...). The lighting environment compares it to decide whether the light uniforms must be rebuilt.
+     *
+     * @example
+     * ```ts
+     * const before = sun.version;
+     * sun.intensity = 2;
+     * console.log(sun.version > before); // true
+     * ```
+     */
     public get version(): number {
         return this.#version;
     }
