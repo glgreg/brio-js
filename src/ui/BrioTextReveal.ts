@@ -48,8 +48,13 @@ const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdf
  * @example
  * ```ts
  * const reveal = new BrioTextReveal("Hello.[pause=0.5] Who's there?", { target: label, speed: 30 });
- * game.update((updater, dt) => reveal.update(dt));
- * input.onPressed("confirm", () => (reveal.done ? talk.advance() : reveal.skip()));
+ * game.update((updater, dt) => {
+ *     reveal.update(dt);
+ *     if (game.input.isPressed("confirm")) {
+ *         if (reveal.done) talk.advance();
+ *         else reveal.skip();
+ *     }
+ * });
  * ```
  */
 export class BrioTextReveal {
@@ -68,6 +73,8 @@ export class BrioTextReveal {
     #runs: HTMLElement[] = [];
 
     /**
+     * Creates a reveal and starts `text` from nothing visible.
+     *
      * @param text First line, with markup (or already parsed); `""` to start empty
      * @param options Speed, pauses, target and completion callback
      */
