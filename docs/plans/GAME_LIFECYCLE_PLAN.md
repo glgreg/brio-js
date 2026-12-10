@@ -72,7 +72,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | WP-20 shadows | One directional map with PCF | R-07 |
 | WP-21, WP-22 shader API | `surface()` and `vertex()` hooks, `TIME`, parameters, hot reload | R-04 |
 | WP-23 canvas domain, shader lab | Open | T-01, X-04 |
-| WP-24 to WP-28 animation | Open | A-02 to A-06 |
+| WP-24 to WP-28 animation | Scene tree done (A-02); skinning, clips and state machines open | A-02 to A-06 |
 | WP-29 tweens, sprite animator | Done (D-13); state machine with WP-27 | T-06 |
 | WP-30 asset manager | `unloadAsset`, progress and reference counting on scene removal exist | C-01 |
 | WP-31 to WP-34 scenes, storage, saves | Storage v2 (D-15, D-16) and state stores (U-01) done; scenes and saves open | C-02, C-03, C-05 |
@@ -378,16 +378,23 @@ P1, S. Design: WP-04. Fixes D-02. Stone: `assets`. Accept: as in WP-04.
 
 Done on 2026-12-08: all six component types, `normalized`, `sparse` and matrix column padding decode as the spec defines; positions, normals and texture coordinates load through `extractGLTFAccessorAsFloat`. Acceptance is checked on the decoded vertices instead of a golden frame: a quantized triangle (short positions, normalized byte normals, normalized unsigned short texture coordinates) loads to exactly the float version's arrays, so the rendered frames cannot differ.
 
-#### A-02 glTF scene tree `[ ]`
+#### A-02 glTF scene tree `[x]`
 
 P1, M. Depends on F-04. Design: WP-24. Fixes D-03. Accept: as in WP-24.
+
+Done on 2026-12-10: `ParsedModelData.nodes` holds the tree (parents first, local `T * R * S`, meshes, skin, joint flag) and `BrioModel.instantiate` rebuilds it, sharing meshes between nodes; `bake: true` keeps the flat, baked layout with one copy per node. Both acceptance cases are tests (`tests/assets/GLTFSceneTree.test.ts`): a mesh drawn by two nodes yields two drawn objects in a real frame, and a mirrored node renders single-sided on Canvas2D, whose winding test now flips like WebGL2's. Decisions taken here:
+
+- The dependency cache is by mesh index: each glTF mesh is decoded once and its `BrioMesh` objects are shared. An accessor cache is not needed until A-03 reads joint and weight accessors.
+- The `channels` and `keyframes` limits move to A-04, which is the first package to read animations; `maxNodes`, `maxSkins` and `maxJoints` are in.
+- A skinned mesh node becomes an identity root, and its children keep their place by carrying its local transform, so no synthetic node is added.
+- A tree reduced to one identity root node is flattened into the root object, so simple models keep the one-object shape of before.
 
 #### A-03 Skeleton and GPU skinning `[ ]`
 
 P1, L. Depends on R-02, A-02. Design: WP-25. Stones: new `animation`, `rendering`, `assets`.
 
 - `BrioSkeleton`, `BrioPosePool`, bone texture read with `texelFetch`, skinning in the shadow pass and in picking, padded bounds, CPU skinning on Canvas2D for small meshes.
-- New loader limits: joints per skin, skins per model, influences.
+- New loader limit: influences (joints per skin and skins per model came with A-02).
 - Budget target from the study: 16 characters of 5,000 to 10,000 triangles and 60 bones. Measure with F-03.
 
 Accept: as in WP-25, plus the budget scene recorded in the benchmark.

@@ -1,4 +1,9 @@
-import { GLBLoader, fetchGLTFExternalBuffers, resolveGLTFBuffers } from "./GLBLoader";
+import {
+    GLBLoader,
+    fetchGLTFExternalBuffers,
+    resolveGLTFBuffers,
+    type GLTFLoadOptions,
+} from "./GLBLoader";
 import { applyModelExtensions } from "./extensions";
 import { ParsedModelData } from "./OBJLoader";
 import { assertByteLimit, fetchLimited, getModelLoaderLimits } from "./limits";
@@ -22,16 +27,23 @@ export class GLTFLoader {
      * @param binBuffers Pre-fetched buffers indexed like the glTF `buffers` array; a missing or empty entry
      * whose buffer is a base64 `data:` URI is decoded from the URI
      * @param modelName Optional model identifier prefix
+     * @param options Loading options (`bake`)
      * @returns Decoded `ParsedModelData`
      */
     public static parse(
         gltfText: string,
         binBuffers: readonly (ArrayBuffer | undefined)[] = [],
         modelName: string = "model",
+        options: GLTFLoadOptions = {},
     ): ParsedModelData {
         assertByteLimit("glTF JSON", gltfText.length, getModelLoaderLimits().maxJsonBytes);
         const json = JSON.parse(gltfText);
-        return GLBLoader.extractModelData(json, resolveGLTFBuffers(json, binBuffers), modelName);
+        return GLBLoader.extractModelData(
+            json,
+            resolveGLTFBuffers(json, binBuffers),
+            modelName,
+            options,
+        );
     }
 
     /**
@@ -40,9 +52,14 @@ export class GLTFLoader {
      *
      * @param url URL path to the `.gltf` file
      * @param modelName Optional model identifier prefix
+     * @param options Loading options (`bake`)
      * @returns Decoded `ParsedModelData`
      */
-    public static async load(url: string, modelName?: string): Promise<ParsedModelData> {
+    public static async load(
+        url: string,
+        modelName?: string,
+        options: GLTFLoadOptions = {},
+    ): Promise<ParsedModelData> {
         const gltfBytes = await fetchLimited(url, "glTF asset");
         assertByteLimit("glTF JSON", gltfBytes.byteLength, getModelLoaderLimits().maxJsonBytes);
         const gltfText = new TextDecoder("utf-8").decode(gltfBytes);
@@ -61,7 +78,7 @@ export class GLTFLoader {
         const json = JSON.parse(gltfText);
         const buffers = resolveGLTFBuffers(json, binBuffers);
         await applyModelExtensions(json, buffers);
-        const data = GLBLoader.extractModelData(json, buffers, resolvedName);
+        const data = GLBLoader.extractModelData(json, buffers, resolvedName, options);
         const failures = await GLBLoader.decodeTextures(data, baseUrl);
         data.warnings = [...(data.warnings ?? []), ...failures];
         return data;

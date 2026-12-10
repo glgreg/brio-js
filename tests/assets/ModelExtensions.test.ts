@@ -85,8 +85,13 @@ describe("glTF extensions (R-11)", () => {
         json.extensionsUsed = ["KHR_mesh_quantization"];
         json.extensionsRequired = ["KHR_mesh_quantization"];
         json.nodes[0].scale = [0.001, 0.001, 0.001];
-        const data = GLBLoader.parse(buildGLB(json, bin), "quant");
-        const positions = Array.from(data.meshes[0].positions);
+        // The scene tree keeps the integer positions and carries the dequantizing scale on the node
+        const tree = GLBLoader.parse(buildGLB(json, bin), "quant");
+        expect(Array.from(tree.meshes[0].positions)).toEqual([0, 0, 0, 1000, 0, 0, 0, 2000, 0]);
+        expect(tree.nodes![0].scale).toEqual({ x: 0.001, y: 0.001, z: 0.001 });
+        // Baked, the node transform dequantizes the vertices
+        const baked = GLBLoader.parse(buildGLB(json, bin), "quant", [], { bake: true });
+        const positions = Array.from(baked.meshes[0].positions);
         expect(positions.map((v) => Math.round(v * 1000) / 1000)).toEqual([
             0, 0, 0, 1, 0, 0, 0, 2, 0,
         ]);

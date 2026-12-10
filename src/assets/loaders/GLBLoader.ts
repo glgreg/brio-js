@@ -2,7 +2,7 @@ import { BrioMesh } from "../BrioMesh";
 import { applyModelExtensions, applyModelExtensionsSync } from "./extensions";
 import { BrioMaterial } from "../BrioMaterial";
 import { BrioTexture } from "../BrioTexture";
-import { ParsedModelData, PendingTexture } from "./OBJLoader";
+import { ParsedModelData, ParsedModelNode, PendingTexture } from "./OBJLoader";
 import { CSSColor } from "../../tools/base_types";
 import { Mat4, Matrix4 } from "../../math/index";
 import { linearToSrgb } from "../../rendering/color";
@@ -66,8 +66,9 @@ interface GLTFAccessor {
     sparse?: GLTFSparse;
 }
 
-/** glTF `nodes[i]`: either `matrix` or a TRS triple, plus the mesh it instances and its children. */
+/** glTF `nodes[i]`: either `matrix` or a TRS triple, plus the mesh (and skin) it instances and its children. */
 interface GLTFNode {
+    name?: string;
     matrix?: number[];
     translation?: number[];
     rotation?: number[];
@@ -117,6 +118,7 @@ export interface GLTFDocument {
     nodes?: GLTFNode[];
     scene?: number;
     scenes?: { nodes?: number[] }[];
+    skins?: { joints?: number[] }[];
     materials?: GLTFMaterial[];
     meshes?: { name?: string; primitives: GLTFPrimitive[] }[];
     textures?: { source?: number }[];
@@ -134,6 +136,19 @@ function declaredBuffers(json: unknown): readonly GLTFBuffer[] {
  * as buffer 0 (the GLB BIN chunk or the only `.bin` file).
  */
 export type GLTFBinaryBuffers = ArrayBuffer | readonly ArrayBuffer[];
+
+/**
+ * Options of the glTF loaders (`GLBLoader`, `GLTFLoader`, `BrioModelOptions`).
+ */
+export interface GLTFLoadOptions {
+    /**
+     * Bakes each node's model-space transform into a copy of the mesh vertices and returns no `nodes`, for simple
+     * static models that render as one flat object (defaults to `false`: meshes stay in their local space, shared
+     * by every node that draws them, and `nodes` holds the scene tree). A mesh drawn by several nodes yields one
+     * baked copy per node; copies after the first are named `<mesh>#<n>`.
+     */
+    bake?: boolean;
+}
 
 /**
  * Decodes a base64-encoded string into bytes, with `atob` (browsers) or `Buffer` (Node.js).
@@ -710,18 +725,36 @@ function linearFactorToByte(value: number | undefined): number {
     return Math.round(linearToSrgb(linear) * 255);
 }
 
+/** `value` when it is an array of `length` finite numbers, otherwise `fallback` (untrusted node fields). */
+function finiteTuple(
+    value: unknown,
+    length: number,
+    fallback: readonly number[],
+): readonly number[] {
+    if (!Array.isArray(value) || value.length !== length) return fallback;
+    for (let i = 0; i < length; i++) {
+        if (typeof value[i] !== "number" || !Number.isFinite(value[i])) return fallback;
+    }
+    return value as number[];
+}
+
+const ZERO3 = [0, 0, 0] as const;
+const ONE3 = [1, 1, 1] as const;
+const IDENTITY_QUAT = [0, 0, 0, 1] as const;
+
 /**
- * Local matrix of a glTF node: its `matrix`, or the composition of `translation`, `rotation`, `scale`.
+ * Local matrix of a glTF node: its `matrix`, or the composition `T * R * S` of `translation`, `rotation`, `scale`.
  */
 function nodeLocalMatrix(node: GLTFNode): Mat4 {
     const out = Matrix4.create();
-    if (Array.isArray(node.matrix) && node.matrix.length === 16) {
-        out.set(node.matrix);
+    const matrix = finiteTuple(node.matrix, 16, []);
+    if (matrix.length === 16) {
+        out.set(matrix);
         return out;
     }
-    const t = node.translation ?? [0, 0, 0];
-    const r = node.rotation ?? [0, 0, 0, 1];
-    const sc = node.scale ?? [1, 1, 1];
+    const t = finiteTuple(node.translation, 3, ZERO3);
+    const r = finiteTuple(node.rotation, 4, IDENTITY_QUAT);
+    const sc = finiteTuple(node.scale, 3, ONE3);
     return Matrix4.fromRotationTranslationScale(
         out,
         { x: r[0], y: r[1], z: r[2], w: r[3] },
@@ -730,38 +763,210 @@ function nodeLocalMatrix(node: GLTFNode): Mat4 {
     );
 }
 
-/**
- * World matrix of the first scene node instancing each glTF mesh, keyed by mesh index.
- * Skinned nodes are skipped: per the glTF spec their node transform is ignored, so their raw
- * positions already are the bind pose.
- */
-function collectMeshWorldMatrices(json: GLTFDocument): Map<number, Mat4> {
-    const result = new Map<number, Mat4>();
-    const nodes: GLTFNode[] = json.nodes ?? [];
-    const scene = json.scenes?.[json.scene ?? 0];
-    const roots: number[] = scene?.nodes ?? nodes.map((_n, i) => i);
+/** Determinant of the upper 3x3 of `m`: negative when `m` mirrors, so its triangles wind the other way. */
+function determinant3(m: Mat4): number {
+    return (
+        m[0] * (m[5] * m[10] - m[6] * m[9]) -
+        m[4] * (m[1] * m[10] - m[2] * m[9]) +
+        m[8] * (m[1] * m[6] - m[2] * m[5])
+    );
+}
 
-    // A valid glTF node graph is a forest: each node is visited once, which also defeats cyclic files
-    const visited = new Set<number>();
-    const maxDepth = getModelLoaderLimits().maxNodeDepth;
-    const visit = (index: number, parent: Mat4, depth: number): void => {
-        const node = nodes[index];
-        if (!node || visited.has(index)) return;
-        if (depth > maxDepth) {
+/**
+ * Splits `m` into translation, rotation and scale so that `m = T * R * S` (shear is lost). A mirroring matrix
+ * (negative determinant) gets a negative x scale, as in `three: Matrix4.decompose`.
+ */
+function decomposeMatrix(m: Mat4, node: ParsedModelNode): void {
+    let sx = Math.hypot(m[0], m[1], m[2]);
+    const sy = Math.hypot(m[4], m[5], m[6]);
+    const sz = Math.hypot(m[8], m[9], m[10]);
+    if (determinant3(m) < 0) sx = -sx;
+    node.translation = { x: m[12], y: m[13], z: m[14] };
+    node.scale = { x: sx, y: sy, z: sz };
+
+    // Rotation matrix = upper 3x3 with the scale divided out (column-major: m[col * 4 + row])
+    const ix = sx !== 0 ? 1 / sx : 0;
+    const iy = sy !== 0 ? 1 / sy : 0;
+    const iz = sz !== 0 ? 1 / sz : 0;
+    const r00 = m[0] * ix,
+        r10 = m[1] * ix,
+        r20 = m[2] * ix;
+    const r01 = m[4] * iy,
+        r11 = m[5] * iy,
+        r21 = m[6] * iy;
+    const r02 = m[8] * iz,
+        r12 = m[9] * iz,
+        r22 = m[10] * iz;
+
+    // Shepperd's method: branch on the largest diagonal term for numerical stability
+    let x: number, y: number, z: number, w: number;
+    const trace = r00 + r11 + r22;
+    if (trace > 0) {
+        const k = 0.5 / Math.sqrt(trace + 1);
+        w = 0.25 / k;
+        x = (r21 - r12) * k;
+        y = (r02 - r20) * k;
+        z = (r10 - r01) * k;
+    } else if (r00 > r11 && r00 > r22) {
+        const k = 2 * Math.sqrt(1 + r00 - r11 - r22);
+        w = (r21 - r12) / k;
+        x = 0.25 * k;
+        y = (r01 + r10) / k;
+        z = (r02 + r20) / k;
+    } else if (r11 > r22) {
+        const k = 2 * Math.sqrt(1 + r11 - r00 - r22);
+        w = (r02 - r20) / k;
+        x = (r01 + r10) / k;
+        y = 0.25 * k;
+        z = (r12 + r21) / k;
+    } else {
+        const k = 2 * Math.sqrt(1 + r22 - r00 - r11);
+        w = (r10 - r01) / k;
+        x = (r02 + r20) / k;
+        y = (r12 + r21) / k;
+        z = 0.25 * k;
+    }
+    const len = Math.hypot(x, y, z, w) || 1;
+    node.rotation = { x: x / len, y: y / len, z: z / len, w: w / len };
+}
+
+/** A triangle primitive decoded from its accessors, before it becomes a `BrioMesh` (once, or once per node). */
+interface DecodedPrimitive {
+    name: string;
+    positions: Float32Array;
+    normals: Float32Array;
+    uvs: Float32Array;
+    indices: Uint16Array | Uint32Array;
+    /** Name of the bound material, or `""`. */
+    material: string;
+}
+
+/** A scene node found by `collectSceneNodes`, with the data the mesh pass needs beside the public node. */
+interface SceneNodeRecord {
+    node: ParsedModelNode;
+    /** glTF mesh drawn by the node, if any. */
+    mesh?: number;
+    /** Model-space matrix of the node (identity for a skinned mesh node), used by `bake: true`. */
+    world: Mat4;
+}
+
+/** Whether `value` is a valid index into an array of `length` entries. */
+function isIndex(value: unknown, length: number): value is number {
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < length;
+}
+
+/**
+ * Walks the scene's node trees (the default scene, or every node no other node lists as a child) and returns
+ * the nodes parents first, with their local `T * R * S` transforms.
+ *
+ * glTF rules applied: node trees are disjoint, so a node reached a second time is ignored with a warning (which
+ * also defeats cyclic files); a skinned mesh node's transform is ignored, so it becomes a root with an identity
+ * transform and its children keep their place under its source parent, carrying its local transform.
+ *
+ * @throws {ModelLimitError} When nodes, skins, joints or the tree depth exceed `ModelLoaderLimits`
+ */
+function collectSceneNodes(doc: GLTFDocument, warnings: string[]): SceneNodeRecord[] {
+    const nodes: GLTFNode[] = Array.isArray(doc.nodes) ? doc.nodes : [];
+    const limits = getModelLoaderLimits();
+    if (nodes.length > limits.maxNodes) {
+        throw new ModelLimitError(
+            `glTF document has ${nodes.length} nodes, above the limit of ${limits.maxNodes}.`,
+        );
+    }
+    const skins = Array.isArray(doc.skins) ? doc.skins : [];
+    if (skins.length > limits.maxSkins) {
+        throw new ModelLimitError(
+            `glTF document has ${skins.length} skins, above the limit of ${limits.maxSkins}.`,
+        );
+    }
+    const joints = new Set<number>();
+    for (let i = 0; i < skins.length; i++) {
+        const list = Array.isArray(skins[i]?.joints) ? skins[i].joints! : [];
+        if (list.length > limits.maxJoints) {
             throw new ModelLimitError(
-                `glTF node hierarchy is deeper than the limit of ${maxDepth}.`,
+                `glTF skin ${i} has ${list.length} joints, above the limit of ${limits.maxJoints}.`,
+            );
+        }
+        for (const joint of list) if (isIndex(joint, nodes.length)) joints.add(joint);
+    }
+    const meshCount = Array.isArray(doc.meshes) ? doc.meshes.length : 0;
+
+    let roots: number[];
+    const scene = Array.isArray(doc.scenes) ? doc.scenes[doc.scene ?? 0] : undefined;
+    if (scene && Array.isArray(scene.nodes)) {
+        roots = scene.nodes;
+    } else {
+        const isChild = new Set<number>();
+        for (const node of nodes) for (const child of node?.children ?? []) isChild.add(child);
+        roots = [];
+        for (let i = 0; i < nodes.length; i++) if (!isChild.has(i)) roots.push(i);
+    }
+
+    const records: SceneNodeRecord[] = [];
+    const visited = new Set<number>();
+    const visit = (
+        index: number,
+        parent: number,
+        parentWorld: Mat4,
+        carry: Mat4 | null,
+        depth: number,
+    ): void => {
+        if (!isIndex(index, nodes.length) || !nodes[index]) {
+            warnings.push(`glTF node reference ${String(index)} does not name a node; ignored.`);
+            return;
+        }
+        if (visited.has(index)) {
+            warnings.push(
+                `glTF node ${index} is reached more than once; node trees must be disjoint, so the extra reference is ignored.`,
+            );
+            return;
+        }
+        if (depth > limits.maxNodeDepth) {
+            throw new ModelLimitError(
+                `glTF node hierarchy is deeper than the limit of ${limits.maxNodeDepth}.`,
             );
         }
         visited.add(index);
-        const world = Matrix4.multiply(Matrix4.create(), parent, nodeLocalMatrix(node));
-        if (node.mesh !== undefined && node.skin === undefined && !result.has(node.mesh)) {
-            result.set(node.mesh, world);
+        const source = nodes[index];
+        let local = nodeLocalMatrix(source);
+        if (carry) local = Matrix4.multiply(Matrix4.create(), carry, local);
+        const mesh = isIndex(source.mesh, meshCount) ? source.mesh : undefined;
+        const skinned = mesh !== undefined && isIndex(source.skin, skins.length);
+        const node: ParsedModelNode = {
+            name: typeof source.name === "string" && source.name ? source.name : `node_${index}`,
+            parent: skinned ? -1 : parent,
+            translation: { x: 0, y: 0, z: 0 },
+            rotation: { x: 0, y: 0, z: 0, w: 1 },
+            scale: { x: 1, y: 1, z: 1 },
+            meshes: [],
+            joint: joints.has(index),
+        };
+        const record: SceneNodeRecord = { node, mesh, world: Matrix4.create() };
+        const self = records.length;
+        records.push(record);
+        const children = Array.isArray(source.children) ? source.children : [];
+
+        if (skinned) {
+            node.skin = source.skin;
+            for (const child of children) visit(child, parent, parentWorld, local, depth + 1);
+            return;
         }
-        for (const child of node.children ?? []) visit(child, world, depth + 1);
+        if (carry || finiteTuple(source.matrix, 16, []).length === 16) {
+            decomposeMatrix(local, node);
+        } else {
+            const t = finiteTuple(source.translation, 3, ZERO3);
+            const r = finiteTuple(source.rotation, 4, IDENTITY_QUAT);
+            const sc = finiteTuple(source.scale, 3, ONE3);
+            node.translation = { x: t[0], y: t[1], z: t[2] };
+            node.rotation = { x: r[0], y: r[1], z: r[2], w: r[3] };
+            node.scale = { x: sc[0], y: sc[1], z: sc[2] };
+        }
+        Matrix4.multiply(record.world, parentWorld, local);
+        for (const child of children) visit(child, self, record.world, null, depth + 1);
     };
     const identity = Matrix4.create();
-    for (const root of roots) visit(root, identity, 0);
-    return result;
+    for (const root of roots) visit(root, -1, identity, null, 0);
+    return records;
 }
 
 /** Whether `m` is the identity matrix (within float tolerance). */
@@ -773,10 +978,23 @@ function isIdentity(m: Mat4): boolean {
 }
 
 /**
- * Bakes `world` into `positions` and `normals` in place (normals use the inverse-transpose 3x3 and are renormalized).
+ * Bakes `world` into `positions` and `normals` in place (normals use the inverse-transpose 3x3 and are
+ * renormalized). A mirroring `world` also reverses the winding of `indices`, so front faces stay front faces.
  */
-function bakeTransform(positions: Float32Array, normals: Float32Array, world: Mat4): void {
+function bakeTransform(
+    positions: Float32Array,
+    normals: Float32Array,
+    indices: Uint16Array | Uint32Array,
+    world: Mat4,
+): void {
     const m = world;
+    if (determinant3(world) < 0) {
+        for (let i = 0; i < indices.length; i += 3) {
+            const b = indices[i + 1];
+            indices[i + 1] = indices[i + 2];
+            indices[i + 2] = b;
+        }
+    }
     for (let i = 0; i < positions.length; i += 3) {
         const x = positions[i];
         const y = positions[i + 1];
@@ -823,6 +1041,7 @@ export class GLBLoader {
      * @param buffer Raw binary GLB `ArrayBuffer`
      * @param modelName Optional model identifier prefix
      * @param externalBuffers Pre-fetched external buffers indexed like the glTF `buffers` array (see `load`)
+     * @param options Loading options (`bake`)
      * @returns Decoded `ParsedModelData`
      * @throws {Error} When the binary header magic or version is invalid
      */
@@ -830,10 +1049,11 @@ export class GLBLoader {
         buffer: ArrayBuffer,
         modelName: string = "model",
         externalBuffers: readonly (ArrayBuffer | undefined)[] = [],
+        options: GLTFLoadOptions = {},
     ): ParsedModelData {
         const { json, bin } = GLBLoader.#readContainer(buffer);
         const buffers = GLBLoader.#buffersFor(json, bin, externalBuffers);
-        return GLBLoader.extractModelData(json, buffers, modelName);
+        return GLBLoader.extractModelData(json, buffers, modelName, options);
     }
 
     /**
@@ -930,12 +1150,15 @@ export class GLBLoader {
      * @param json Decoded glTF JSON root
      * @param binBuffer Binary buffers indexed like `json.buffers` (a single `ArrayBuffer` is buffer 0)
      * @param modelName Model identifier, prefixed to every mesh and material name (`"<model>/<name>"`)
-     * @returns Decoded `ParsedModelData`
+     * @param options Loading options (`bake`)
+     * @returns Decoded `ParsedModelData`, with the scene tree in `nodes` unless `bake` is set
+     * @throws {ModelLimitError} When the document exceeds `ModelLoaderLimits`
      */
     public static extractModelData(
         json: unknown,
         binBuffer: GLTFBinaryBuffers,
         modelName: string,
+        options: GLTFLoadOptions = {},
     ): ParsedModelData {
         // Untrusted input: GLTFDocument is the shape the spec promises, checked where sizes are read
         const doc = json as GLTFDocument;
@@ -994,15 +1217,16 @@ export class GLBLoader {
             }
         }
 
-        const worldMatrices = collectMeshWorldMatrices(doc);
+        const scene = collectSceneNodes(doc, warnings);
 
-        // Parse Meshes
+        // Each glTF mesh is decoded once, whatever the number of nodes drawing it (the dependency cache by index)
+        const decoded: DecodedPrimitive[][] = [];
         if (Array.isArray(doc.meshes)) {
             for (let mIdx = 0; mIdx < doc.meshes.length; mIdx++) {
                 const meshDef = doc.meshes[mIdx];
                 const primitives = meshDef.primitives || [];
-                const world = worldMatrices.get(mIdx);
-                const bake = world !== undefined && !isIdentity(world);
+                const decodedPrimitives: DecodedPrimitive[] = [];
+                decoded.push(decodedPrimitives);
 
                 for (let pIdx = 0; pIdx < primitives.length; pIdx++) {
                     const prim = primitives[pIdx];
@@ -1080,23 +1304,74 @@ export class GLBLoader {
                     }
                     uvs ??= new Float32Array(numVertices * 2);
 
-                    // Accessors are decoded into fresh copies, so baking never touches the source buffer
-                    if (bake) bakeTransform(positions, normals, world);
-
-                    const meshName =
-                        meshDef.name && primitives.length === 1
-                            ? `${modelName}/${meshDef.name}`
-                            : `${modelName}/mesh_${mIdx}_${pIdx}`;
-
-                    meshes.push(new BrioMesh(meshName, positions, normals, uvs, indices));
-                    meshMaterials.push(
-                        prim.material !== undefined ? (materials[prim.material]?.name ?? "") : "",
-                    );
+                    decodedPrimitives.push({
+                        name:
+                            meshDef.name && primitives.length === 1
+                                ? `${modelName}/${meshDef.name}`
+                                : `${modelName}/mesh_${mIdx}_${pIdx}`,
+                        positions,
+                        normals,
+                        uvs,
+                        indices,
+                        material:
+                            prim.material !== undefined
+                                ? (materials[prim.material]?.name ?? "")
+                                : "",
+                    });
                 }
             }
         }
 
-        return { meshes, materials, meshMaterials, pendingTextures, warnings };
+        // Names key the mesh registries, so a repeated source name gets a `_<n>` suffix instead of replacing a mesh
+        const usedNames = new Set<string>();
+        const push = (p: DecodedPrimitive): number => {
+            let name = p.name;
+            for (let k = 1; usedNames.has(name); k++) name = `${p.name}_${k}`;
+            usedNames.add(name);
+            meshes.push(new BrioMesh(name, p.positions, p.normals, p.uvs, p.indices));
+            meshMaterials.push(p.material);
+            return meshes.length - 1;
+        };
+
+        if (options.bake) {
+            // One baked copy per drawing node; accessors are decoded into fresh arrays, so baking never touches
+            // the source buffer
+            for (let mIdx = 0; mIdx < decoded.length; mIdx++) {
+                const worlds = scene.filter((r) => r.mesh === mIdx).map((r) => r.world);
+                if (worlds.length === 0) worlds.push(Matrix4.create());
+                for (const p of decoded[mIdx]) {
+                    const copies = worlds.map((world, k) => {
+                        const copy =
+                            k === 0
+                                ? { ...p }
+                                : {
+                                      ...p,
+                                      name: `${p.name}#${k}`,
+                                      positions: p.positions.slice(),
+                                      normals: p.normals.slice(),
+                                      indices: p.indices.slice(),
+                                  };
+                        return { copy, world };
+                    });
+                    // Every copy was taken above, before the first one bakes the decoded arrays in place
+                    for (const { copy, world } of copies) {
+                        if (!isIdentity(world))
+                            bakeTransform(copy.positions, copy.normals, copy.indices, world);
+                        push(copy);
+                    }
+                }
+            }
+            return { meshes, materials, meshMaterials, pendingTextures, warnings };
+        }
+
+        // Meshes stay in local space and are shared by every node drawing them
+        const meshIndices = decoded.map((primitives) => primitives.map((p) => push(p)));
+        const nodes = scene.map((r) => {
+            if (r.mesh !== undefined) r.node.meshes = meshIndices[r.mesh] ?? [];
+            return r.node;
+        });
+
+        return { meshes, materials, meshMaterials, pendingTextures, warnings, nodes };
     }
 
     /**
@@ -1224,9 +1499,14 @@ export class GLBLoader {
      *
      * @param url URL path to the `.glb` file
      * @param modelName Optional model identifier prefix
+     * @param options Loading options (`bake`)
      * @returns Decoded `ParsedModelData`
      */
-    public static async load(url: string, modelName?: string): Promise<ParsedModelData> {
+    public static async load(
+        url: string,
+        modelName?: string,
+        options: GLTFLoadOptions = {},
+    ): Promise<ParsedModelData> {
         const buffer = await fetchLimited(url, "GLB asset");
         const resolvedName =
             modelName ??
@@ -1240,7 +1520,7 @@ export class GLBLoader {
         const external = await fetchGLTFExternalBuffers(json, baseUrl);
         const buffers = GLBLoader.#buffersFor(json, bin, external);
         await applyModelExtensions(json, buffers);
-        const data = GLBLoader.extractModelData(json, buffers, resolvedName);
+        const data = GLBLoader.extractModelData(json, buffers, resolvedName, options);
         const failures = await GLBLoader.decodeTextures(data, baseUrl);
         data.warnings = [...(data.warnings ?? []), ...failures];
         return data;

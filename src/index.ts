@@ -118,7 +118,11 @@ export type { TextureFilter, TextureWrap } from "./assets/BrioTexture";
 export type { BrioShaderOptions } from "./assets/BrioShader";
 export type { BrioShadowOptions } from "./objects/BrioLight";
 export type { BrioModelOptions, ModelFormat, ModelBoundingBox } from "./assets/BrioModel";
-export type { ParsedModelData, OBJLoaderOptions } from "./assets/loaders/OBJLoader";
+export type {
+    ParsedModelData,
+    ParsedModelNode,
+    OBJLoaderOptions,
+} from "./assets/loaders/OBJLoader";
 export type {
     StartingTime,
     IterationTypes,
@@ -266,7 +270,7 @@ export type { BrioTimerHandle } from "./core/BrioTimer";
 export type { BrioUpdater } from "./game/BrioUpdater";
 export type { CollisionListeners } from "./physics/BrioCollisionEvents";
 export type { CompositorSource } from "./rendering/BrioCompositor";
-export type { GLTFBinaryBuffers } from "./assets/loaders/GLBLoader";
+export type { GLTFBinaryBuffers, GLTFLoadOptions } from "./assets/loaders/GLBLoader";
 export type { MaterialShadingMode } from "./assets/BrioMaterial";
 export type { PendingTexture } from "./assets/loaders/OBJLoader";
 export type { SpriteSheetCellRect } from "./assets/BrioSpriteSheet";
