@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { BrioCollision } from "../../src/math/BrioCollision";
 import { BrioRandom } from "../../src/math/BrioRandom";
@@ -240,5 +240,50 @@ describe("Reactive vectors share accessors", () => {
         v.x = 3;
         expect(changes).toEqual([[3, 0]]);
         expect(v.x).toBe(3);
+    });
+});
+
+describe("BrioCollision.computeMTV out vector and world positions", () => {
+    it("writes into `out` the same vector it would allocate, for every shape pair", () => {
+        const cases: [BrioObject2D, BrioObject2D][] = [
+            [circle("a", 95, 95, 20), rect("b", 0, 0, 100, 100)],
+            [rect("b", 0, 0, 100, 100), circle("a", 85, 40, 20)],
+            [circle("a", 0, 0, 20), circle("b", 12, 5, 20)],
+            [circle("a", 0, 0, 20), circle("b", 0, 0, 20)],
+            [rect("a", 0, 0, 30, 30), rect("b", 25, 10, 30, 30)],
+            [rect("a", 0, 0, 30, 30), rect("b", 5, 28, 30, 30)],
+        ];
+        const out = { x: NaN, y: NaN };
+        for (const [one, two] of cases) {
+            const fresh = BrioCollision.computeMTV(one, two)!;
+            expect(fresh).not.toBeNull();
+            expect(BrioCollision.computeMTV(one, two, out)).toBe(out);
+            expect(out).toEqual(fresh);
+        }
+        const far = rect("far", 500, 500, 10, 10);
+        out.x = 7;
+        expect(BrioCollision.computeMTV(far, cases[0][1], out)).toBeNull();
+        expect(out.x).toBe(7);
+    });
+
+    it("resolveCollision applies and returns `out`", () => {
+        const c = circle("c", 40, 98, 20);
+        const r = rect("r", 0, 0, 100, 100);
+        const out = { x: 0, y: 0 };
+        expect(BrioCollision.resolveCollision(c, r, out)).toBe(out);
+        expect(out).toEqual({ x: 0, y: 2 });
+        expect(c.transform.position.y).toBe(100);
+    });
+
+    it("walks a child's ancestors once per object, not twice", () => {
+        const parent = rect("parent", 50, 0, 10, 10);
+        const child = rect("child", 5, 0, 10, 10);
+        parent.transform.addChild(child.transform);
+        const wall = rect("wall", 60, 0, 10, 10);
+        const walk = vi.spyOn(child.transform, "getWorldPosition");
+        const mtv = BrioCollision.computeMTV(child, wall)!;
+        expect(walk).toHaveBeenCalledTimes(1);
+        // Child at world x 55 overlaps the wall at 60 by 5: pushed left
+        expect(mtv).toEqual({ x: -5, y: 0 });
     });
 });
