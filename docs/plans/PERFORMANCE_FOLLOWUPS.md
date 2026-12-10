@@ -96,6 +96,13 @@ by whole pixels, which V8 keeps as small integers). Before the fixes it measured
   the fields of small classes. One more case found there: in `BrioPhysics.#sweep`, the numeric fields of a box
   received as a parameter were loaded generically and allocated a number per collider, while the same loads through
   `this.#box` did not, so the method reads the field.
+- Character bodies (P-03): about 1 KB per frame for one walking character until warm. Calls from the large
+  `moveAndSlide` and `#step` to small helpers taking numbers were not inlined, so they now write into scratch fields
+  at the call site; `depenetrate` emptied its overlap list with `length = 0` and refilled it, so the internal
+  `overlapShape*` entries return a count and leave the length alone; positions go straight into the ECS slot. What
+  remained was the JIT: code that runs once per frame reaches the optimizing tier after a few hundred frames more
+  than per-object code, so the `physics` scenario warms up for 2400 frames (294 B per frame with 200 bodies, under
+  the 512 B budget).
 
 Still open: the remaining reads through bound accessors in per-object code (`renderSize` / `size` in
 `BrioCamera2D.isVisible`, `colliderExtent3D`, the 3D compositor), and any game code that reads `position.x` of many

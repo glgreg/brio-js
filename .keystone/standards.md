@@ -51,7 +51,10 @@
   whose fields can become tagged and box every fractional store. Per-object loops read the position of a bound 2D
   transform with `copyPosition` / `getWorldPosition` (or straight from its ECS slot), not through `position.x`: the
   own accessors of a bound `BrioVec2` / `BrioVec3` are not inlined by V8 and box every fractional value they return.
-  Sort comparators return `-1`, `0` or `1`, not a fractional difference. `e2e/heap.spec.ts` and
+  Sort comparators return `-1`, `0` or `1`, not a fractional difference. A large method does not get small
+  number-taking helpers inlined, so it writes the numbers into a scratch object at the call site (as
+  `BrioCharacterBody` does with its `query` and `shift`). Code that runs once per frame rather than per object stays
+  longer in the tiers that box every double; heap measurements of it need a longer warm-up. `e2e/heap.spec.ts` and
   `e2e/tools/profile-allocations.mjs` find violations.
 - **Paths**: relative references (`./`, `../`) in code and docs, never machine-local absolute paths.
 - No emojis in code or documentation.

@@ -62,6 +62,7 @@ import {
 import { BrioCollision as Collision } from "./math/BrioCollision";
 import { BrioSaveFileError } from "./storage/BrioSaveFile";
 import { BrioRigidBody as RigidBody } from "./physics/BrioRigidBody";
+import { BrioCharacterBody2D, BrioCharacterBody3D } from "./physics/BrioCharacterBody";
 import { SpatialHash2D } from "./physics/SpatialHash2D";
 import { SpatialHash3D, SpatialOctree3D } from "./physics/SpatialHash3D";
 import { ECSWorld } from "./ecs/ECSWorld";
@@ -301,6 +302,14 @@ export type {
     BrioPickOptions,
     BrioPickHit,
 } from "./physics/BrioPhysics";
+export type {
+    BrioCharacterBodyOptions,
+    BrioCharacterBody2DOptions,
+    BrioCharacterBody3DOptions,
+    BrioCharacterContactKind,
+    BrioCharacterContact2D,
+    BrioCharacterContact3D,
+} from "./physics/BrioCharacterBody";
 export type { CameraBounds2D, CameraScreenSpace2D } from "./cameras/BrioCamera2D";
 export type {
     CameraProjection3D,
@@ -414,6 +423,8 @@ export {
     ModelLimitError,
     Collision as BrioCollision,
     RigidBody as BrioRigidBody,
+    BrioCharacterBody2D,
+    BrioCharacterBody3D,
     SpatialHash2D,
     SpatialHash3D,
     SpatialOctree3D,

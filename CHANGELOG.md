@@ -25,6 +25,14 @@ While the major version is `0`, minor releases may include breaking changes.
   object under a canvas point, by mesh bounds or, with `{ triangles: true }`, by triangle. Results are written into
   reused or caller-provided records, so queries do not allocate after warm-up. `BrioCamera3D.ndcToRay` and
   `screenToRay` accept an optional `out` ray.
+- Character bodies (P-03): `new BrioCharacterBody2D(object, game.physics, options)` and `BrioCharacterBody3D` move an
+  object by its `velocity` with `moveAndSlide(dt)`, sliding along solid colliders through shape casts (no tunneling at
+  any speed) and reporting `isOnFloor`, `isOnWall`, `isOnCeiling`, their normals, the floor object and the contacts of
+  the move. Options set the steepest floor (`maxSlope`), the ledge height climbed while walking (`stepHeight`), the
+  snap down steps and slopes (`floorSnap`), the gap kept from surfaces (`margin`), the collision groups and the up
+  direction. A floor that moves carries the character. `collision.oneWay` makes a 2D solid collider a one-way
+  platform, and query options take a `filter` function. The tile platformer example moves its hero with a
+  character body.
 
 - Save slots (C-05): `game.saves.save(slot, { label, data })` writes the game world, the active scene, positional
   sounds, the random state, every state store and every participant added with `game.saves.register()` to a
