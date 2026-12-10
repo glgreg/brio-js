@@ -509,6 +509,21 @@ interface ProgramInfo {
     custom: boolean;
     /** Locations of custom parameters, looked up on first use. */
     parameters: Map<string, WebGLUniformLocation | null>;
+    // Values last uploaded to this program (uniforms are program state that persists across draws and frames):
+    // a draw that would upload the same value skips the call. NaN and -1 mean "never uploaded".
+    /** View-projection version (`#viewProjVersion`) last uploaded to `uViewProj`. */
+    viewProjVersion: number;
+    /** Last `uColor` (linear RGB, alpha times opacity). */
+    color: Float32Array;
+    /** Last `uEmissive`. */
+    emissive: Float32Array;
+    /** Last `uAlphaCutoff`. */
+    alphaCutoff: number;
+    /** Last `uRoughnessMetalness`. */
+    roughness: number;
+    metalness: number;
+    /** Shadow map version (`#shadowVersion`) whose matrix and parameters were last uploaded. */
+    shadowVersion: number;
 }
 
 /** Depth-only program of the shadow pass. */
@@ -524,6 +539,8 @@ interface DrawItem extends RenderItem {
     material: BrioMaterial;
     world: Float32Array;
     viewProj: Float32Array;
+    /** Version of `viewProj` (equal versions hold equal matrices), so programs upload it once per change. */
+    viewProjVersion: number;
     features: number;
     materialId: number;
     /** Object opacity (`transform.opacity`), multiplied with `material.opacity`. */
@@ -542,6 +559,7 @@ function createDrawItem(): DrawItem {
         material: undefined as unknown as BrioMaterial,
         world: new Float32Array(16),
         viewProj: new Float32Array(16),
+        viewProjVersion: -1,
         features: 0,
         materialId: 0,
         opacity: 1,
@@ -618,6 +636,18 @@ export class WebGL2Backend implements RenderBackend {
     #blendEnabled: boolean | null = null;
     #depthMask: boolean | null = null;
     #frontFaceCW: boolean | null = null;
+    /** Texture unit selected by `activeTexture` (0 or 1), and the 2D texture bound to units 0 and 1. */
+    #activeUnit = -1;
+    #boundTexture0: WebGLTexture | null | undefined = undefined;
+    #boundTexture1: WebGLTexture | null | undefined = undefined;
+    /**
+     * Last view-projection queued and its version: consecutive `renderMesh3D()` calls with the same camera matrix
+     * share a version, so each program uploads `uViewProj` once per camera change instead of once per draw.
+     */
+    readonly #lastViewProj = new Float32Array(16).fill(Number.NaN);
+    #viewProjVersion = 0;
+    /** Bumped each time the shadow map is rendered (its matrix may have moved), see `ProgramInfo.shadowVersion`. */
+    #shadowVersion = 0;
 
     /** `BrioLights` uniform buffer and its CPU copy (std140). */
     #lightsUbo: WebGLBuffer | null = null;
@@ -938,6 +968,15 @@ export class WebGL2Backend implements RenderBackend {
         item.material = material;
         item.world.set(worldMatrix);
         item.viewProj.set(viewProjMatrix);
+        const last = this.#lastViewProj;
+        for (let i = 0; i < 16; i++) {
+            if (last[i] !== item.viewProj[i]) {
+                last.set(item.viewProj);
+                this.#viewProjVersion++;
+                break;
+            }
+        }
+        item.viewProjVersion = this.#viewProjVersion;
         item.features = this.#featuresOf(material);
         item.materialId = this.#materialId(material);
         const vp = viewProjMatrix;
@@ -1042,6 +1081,9 @@ export class WebGL2Backend implements RenderBackend {
         this.#textures.delete(texture);
         removeItem(this.#ownedTextures, handle);
         if (this.#gl && !this.#contextLost) this.#gl.deleteTexture(handle);
+        // A deleted texture no longer counts as bound: the next draw binds again
+        if (this.#boundTexture0 === handle) this.#boundTexture0 = undefined;
+        if (this.#boundTexture1 === handle) this.#boundTexture1 = undefined;
     }
 
     /**
@@ -1135,6 +1177,9 @@ export class WebGL2Backend implements RenderBackend {
         this.#blendEnabled = null;
         this.#depthMask = null;
         this.#frontFaceCW = null;
+        this.#activeUnit = -1;
+        this.#boundTexture0 = undefined;
+        this.#boundTexture1 = undefined;
     }
 
     #featuresOf(material: BrioMaterial): number {
@@ -1173,7 +1218,12 @@ export class WebGL2Backend implements RenderBackend {
             this.#currentProgram = info.program;
         }
 
-        gl.uniformMatrix4fv(info.uViewProj, false, item.viewProj);
+        // Per-draw uniforms; the others are skipped when this program already holds the value (items are grouped
+        // by program, then material, so a run of one material uploads its values once)
+        if (info.viewProjVersion !== item.viewProjVersion) {
+            gl.uniformMatrix4fv(info.uViewProj, false, item.viewProj);
+            info.viewProjVersion = item.viewProjVersion;
+        }
         gl.uniformMatrix4fv(info.uWorld, false, item.world);
         const mirrored = this.#computeNormalMatrix(item.world);
         gl.uniformMatrix3fv(info.uNormalMatrix, false, this.#normalMatrix);
@@ -1184,15 +1234,26 @@ export class WebGL2Backend implements RenderBackend {
         rgba[1] = color[1];
         rgba[2] = color[2];
         rgba[3] = color[3] * material.opacity * item.opacity;
-        gl.uniform4fv(info.uColor, rgba);
+        const lastColor = info.color;
+        if (
+            lastColor[0] !== rgba[0] ||
+            lastColor[1] !== rgba[1] ||
+            lastColor[2] !== rgba[2] ||
+            lastColor[3] !== rgba[3]
+        ) {
+            lastColor.set(rgba);
+            gl.uniform4fv(info.uColor, rgba);
+        }
 
         if ((item.features & FEATURE_MAP) !== 0) {
-            gl.activeTexture(gl.TEXTURE0);
-            gl.bindTexture(gl.TEXTURE_2D, this.#textureFor(material.texture!)!);
-            gl.uniform1i(info.uMap, 0);
+            this.#bindTexture(gl, 0, this.#textureFor(material.texture!)!);
         }
-        if ((item.features & FEATURE_ALPHA_TEST) !== 0) {
+        if (
+            (item.features & FEATURE_ALPHA_TEST) !== 0 &&
+            info.alphaCutoff !== material.alphaCutoff
+        ) {
             gl.uniform1f(info.uAlphaCutoff, material.alphaCutoff);
+            info.alphaCutoff = material.alphaCutoff;
         }
         const emissive = this.#emissiveScratch;
         if (material.emissive !== "#000000" && material.emissiveIntensity > 0) {
@@ -1206,25 +1267,38 @@ export class WebGL2Backend implements RenderBackend {
             emissive[1] = 0;
             emissive[2] = 0;
         }
-        gl.uniform3fv(info.uEmissive, emissive);
-        if ((features & FEATURE_STANDARD) !== 0) {
+        const lastEmissive = info.emissive;
+        if (
+            lastEmissive[0] !== emissive[0] ||
+            lastEmissive[1] !== emissive[1] ||
+            lastEmissive[2] !== emissive[2]
+        ) {
+            lastEmissive.set(emissive);
+            gl.uniform3fv(info.uEmissive, emissive);
+        }
+        if (
+            (features & FEATURE_STANDARD) !== 0 &&
+            (info.roughness !== material.roughness || info.metalness !== material.metalness)
+        ) {
             gl.uniform2f(info.uRoughnessMetalness, material.roughness, material.metalness);
+            info.roughness = material.roughness;
+            info.metalness = material.metalness;
         }
         if ((features & FEATURE_SHADOW) !== 0) {
-            const settings = this.#shadowSettings;
-            gl.activeTexture(gl.TEXTURE1);
-            gl.bindTexture(gl.TEXTURE_2D, this.#shadowTexture);
-            gl.activeTexture(gl.TEXTURE0);
-            gl.uniform1i(info.uShadowMap, 1);
-            gl.uniformMatrix4fv(info.uShadowMatrix, false, this.#shadowMatrix);
-            gl.uniform4f(
-                info.uShadowParams,
-                settings[3],
-                settings[4],
-                1 / this.#shadowResolution,
-                this.#shadowLight,
-            );
-            gl.uniform1f(info.uShadowStrength, settings[5]);
+            this.#bindTexture(gl, 1, this.#shadowTexture);
+            if (info.shadowVersion !== this.#shadowVersion) {
+                const settings = this.#shadowSettings;
+                gl.uniformMatrix4fv(info.uShadowMatrix, false, this.#shadowMatrix);
+                gl.uniform4f(
+                    info.uShadowParams,
+                    settings[3],
+                    settings[4],
+                    1 / this.#shadowResolution,
+                    this.#shadowLight,
+                );
+                gl.uniform1f(info.uShadowStrength, settings[5]);
+                info.shadowVersion = this.#shadowVersion;
+            }
         }
         if (info.custom) this.#uploadParameters(gl, info, material);
 
@@ -1369,8 +1443,7 @@ export class WebGL2Backend implements RenderBackend {
 
         const handle = gl.createTexture()!;
         this.#ownedTextures.push(handle);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, handle);
+        this.#bindTexture(gl, 0, handle);
         // glTF UVs put the image origin at the top-left, which is how WebGL reads unflipped rows
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -1495,6 +1568,13 @@ export class WebGL2Backend implements RenderBackend {
             uShadowStrength: gl.getUniformLocation(program, "uShadowStrength"),
             custom,
             parameters: new Map(),
+            viewProjVersion: -1,
+            color: new Float32Array(4).fill(Number.NaN),
+            emissive: new Float32Array(3).fill(Number.NaN),
+            alphaCutoff: Number.NaN,
+            roughness: Number.NaN,
+            metalness: Number.NaN,
+            shadowVersion: -1,
         };
         // Programs read the shared BrioLights (lit variants) and BrioPass uniform buffers
         const lightsIndex = gl.getUniformBlockIndex(program, "BrioLights");
@@ -1505,6 +1585,11 @@ export class WebGL2Backend implements RenderBackend {
         if (typeof passIndex === "number" && passIndex !== INVALID_INDEX) {
             gl.uniformBlockBinding(program, passIndex, PASS_BINDING);
         }
+        // Sampler units never change, so they are set once per program instead of once per draw
+        gl.useProgram(program);
+        this.#currentProgram = program;
+        gl.uniform1i(info.uMap, 0);
+        gl.uniform1i(info.uShadowMap, 1);
         return info;
     }
 
@@ -1593,6 +1678,7 @@ export class WebGL2Backend implements RenderBackend {
         gl.useProgram(depth.program);
         this.#currentProgram = depth.program;
         gl.uniformMatrix4fv(depth.uLightViewProj, false, this.#shadowMatrix);
+        this.#shadowVersion++;
         // Slope-scaled depth offset against shadow acne
         gl.enable(gl.POLYGON_OFFSET_FILL);
         gl.polygonOffset(1.5, 2);
@@ -1650,8 +1736,7 @@ export class WebGL2Backend implements RenderBackend {
         if (this.#shadowTexture) gl.deleteTexture(this.#shadowTexture);
         if (this.#shadowFramebuffer) gl.deleteFramebuffer(this.#shadowFramebuffer);
         const texture = gl.createTexture()!;
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, texture);
+        this.#bindTexture(gl, 1, texture);
         gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, resolution, resolution);
         // LINEAR + comparison mode: the hardware returns a 2x2 filtered visibility (percentage-closer filtering)
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -1660,7 +1745,6 @@ export class WebGL2Backend implements RenderBackend {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
-        gl.activeTexture(gl.TEXTURE0);
         const framebuffer = gl.createFramebuffer()!;
         gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0);
@@ -1768,6 +1852,18 @@ export class WebGL2Backend implements RenderBackend {
             this.#ph,
         );
         ctx.restore();
+    }
+
+    /** Binds `texture` to texture unit `unit` (0 or 1), skipping the unit switch and the bind when already set. */
+    #bindTexture(gl: WebGL2RenderingContext, unit: 0 | 1, texture: WebGLTexture | null): void {
+        if ((unit === 0 ? this.#boundTexture0 : this.#boundTexture1) === texture) return;
+        if (this.#activeUnit !== unit) {
+            gl.activeTexture(unit === 0 ? gl.TEXTURE0 : gl.TEXTURE1);
+            this.#activeUnit = unit;
+        }
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        if (unit === 0) this.#boundTexture0 = texture;
+        else this.#boundTexture1 = texture;
     }
 
     #bindVao(gl: WebGL2RenderingContext, vao: WebGLVertexArrayObject): void {
