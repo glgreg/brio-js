@@ -570,6 +570,35 @@ function computeFlatNormals(
 }
 
 /**
+ * Expands glTF triangle strip (mode 5) or fan (mode 6) indices into a triangle list, with the vertex order
+ * the glTF 2.0 specification gives each triangle (odd strip triangles swap two vertices to keep the winding).
+ */
+function triangleListFrom(
+    indices: Uint16Array | Uint32Array,
+    mode: 5 | 6,
+): Uint16Array | Uint32Array {
+    const triangles = Math.max(0, indices.length - 2);
+    const out =
+        indices instanceof Uint32Array
+            ? new Uint32Array(triangles * 3)
+            : new Uint16Array(triangles * 3);
+    for (let i = 0; i < triangles; i++) {
+        const o = i * 3;
+        if (mode === 6) {
+            out[o] = indices[i + 1];
+            out[o + 1] = indices[i + 2];
+            out[o + 2] = indices[0];
+        } else {
+            const odd = i & 1;
+            out[o] = indices[i];
+            out[o + 1] = indices[i + 1 + odd];
+            out[o + 2] = indices[i + 2 - odd];
+        }
+    }
+    return out;
+}
+
+/**
  * Converts a linear glTF `baseColorFactor` channel to an sRGB `0..255` byte for CSS colors.
  */
 function linearFactorToByte(value: number | undefined): number {
@@ -877,6 +906,15 @@ export class GLBLoader {
                         continue;
                     }
 
+                    // Points and lines have no triangle equivalent; strips and fans are converted below
+                    const mode = prim.mode ?? 4;
+                    if (mode !== 4 && mode !== 5 && mode !== 6) {
+                        warnings.push(
+                            `Primitive ${pIdx} of mesh ${mIdx} skipped: mode ${mode} is not a triangle mode.`,
+                        );
+                        continue;
+                    }
+
                     // Meshes store positions as xyz: any other accessor type would leave a partial vertex
                     if (json.accessors?.[attrs.POSITION]?.type !== "VEC3") {
                         warnings.push(
@@ -907,6 +945,7 @@ export class GLBLoader {
                                 : new Uint16Array(numVertices);
                         for (let k = 0; k < numVertices; k++) indices[k] = k;
                     }
+                    if (mode !== 4) indices = triangleListFrom(indices, mode);
 
                     // Out-of-range indices would read garbage on the CPU rasterizer and fail GPU draw validation
                     let maxIndex = -1;

@@ -86,4 +86,40 @@ describe("Model loader correctness", () => {
         const valid = quadDoc();
         expect(GLBLoader.extractModelData(valid.json, valid.bin, "m").meshes).toHaveLength(1);
     });
+
+    it("skips glTF point and line primitives instead of reading them as triangles", () => {
+        for (const mode of [0, 1, 2, 3]) {
+            const { json, bin } = quadDoc();
+            json.meshes[0].primitives[0].mode = mode;
+            const data = GLBLoader.extractModelData(json, bin, "m");
+            expect(data.meshes).toHaveLength(0);
+            expect(data.warnings![0]).toMatch(/mode/);
+        }
+    });
+
+    it("converts glTF triangle strips and fans into triangle lists", () => {
+        // The quad's corners as a strip (0, 1, 3, 2) and as a fan (0, 1, 2, 3)
+        const strip = quadDoc();
+        strip.json.meshes[0].primitives[0].mode = 5;
+        new Uint16Array(strip.bin, strip.json.bufferViews[1].byteOffset, 4).set([0, 1, 3, 2]);
+        strip.json.accessors[1].count = 4;
+        const s = GLBLoader.extractModelData(strip.json, strip.bin, "m");
+        // Odd strip triangles swap their last two vertices to keep a consistent winding
+        expect(Array.from(s.meshes[0].indices)).toEqual([0, 1, 3, 1, 2, 3]);
+
+        const fan = quadDoc();
+        fan.json.meshes[0].primitives[0].mode = 6;
+        new Uint16Array(fan.bin, fan.json.bufferViews[1].byteOffset, 4).set([0, 1, 2, 3]);
+        fan.json.accessors[1].count = 4;
+        const f = GLBLoader.extractModelData(fan.json, fan.bin, "m");
+        expect(Array.from(f.meshes[0].indices)).toEqual([1, 2, 0, 2, 3, 0]);
+
+        // Non-indexed strips use the implicit 0..n-1 sequence
+        const plain = quadDoc();
+        plain.json.meshes[0].primitives[0].mode = 5;
+        delete plain.json.meshes[0].primitives[0].indices;
+        const p = GLBLoader.extractModelData(plain.json, plain.bin, "m");
+        expect(Array.from(p.meshes[0].indices)).toEqual([0, 1, 2, 1, 3, 2]);
+        expect(p.warnings).toEqual([]);
+    });
 });
