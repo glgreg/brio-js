@@ -877,6 +877,14 @@ export class GLBLoader {
                         continue;
                     }
 
+                    // Meshes store positions as xyz: any other accessor type would leave a partial vertex
+                    if (json.accessors?.[attrs.POSITION]?.type !== "VEC3") {
+                        warnings.push(
+                            `Primitive ${pIdx} of mesh ${mIdx} skipped: its POSITION accessor is not a VEC3.`,
+                        );
+                        continue;
+                    }
+
                     const positions = extractGLTFAccessorAsFloat(json, binBuffer, attrs.POSITION);
                     const numVertices = positions.length / 3;
 

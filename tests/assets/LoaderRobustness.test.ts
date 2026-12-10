@@ -1,7 +1,27 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { OBJLoader } from "../../src/assets/loaders/OBJLoader";
 import { configureModelLoaderLimits } from "../../src/assets/loaders/limits";
+import { GLBLoader } from "../../src/assets/loaders/GLBLoader";
 import { BrioMesh } from "../../src/assets/BrioMesh";
+import { packBuffers } from "../helpers/glb";
+
+/** A one-quad (two-triangle) glTF document whose JSON can be tampered with by each test. */
+function quadDoc() {
+    const positions = new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]);
+    const indices = new Uint16Array([0, 1, 2, 0, 2, 3]);
+    const { bin, views } = packBuffers([positions, indices]);
+    const json: any = {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: bin.byteLength }],
+        bufferViews: views,
+        accessors: [
+            { bufferView: 0, type: "VEC3", componentType: 5126, count: 4 },
+            { bufferView: 1, type: "SCALAR", componentType: 5123, count: 6 },
+        ],
+        meshes: [{ name: "quad", primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    };
+    return { json, bin: bin.buffer as ArrayBuffer };
+}
 
 describe("Model loader correctness", () => {
     afterEach(() => {
@@ -31,9 +51,7 @@ describe("Model loader correctness", () => {
     });
 
     it("still shares a vertex between faces that name it with the same absolute index", () => {
-        const obj = ["v 0 0 0", "v 1 0 0", "v 0 1 0", "v 1 1 0", "f 1 2 3", "f 2 4 3"].join(
-            "\n",
-        );
+        const obj = ["v 0 0 0", "v 1 0 0", "v 0 1 0", "v 1 1 0", "f 1 2 3", "f 2 4 3"].join("\n");
         const mesh = BrioMesh.fromOBJ("m", obj);
         expect(mesh.positions.length).toBe(12);
         expect(Array.from(mesh.indices)).toEqual([0, 1, 2, 1, 3, 2]);
@@ -44,5 +62,28 @@ describe("Model loader correctness", () => {
         const mesh = BrioMesh.fromOBJ("m", obj);
         expect(mesh.positions.length).toBe(9);
         expect(Array.from(mesh.indices)).toEqual([0, 1, 2, 0, 1, 2]);
+    });
+
+    it("skips a glTF primitive whose POSITION is not a VEC3 accessor", () => {
+        // 4 VEC2 read as xyz give 2.67 vertices: indices 0..2 pass the range check, and the mesh used to
+        // be built with a partial vertex
+        const indexed = quadDoc();
+        indexed.json.accessors[0] = { bufferView: 0, type: "VEC2", componentType: 5126, count: 4 };
+        indexed.json.accessors[1].count = 3;
+        const a = GLBLoader.extractModelData(indexed.json, indexed.bin, "m");
+        expect(a.meshes).toHaveLength(0);
+        expect(a.warnings![0]).toMatch(/POSITION/);
+
+        // Without indices the fractional vertex count used to throw a RangeError
+        const plain = quadDoc();
+        plain.json.accessors[0] = { bufferView: 0, type: "VEC2", componentType: 5126, count: 4 };
+        delete plain.json.meshes[0].primitives[0].indices;
+        const b = GLBLoader.extractModelData(plain.json, plain.bin, "m");
+        expect(b.meshes).toHaveLength(0);
+        expect(b.warnings![0]).toMatch(/POSITION/);
+
+        // A valid document still loads
+        const valid = quadDoc();
+        expect(GLBLoader.extractModelData(valid.json, valid.bin, "m").meshes).toHaveLength(1);
     });
 });
