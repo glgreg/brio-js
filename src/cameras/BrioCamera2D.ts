@@ -132,8 +132,8 @@ export class BrioCamera2D {
     }
 
     /**
-     * Top-left world position `{ x, y }` of the camera view. Assigned values (and `position.set()`) are clamped to
-     * the `setBounds()` rectangle.
+     * Top-left world position `{ x, y }` of the camera view. Assigned values are clamped to the `setBounds()`
+     * rectangle at once; `position.set()` and component writes are clamped at the next `update()`.
      *
      * @example
      * ```ts
