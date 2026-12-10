@@ -33,7 +33,12 @@ export interface BrioTextOptions {
     /** Drop shadow blur radius in pixels (defaults to `0`). */
     shadowBlur?: number;
     /** Drop shadow offset in pixels (defaults to `{ x: 2, y: 2 }` when `shadowColor` is set). */
-    shadowOffset?: { x: number; y: number };
+    shadowOffset?: {
+        /** Horizontal offset in pixels. */
+        x: number;
+        /** Vertical offset in pixels (positive down). */
+        y: number;
+    };
     /** Drawing order inside its `BrioLayer` (`transform.depth`, defaults to `1`). */
     depth?: number;
 }
@@ -118,7 +123,12 @@ export class BrioText extends BrioObject2D {
     /** Drop shadow blur radius in pixels. */
     public shadowBlur: number;
     /** Drop shadow offset in pixels. */
-    public readonly shadowOffset: { x: number; y: number };
+    public readonly shadowOffset: {
+        /** Horizontal offset in pixels. */
+        x: number;
+        /** Vertical offset in pixels (positive down). */
+        y: number;
+    };
 
     /**
      * Creates a new `BrioText`. Register it like any `BrioObject2D` (`load()`, `game.addObject()`, a layer).
