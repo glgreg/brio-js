@@ -66,6 +66,11 @@ interface QueuedMessage {
     readonly payload: unknown;
 }
 
+/** Whether the optional focus navigation `action` was pressed this frame. */
+function pressed(view: BrioUIView, action: string | undefined): boolean {
+    return action !== undefined && view.isPressed(action);
+}
+
 const GAME_SCOPE: BrioUIOwner = { onDestroy: () => () => {} };
 
 /** Copies a payload as plain data, so the sender and the receiver never share objects. */
@@ -372,14 +377,13 @@ export class BrioUI {
         const nav = this.focusNavigation;
         const view = this.#view;
         if (nav === undefined || view === undefined || this.#roots.length === 0) return;
-        const pressed = (action: string | undefined): boolean =>
-            action !== undefined && view.isPressed(action);
-        if (pressed(nav.accept)) {
+        // Runs every frame while navigation is on: a helper function instead of a closure created per frame
+        if (pressed(view, nav.accept)) {
             const focused = this.#focusedInRoots();
             if (focused !== undefined) focused.click();
         }
-        const dx = (pressed(nav.right) ? 1 : 0) - (pressed(nav.left) ? 1 : 0);
-        const dy = (pressed(nav.down) ? 1 : 0) - (pressed(nav.up) ? 1 : 0);
+        const dx = (pressed(view, nav.right) ? 1 : 0) - (pressed(view, nav.left) ? 1 : 0);
+        const dy = (pressed(view, nav.down) ? 1 : 0) - (pressed(view, nav.up) ? 1 : 0);
         if (dx === 0 && dy === 0) return;
         const candidates: HTMLElement[] = [];
         for (const root of this.#roots) {
