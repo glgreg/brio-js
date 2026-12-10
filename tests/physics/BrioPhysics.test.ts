@@ -3,9 +3,9 @@ import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { BrioRigidBody } from "../../src/physics/BrioRigidBody";
 import { SpatialHash2D } from "../../src/physics/SpatialHash2D";
-import { SpatialOctree3D } from "../../src/physics/SpatialOctree3D";
+import { SpatialHash3D } from "../../src/physics/SpatialHash3D";
 
-describe("Physics (SpatialHash2D, SpatialOctree3D & BrioRigidBody)", () => {
+describe("Physics (SpatialHash2D, SpatialHash3D & BrioRigidBody)", () => {
     it("partitions 2D and 3D space for broadphase candidate queries", () => {
         const hash2D = new SpatialHash2D(64);
         const o1 = new BrioObject2D("o1", "", 1);
@@ -21,7 +21,7 @@ describe("Physics (SpatialHash2D, SpatialOctree3D & BrioRigidBody)", () => {
         expect(pairs2D.length).toBe(1);
         expect(pairs2D[0]).toEqual([o1, o2]);
 
-        const octree3D = new SpatialOctree3D(32);
+        const octree3D = new SpatialHash3D(32);
         const b1 = new BrioObject3D("b1");
         b1.addCollider3D("box", "solid", { x: -5, y: -5, z: -5 }, { x: 10, y: 10, z: 10 });
         const b2 = new BrioObject3D("b2");

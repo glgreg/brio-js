@@ -64,6 +64,7 @@ import {
 } from "./BrioSaves";
 import { BrioCollision } from "../math/BrioCollision";
 import { CollisionEventSystem } from "../physics/BrioCollisionEvents";
+import { PhysicsStep } from "../physics/PhysicsStep";
 
 // #region --> TYPES-INTERFACES
 
@@ -579,6 +580,8 @@ export class BrioGame {
     readonly #addCollider3DVisitor = (object: BrioObject3D): void => {
         this.#collisions3D.add(object);
     };
+    /** Integrates the rigid bodies and separates solid colliders in the fixed phase (`object.body`). */
+    readonly #physics = new PhysicsStep();
     /** Whether `pause()` suspended the shared `BrioAudioMixer`, so `resume()` / `end()` release it. */
     #audioSuspended: boolean = false;
     // #endregion - UPDATE-LOGIC
@@ -2084,11 +2087,12 @@ export class BrioGame {
         const scene = this.#activeScene;
         const sceneFixed = scene !== undefined && scene.hasFixedUpdate;
         const fixedSystems = this.#systems.has("fixed");
-        if (!this.#fixedCallback && !sceneFixed && !fixedSystems) return;
-        // A scene with onFixedUpdate() or a fixed system gets the default rate even when the game registered none
-        // (D-18)
+        const physics = this.#hasBodies();
+        if (!this.#fixedCallback && !sceneFixed && !fixedSystems && !physics) return;
+        // A scene with onFixedUpdate(), a fixed system or a rigid body gets the default rate even when the game
+        // registered none (D-18)
         if (this.#fixedTimestep <= 0) {
-            if (!sceneFixed && !fixedSystems) return;
+            if (!sceneFixed && !fixedSystems && !physics) return;
             this.fixedTimestep = 1 / 60;
         }
         const step = this.#fixedTimestep;
@@ -2099,6 +2103,8 @@ export class BrioGame {
             this.#fixedCallback?.(this.#updater, step);
             if (sceneFixed) scene.fixedStep(step);
             this.#runSystems("fixed", step);
+            // After the game code of the step, like Godot's physics after `_physics_process`
+            if (physics) this.#stepPhysics(step);
             this.#fixedAccumulator -= step;
             steps++;
         }
@@ -2106,6 +2112,28 @@ export class BrioGame {
         if (steps === this.#maxFixedSteps && this.#fixedAccumulator >= step) {
             this.#fixedAccumulator = this.#fixedAccumulator % step;
         }
+    }
+
+    /** Whether a rigid body is bound to the game world or to the active scene's world. */
+    #hasBodies(): boolean {
+        if (this.#ecsWorld.storage.boundBodies > 0) return true;
+        const sceneWorld = this.#activeScene?.world;
+        return sceneWorld !== undefined && sceneWorld.storage.boundBodies > 0;
+    }
+
+    /** Runs one physics step over the objects of the game and of the active scene (their `body` and colliders). */
+    #stepPhysics(step: number): void {
+        const physics = this.#physics;
+        physics.begin();
+        this.#assets.objects.forEach(physics.add2D);
+        const objects3D = this.#assets.objects3d.list;
+        for (let i = 0; i < objects3D.length; i++) physics.add3D(objects3D[i]);
+        const scene = this.#activeScene;
+        if (scene) {
+            scene.objects2D.forEach(physics.add2D);
+            scene.objects3D.forEach(physics.add3D);
+        }
+        physics.run(step);
     }
 
     /** Calls `visit` for every object of the game and of the active scene. */

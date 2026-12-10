@@ -1,6 +1,16 @@
 import { BrioVec3, Vec3 } from "../math/vec3";
-import { BrioTransform2D } from "../objects/BrioTransform2D";
-import { BrioTransform3D } from "../objects/BrioTransform3D";
+import type { BrioTransform2D } from "../objects/BrioTransform2D";
+import type { BrioTransform3D } from "../objects/BrioTransform3D";
+import {
+    type ComponentStorage,
+    RIGIDBODY_ACCELERATION_OFFSET,
+    RIGIDBODY_FLAGS_OFFSET,
+    RIGIDBODY_FRICTION_OFFSET,
+    RIGIDBODY_MASS_OFFSET,
+    RIGIDBODY_RESTITUTION_OFFSET,
+    RIGIDBODY_VELOCITY_OFFSET,
+    RigidBodyFlag,
+} from "../ecs/ComponentStorage";
 
 /**
  * Configuration options for initializing a `BrioRigidBody`.
@@ -22,13 +32,33 @@ export interface BrioRigidBodyOptions {
 }
 
 /**
+ * A rigid body and the settings the game keeps for it in checkpoints and saves (`captureState()` of
+ * `BrioObject2D` and `BrioObject3D`). Velocity, acceleration, mass, friction, restitution and `isStatic` live in the
+ * ECS slot, so the snapshot bytes carry them; gravity is a setting of the body and is kept here.
+ */
+export interface BrioRigidBodyState {
+    /** The attached body. */
+    readonly body: BrioRigidBody;
+    /** A copy of its gravity. */
+    readonly gravity: Vec3;
+}
+
+/**
  * Physical simulation profile (`BrioRigidBody`) governing velocity, acceleration, gravity, mass,
  * friction, and restitution for either a 2D (`BrioTransform2D`) or 3D (`BrioTransform3D`) object.
  *
+ * Attached to an object (`object.body = new BrioRigidBody(...)`), the game simulates it in the fixed phase: it
+ * integrates the body and separates it from solid colliders. While the object is registered, the body is a view of
+ * the object's ECS `rigidBody` slot, so checkpoints, snapshots and saves carry its velocity and settings. A body
+ * that is not attached can still be stepped by hand with `integrate2D` / `integrate3D`.
+ *
  * @example
  * ```ts
- * const body = new BrioRigidBody({ gravity: { x: 0, y: 980, z: 0 }, friction: 0.1 });
- * body.applyImpulse({ x: 0, y: -400, z: 0 });
+ * player.body = new BrioRigidBody({ gravity: { x: 0, y: 980, z: 0 }, friction: 0.1 });
+ * player.body.applyImpulse({ x: 0, y: -400, z: 0 });
+ *
+ * // or stepped by hand, without attaching it
+ * const body = new BrioRigidBody({ gravity: { x: 0, y: 980, z: 0 } });
  * body.integrate2D(player.transform, dt);
  * ```
  */
@@ -45,6 +75,11 @@ export class BrioRigidBody {
     #friction: number = 0;
     #restitution: number = 0;
     #isStatic: boolean;
+    /** Storage and base index of the bound `rigidBody` slot (`undefined` while unbound). */
+    #storage: ComponentStorage | undefined;
+    #base: number = 0;
+    /** Object this body is attached to (one object per body). */
+    #owner: object | undefined;
 
     /**
      * Creates a new `BrioRigidBody` simulation profile.
@@ -68,6 +103,7 @@ export class BrioRigidBody {
     public set mass(value: number) {
         this.#mass = Math.max(1e-4, value);
         this.#invMass = this.#isStatic ? 0 : 1 / this.#mass;
+        if (this.#storage) this.#storage.rigidBody[this.#base + RIGIDBODY_MASS_OFFSET] = this.#mass;
     }
 
     /** Inverse mass (`1 / mass`, or `0` when `isStatic === true`). */
@@ -81,6 +117,9 @@ export class BrioRigidBody {
     }
     public set friction(value: number) {
         this.#friction = Math.max(0, Math.min(1, value));
+        if (this.#storage) {
+            this.#storage.rigidBody[this.#base + RIGIDBODY_FRICTION_OFFSET] = this.#friction;
+        }
     }
 
     /**
@@ -92,6 +131,9 @@ export class BrioRigidBody {
     }
     public set restitution(value: number) {
         this.#restitution = Math.max(0, Math.min(1, value));
+        if (this.#storage) {
+            this.#storage.rigidBody[this.#base + RIGIDBODY_RESTITUTION_OFFSET] = this.#restitution;
+        }
     }
 
     /** Indicates whether this body is immovable (`true`). */
@@ -101,10 +143,108 @@ export class BrioRigidBody {
     public set isStatic(value: boolean) {
         this.#isStatic = value;
         this.#invMass = value ? 0 : 1 / this.#mass;
+        if (this.#storage) {
+            this.#storage.rigidBody[this.#base + RIGIDBODY_FLAGS_OFFSET] = value
+                ? RigidBodyFlag.STATIC
+                : RigidBodyFlag.NONE;
+        }
         if (value) {
             this.velocity.set(0, 0, 0);
             this.acceleration.set(0, 0, 0);
         }
+    }
+
+    /** Whether this body is a view of an ECS `rigidBody` slot (its object is registered in a game or scene). */
+    public get isBound(): boolean {
+        return this.#storage !== undefined;
+    }
+
+    /**
+     * Binds this body to the `rigidBody` slot of `entityId`. Objects call it when their transform binds; game code
+     * does not need it.
+     *
+     * @param storage Target ECS storage
+     * @param entityId Slot of the owning object
+     * @param adopt When `true`, reads the slot into the body (after a snapshot restore) instead of writing the body
+     * into the slot
+     * @returns This body
+     * @internal
+     */
+    public bindECS(storage: ComponentStorage, entityId: number, adopt: boolean = false): this {
+        if (this.#storage) this.unbindECS();
+        const base = storage.getRigidBodyOffset(entityId);
+        const buf = storage.rigidBody;
+        this.velocity.bindBuffer(buf, base + RIGIDBODY_VELOCITY_OFFSET, adopt);
+        this.acceleration.bindBuffer(buf, base + RIGIDBODY_ACCELERATION_OFFSET, adopt);
+        if (adopt) {
+            this.#mass = Math.max(1e-4, buf[base + RIGIDBODY_MASS_OFFSET]);
+            this.#friction = Math.max(0, Math.min(1, buf[base + RIGIDBODY_FRICTION_OFFSET]));
+            this.#restitution = Math.max(0, Math.min(1, buf[base + RIGIDBODY_RESTITUTION_OFFSET]));
+            this.#isStatic = (buf[base + RIGIDBODY_FLAGS_OFFSET] & RigidBodyFlag.STATIC) !== 0;
+            this.#invMass = this.#isStatic ? 0 : 1 / this.#mass;
+        } else {
+            buf[base + RIGIDBODY_MASS_OFFSET] = this.#mass;
+            buf[base + RIGIDBODY_FRICTION_OFFSET] = this.#friction;
+            buf[base + RIGIDBODY_RESTITUTION_OFFSET] = this.#restitution;
+            buf[base + RIGIDBODY_FLAGS_OFFSET] = this.#isStatic
+                ? RigidBodyFlag.STATIC
+                : RigidBodyFlag.NONE;
+        }
+        this.#storage = storage;
+        this.#base = base;
+        storage.boundBodies++;
+        return this;
+    }
+
+    /**
+     * Detaches this body from its slot, keeping the last slot values as its own.
+     *
+     * @returns This body
+     * @internal
+     */
+    public unbindECS(): this {
+        const storage = this.#storage;
+        if (!storage) return this;
+        this.velocity.unbindBuffer();
+        this.acceleration.unbindBuffer();
+        storage.boundBodies--;
+        this.#storage = undefined;
+        return this;
+    }
+
+    /**
+     * Records the object this body is attached to; attaching one body to two objects is an error.
+     *
+     * @param owner The new owner, or `undefined` to release the body
+     * @internal
+     */
+    public attachTo(owner: object | undefined): void {
+        if (owner && this.#owner && this.#owner !== owner) {
+            throw new Error("This BrioRigidBody is already attached to another object.");
+        }
+        this.#owner = owner;
+    }
+
+    /**
+     * Creates an unattached copy of this body with the same settings, velocity and acceleration.
+     *
+     * @returns A new `BrioRigidBody`
+     * @example
+     * ```ts
+     * clone.body = enemy.body?.clone();
+     * ```
+     */
+    public clone(): BrioRigidBody {
+        const copy = new BrioRigidBody({
+            mass: this.#mass,
+            gravity: this.gravity,
+            friction: this.#friction,
+            restitution: this.#restitution,
+            isStatic: this.#isStatic,
+        });
+        copy.velocity.set(this.velocity.x, this.velocity.y, this.velocity.z);
+        copy.acceleration.set(this.acceleration.x, this.acceleration.y, this.acceleration.z);
+        return copy;
     }
 
     /**

@@ -44,6 +44,38 @@ export const COLLIDER_STRIDE = 8;
 /** Number of `Float32` elements per entity in the rigid-body physics buffer. */
 export const RIGIDBODY_STRIDE = 10;
 
+/** Index inside an entity's `rigidBody` stride of the linear velocity (3 floats). */
+export const RIGIDBODY_VELOCITY_OFFSET = 0;
+
+/** Index inside an entity's `rigidBody` stride of the acceleration accumulator (3 floats). */
+export const RIGIDBODY_ACCELERATION_OFFSET = 3;
+
+/** Index inside an entity's `rigidBody` stride of the mass (`1` in a fresh slot). */
+export const RIGIDBODY_MASS_OFFSET = 6;
+
+/** Index inside an entity's `rigidBody` stride of the friction (linear damping per second). */
+export const RIGIDBODY_FRICTION_OFFSET = 7;
+
+/** Index inside an entity's `rigidBody` stride of the restitution. */
+export const RIGIDBODY_RESTITUTION_OFFSET = 8;
+
+/** Index inside an entity's `rigidBody` stride of the `RigidBodyFlag` bits. */
+export const RIGIDBODY_FLAGS_OFFSET = 9;
+
+/**
+ * Bits stored at `RIGIDBODY_FLAGS_OFFSET` of a `rigidBody` slot.
+ *
+ * @example
+ * ```ts
+ * const isStatic = (storage.rigidBody[base + RIGIDBODY_FLAGS_OFFSET] & RigidBodyFlag.STATIC) !== 0;
+ * ```
+ */
+export enum RigidBodyFlag {
+    NONE = 0,
+    /** The body does not move under forces, impulses or contacts. */
+    STATIC = 1 << 0,
+}
+
 /** Number of `Uint32` elements per entity in the visual metadata buffer. */
 export const VISUAL_STRIDE = 4;
 
@@ -77,6 +109,13 @@ export const VISUAL_FLAGS_OFFSET = 3;
 export interface VisualSlotOwner {
     /** Writes the owner's asset ids and flags into `visual`, starting at `offset`. */
     writeVisualSlot(visual: Uint32Array, offset: number): void;
+    /**
+     * Called at the end of every `bindECS`, so the owner can bind its other components (its rigid body) to the
+     * same slot. `adopt` has the meaning of `bindECS`.
+     */
+    bindSlot?(storage: ComponentStorage, entityId: number, adopt: boolean): void;
+    /** Called at the start of every `unbindECS`, while the slot is still readable. */
+    unbindSlot?(): void;
 }
 
 /**
@@ -181,6 +220,14 @@ export class ComponentStorage {
      * @internal
      */
     public readonly hierarchy3D: TransformHierarchy3D | undefined;
+
+    /**
+     * Number of `BrioRigidBody` instances bound to slots of this storage, kept by `BrioRigidBody.bindECS` and
+     * `unbindECS`. The game skips its physics step while it is `0` in every world it simulates.
+     *
+     * @internal
+     */
+    public boundBodies: number = 0;
 
     /**
      * Allocates contiguous SoA component buffers for up to `capacity` entities.
@@ -418,7 +465,7 @@ export class ComponentStorage {
 
         const rb = entityId * RIGIDBODY_STRIDE;
         this.rigidBody.fill(0, rb, rb + RIGIDBODY_STRIDE);
-        this.rigidBody[rb + 6] = 1; // default mass = 1
+        this.rigidBody[rb + RIGIDBODY_MASS_OFFSET] = 1;
 
         const v = entityId * VISUAL_STRIDE;
         this.visual.fill(0, v, v + VISUAL_STRIDE);

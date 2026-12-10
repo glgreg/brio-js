@@ -190,6 +190,7 @@ export class BrioTransform3D implements Transform3D, TransformNode3D {
         }
         this.#visualOwner?.writeVisualSlot(storage.visual, storage.getVisualOffset(entityId));
         this.#attachHierarchy(storage, entityId);
+        this.#visualOwner?.bindSlot?.(storage, entityId, adopt);
         return this;
     }
 
@@ -253,6 +254,7 @@ export class BrioTransform3D implements Transform3D, TransformNode3D {
      */
     public unbindECS(): this {
         if (!this.#ecsStorage || this.#entityId < 0) return this;
+        this.#visualOwner?.unbindSlot?.();
         const base = this.#ecsStorage.getTransform3DOffset(this.#entityId);
         const buf = this.#ecsStorage.transform3D;
         this.#opacity = buf[base + 13];

@@ -63,7 +63,7 @@ import { BrioCollision as Collision } from "./math/BrioCollision";
 import { BrioSaveFileError } from "./storage/BrioSaveFile";
 import { BrioRigidBody as RigidBody } from "./physics/BrioRigidBody";
 import { SpatialHash2D } from "./physics/SpatialHash2D";
-import { SpatialOctree3D } from "./physics/SpatialOctree3D";
+import { SpatialHash3D, SpatialOctree3D } from "./physics/SpatialHash3D";
 import { ECSWorld } from "./ecs/ECSWorld";
 import {
     ComponentStorage,
@@ -292,7 +292,7 @@ export type {
     SquareCollisionType,
     CircleCollisionType,
 } from "./math/BrioCollision";
-export type { BrioRigidBodyOptions } from "./physics/BrioRigidBody";
+export type { BrioRigidBodyOptions, BrioRigidBodyState } from "./physics/BrioRigidBody";
 export type { CameraBounds2D, CameraScreenSpace2D } from "./cameras/BrioCamera2D";
 export type {
     CameraProjection3D,
@@ -407,6 +407,7 @@ export {
     Collision as BrioCollision,
     RigidBody as BrioRigidBody,
     SpatialHash2D,
+    SpatialHash3D,
     SpatialOctree3D,
     ECSWorld,
     ComponentStorage,
@@ -497,6 +498,7 @@ const Brio = {
     Collision,
     RigidBody,
     SpatialHash2D,
+    SpatialHash3D,
     SpatialOctree3D,
     ECSWorld,
     ComponentStorage,

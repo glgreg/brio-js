@@ -241,6 +241,7 @@ export class BrioTransform2D implements Transform2D {
             storage.visual[vis] = this.#visibility ? 1 : 0;
         }
         this.#visualOwner?.writeVisualSlot(storage.visual, storage.getVisualOffset(entityId));
+        this.#visualOwner?.bindSlot?.(storage, entityId, adopt);
         return this;
     }
 
@@ -256,6 +257,7 @@ export class BrioTransform2D implements Transform2D {
      */
     public unbindECS(): this {
         if (!this.#ecsStorage || this.#entityId < 0) return this;
+        this.#visualOwner?.unbindSlot?.();
         const base = this.#ecsStorage.getTransform2DOffset(this.#entityId);
         const buf = this.#ecsStorage.transform2D;
         this.#rotation = buf[base + 12];

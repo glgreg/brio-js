@@ -222,8 +222,12 @@ A notification dispatched by the engine once per frame, after `update()`, when t
 _Avoid_: Hit, Callback (as the concept), OnTrigger
 
 **RigidBody (`BrioRigidBody`)**:
-An optional physical simulation profile attached to an object that governs velocity, acceleration, gravity, mass, friction, and restitution.
+An optional physical simulation profile attached to an object as `object.body` that governs velocity, acceleration, gravity, mass, friction, and restitution. The game steps attached bodies in the fixed phase (the physics step) and keeps their values in the object's ECS `rigidBody` slot.
 _Avoid_: PhysicsBody, Mover
+
+**Physics Step**:
+The pass the game runs once per fixed step, after the game's own fixed code, while any rigid body is registered: it integrates every dynamic body and separates it from the solid colliders it overlaps. It is not a contact solver.
+_Avoid_: Physics tick, Simulation loop, Solver
 
 ## Audio
 

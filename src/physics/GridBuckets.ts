@@ -11,7 +11,7 @@ export interface GridBucket<T> {
 }
 
 /**
- * Cells of `SpatialHash2D` and `SpatialOctree3D`, reused between rebuilds so that a grid rebuilt every frame does
+ * Cells of `SpatialHash2D` and `SpatialHash3D`, reused between rebuilds so that a grid rebuilt every frame does
  * not allocate once its cells exist.
  *
  * - Cells are keyed by a packed integer from `SpatialKeys` (a small integer, so the `Map` stores it unboxed); cells
