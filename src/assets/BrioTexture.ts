@@ -121,7 +121,8 @@ export class BrioTexture {
     }
 
     /**
-     * Releases GPU/memory resources held by the decoded `ImageBitmap`.
+     * Closes the decoded `ImageBitmap` and marks the texture as not decoded (`decode()` can run again). A GPU copy
+     * uploaded by a backend is freed separately, by `RenderBackend.releaseTexture()`.
      */
     public dispose(): void {
         if (this.#bitmap && typeof this.#bitmap.close === "function") {

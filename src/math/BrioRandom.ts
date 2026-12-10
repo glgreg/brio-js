@@ -124,18 +124,21 @@ export class BrioRandom {
     /**
      * Uniform float in `[min, max)`.
      *
-     * @param min Inclusive lower bound
-     * @param max Exclusive upper bound
+     * @param min Inclusive lower bound (defaults to `0`)
+     * @param max Exclusive upper bound (defaults to `1`)
+     * @returns Float in `[min, max)`
      */
     public float(min: number = 0, max: number = 1): number {
         return min + this.next() * (max - min);
     }
 
     /**
-     * Uniform integer in `[min, max]` (both inclusive).
+     * Uniform integer in `[min, max]` (both inclusive). Fractional bounds are rounded inward and swapped bounds are
+     * reordered.
      *
      * @param min Inclusive lower bound
      * @param max Inclusive upper bound
+     * @returns Integer in `[ceil(min), floor(max)]`
      */
     public int(min: number, max: number): number {
         const lo = Math.ceil(Math.min(min, max));
@@ -147,12 +150,17 @@ export class BrioRandom {
      * Returns `true` with probability `probability`.
      *
      * @param probability Chance in `[0, 1]` (defaults to `0.5`)
+     * @returns `true` in about `probability` of the calls
      */
     public chance(probability: number = 0.5): boolean {
         return this.next() < probability;
     }
 
-    /** Returns `1` or `-1` with equal probability. */
+    /**
+     * Returns `1` or `-1` with equal probability.
+     *
+     * @returns `1` or `-1`
+     */
     public sign(): 1 | -1 {
         return this.next() < 0.5 ? -1 : 1;
     }

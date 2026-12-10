@@ -510,6 +510,8 @@ export class BrioMesh {
 
     /**
      * Returns a cached empty fallback `BrioMesh` instance.
+     *
+     * @returns The shared `"empty_mesh"` instance, without vertices or indices
      */
     public static getEmptyInstance(): BrioMesh {
         if (!BrioMesh.#emptyInstance) {
