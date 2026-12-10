@@ -16,8 +16,9 @@ architecture, not of the current implementation. `docs/architecture/TARGET_ARCHI
 
 ## 2. Technology Stack
 
-- **Language**: TypeScript with `strict: true`, compiled by `tsc` to ESNext ES modules (`dist/`), `.js` extensions
-  added by `ts-add-js-extension`. ESM only, `sideEffects: false`.
+- **Language**: TypeScript with `strict: true` plus `noImplicitOverride`, `noImplicitReturns`,
+  `noFallthroughCasesInSwitch`, `noUnusedLocals` and `noUnusedParameters`, compiled by `tsc` to ESNext ES modules
+  (`dist/`), `.js` extensions added by `ts-add-js-extension`. ESM only, `sideEffects: false`.
 - **Runtime dependencies**: none.
 - **Rendering**: backend cascade through `RenderBackend` contracts; implemented: WebGL2 (UBO for lights) and a Canvas2D
   rasterizer with a software 3D projector, both loaded on demand with `import()` (code-split by bundlers). WebGPU is

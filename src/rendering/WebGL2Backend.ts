@@ -585,7 +585,7 @@ export class WebGL2Backend implements RenderBackend {
     #glCanvas?: HTMLCanvasElement | OffscreenCanvas;
     #gl: WebGL2RenderingContext | null = null;
     #contextLost = false;
-    #anisotropy: { ext: any; max: number } | null = null;
+    #anisotropy: { ext: EXT_texture_filter_anisotropic; max: number } | null = null;
     /** `EXT_disjoint_timer_query_webgl2`, looked up on first use (`null` when unavailable). */
     #timerExt: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null | undefined;
     /** Queries in flight, oldest first, and the one being recorded. */
@@ -1093,7 +1093,8 @@ export class WebGL2Backend implements RenderBackend {
         gl.bufferData(gl.UNIFORM_BUFFER, this.#passData, gl.DYNAMIC_DRAW);
         gl.bindBufferBase(gl.UNIFORM_BUFFER, PASS_BINDING, this.#passUbo);
         this.#passDirty = false;
-        const ext =
+        // The prefixed name has no typed overload; it exposes the same constants as the standard one
+        const ext: EXT_texture_filter_anisotropic | null =
             gl.getExtension("EXT_texture_filter_anisotropic") ??
             gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
         this.#anisotropy = ext
