@@ -26,10 +26,6 @@ export type CanvasFPSPosition =
     | "right-bottom";
 
 /**
- * 2D Canvas renderer responsible for drawing `BrioObject2D` sprites, transforms, and visual debug overlays
- * (`grid`, `axisRulers`, `renderBounds`, `collisionBounds`, and `fpsOverlay`).
- */
-/**
  * Applies the child frame of `transform` and of all its ancestors to `ctx`, root first: translation, rotation and
  * skew around the pivot, then scale (the same order as `BrioTransform2D.getWorldPosition`).
  */
@@ -54,6 +50,10 @@ function applyParentFrame(
     if (scale.x !== 1 || scale.y !== 1) ctx.scale(scale.x, scale.y);
 }
 
+/**
+ * 2D Canvas renderer responsible for drawing `BrioObject2D` sprites, transforms, and visual debug overlays
+ * (`grid`, `axisRulers`, `renderBounds`, `collisionBounds`, and `fpsOverlay`).
+ */
 export class BrioSpriteRenderer {
     #game: BrioGame;
     #ctx: CanvasRenderingContext2D;

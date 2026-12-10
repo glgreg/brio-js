@@ -760,7 +760,15 @@ export class BrioStorage {
      * if (space && space.quota - space.usage < replaySize) dropOldReplays();
      * ```
      */
-    public static async estimate(): Promise<{ usage: number; quota: number } | undefined> {
+    public static async estimate(): Promise<
+        | {
+              /** Bytes used by this origin. */
+              usage: number;
+              /** Bytes this origin may use. */
+              quota: number;
+          }
+        | undefined
+    > {
         const manager = getStorageManager();
         if (!manager || typeof manager.estimate !== "function") return undefined;
         try {

@@ -11,6 +11,12 @@ export type BrioNoticeListener<P = unknown> = (payload: P) => void;
  * A registration owner whose end removes the registration, such as a `BrioScene` (removed by `game.removeScene()`).
  */
 export interface BrioUIOwner {
+    /**
+     * Registers a callback run once when the owner ends.
+     *
+     * @param callback Called when the owner ends
+     * @returns A function that unregisters the callback
+     */
     onDestroy(callback: () => void): () => void;
 }
 
@@ -41,10 +47,15 @@ export interface BrioUIHost {
  * clicks the focused element. Bind `accept` to gamepad buttons: Enter and Space already activate a focused button.
  */
 export interface BrioFocusNavigation {
+    /** Action that moves focus to the nearest element above. */
     readonly up?: string;
+    /** Action that moves focus to the nearest element below. */
     readonly down?: string;
+    /** Action that moves focus to the nearest element on the left. */
     readonly left?: string;
+    /** Action that moves focus to the nearest element on the right. */
     readonly right?: string;
+    /** Action that clicks the focused element. */
     readonly accept?: string;
 }
 
@@ -156,7 +167,9 @@ export class BrioUI {
      * @throws Error when the name already has a handler for the same owner
      * @example
      * ```ts
-     * game.ui.onRequest("setVolume", ({ bus, volume }) => BrioAudioMixer.setVolume(bus, volume));
+     * game.ui.onRequest<{ bus: AudioBusName; volume: number }>("setVolume", ({ bus, volume }) =>
+     *     BrioAudioMixer.setVolume(bus, volume),
+     * );
      * ```
      */
     public onRequest<P = unknown>(

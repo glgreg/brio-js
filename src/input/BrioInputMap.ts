@@ -125,12 +125,20 @@ export interface TouchBinding {
  * ```
  */
 export type VirtualBinding =
-    | { readonly device: "virtual"; readonly control: string }
     | {
+          /** Discriminant. */
           readonly device: "virtual";
+          /** Control name (the `control` option of a `BrioVirtualButton` or `BrioVirtualStick`). */
+          readonly control: string;
+      }
+    | {
+          /** Discriminant. */
+          readonly device: "virtual";
+          /** Control name (the `control` option of a `BrioVirtualStick`). */
           readonly control: string;
           /** `0` for x, `1` for y (positive down). */
           readonly axis: 0 | 1;
+          /** Direction of the axis that drives the action. */
           readonly direction: 1 | -1;
           /**
            * Deflection in `(0, 1)` from which the action counts as down.

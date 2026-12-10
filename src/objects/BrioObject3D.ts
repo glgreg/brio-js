@@ -37,10 +37,15 @@ export interface Collision3DType {
  * child parts). Captured by checkpoints next to the ECS bytes.
  */
 export interface BrioObject3DState {
+    /** Mesh name. */
     readonly mesh: string;
+    /** Material name. */
     readonly material: string;
+    /** Free-form `tag`. */
     readonly tag: string;
+    /** A copy of the collider, or `undefined` without one. */
     readonly collision: Collision3DType | undefined;
+    /** Child parts at capture time. */
     readonly children: readonly BrioObject3D[];
 }
 
@@ -65,7 +70,7 @@ function copyCollision3D(collision: Collision3DType | undefined): Collision3DTyp
  * @example
  * ```ts
  * const crate = new BrioObject3D("obj_crate", "mesh_box", "mat_wood");
- * crate.transform.position.set(0, 1, -5);
+ * crate.transform.position = { x: 0, y: 1, z: -5 };
  * crate.addCollider3D("box", "solid", { x: 0, y: 0, z: 0 }, { x: 2, y: 2, z: 2 });
  * ```
  */

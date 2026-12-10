@@ -118,8 +118,8 @@ export class BrioLight {
      * Creates a new `BrioLight`.
      *
      * @param name Unique light identifier
-     * @param type Light model (`"directional"`, `"ambient"`, or `"hemisphere"`)
-     * @param options Optional color, intensity, direction, and enabled state
+     * @param type Light model (`"directional"`, `"ambient"`, `"hemisphere"`, `"point"` or `"spot"`)
+     * @param options Optional color, intensity, direction, position, falloff, cone, shadow and enabled state
      */
     constructor(name: string, type: BrioLightType, options: BrioLightOptions = {}) {
         this.#name = name;
@@ -284,7 +284,10 @@ export class BrioLight {
         this.#version++;
     }
 
-    /** Shadow settings (all values resolved); assign a new object to change them. */
+    /**
+     * Shadow settings (all values resolved). Assign an object to change them: the values it sets are merged into
+     * the current settings and clamped, the others are kept.
+     */
     public get shadow(): Readonly<Required<BrioShadowOptions>> {
         return this.#shadow;
     }
@@ -295,7 +298,8 @@ export class BrioLight {
 
     /**
      * Change counter, bumped whenever a setting of the light changes (color, intensity, direction, position,
-     * shadow, ...), component writes to `direction` and `position` included. The lighting environment compares it to decide whether the light uniforms must be rebuilt.
+     * shadow, ...), component writes to `direction` and `position` included. The lighting environment compares it
+     * to decide whether the light uniforms must be rebuilt.
      *
      * @example
      * ```ts

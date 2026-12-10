@@ -367,7 +367,12 @@ export class BrioTransform2D implements Transform2D {
      * game.update(() => sword.transform.getWorldPosition(hand));
      * ```
      */
-    public getWorldPosition(out: { x: number; y: number }): { x: number; y: number } {
+    public getWorldPosition(out: { x: number; y: number }): {
+        /** World x of the top-left corner. */
+        x: number;
+        /** World y of the top-left corner. */
+        y: number;
+    } {
         out.x = this.#position.x;
         out.y = this.#position.y;
         let parent = this.#parent;

@@ -32,25 +32,40 @@ export interface BrioSceneState {
     readonly bytes: Uint8Array;
     /** 2D objects registered at capture time, with their slot, layer and state kept outside the ECS. */
     readonly objects2D: ReadonlyArray<{
+        /** The captured object. */
         object: BrioObject2D;
+        /** Its ECS slot at capture time. */
         entityId: number;
+        /** The layer that held it, if any. */
         layer?: BrioLayer;
+        /** Its state kept outside the ECS. */
         state: BrioObject2DState;
     }>;
     /** 3D objects registered at capture time, with their slot and state kept outside the ECS. */
     readonly objects3D: ReadonlyArray<{
+        /** The captured object. */
         object: BrioObject3D;
+        /** Its ECS slot at capture time. */
         entityId: number;
+        /** Its state kept outside the ECS. */
         state: BrioObject3DState;
     }>;
     /** Descendant parts of the captured 3D objects, with their slot and state. */
     readonly parts3D: ReadonlyArray<{
+        /** The captured part. */
         object: BrioObject3D;
+        /** Its ECS slot at capture time. */
         entityId: number;
+        /** Its state kept outside the ECS. */
         state: BrioObject3DState;
     }>;
     /** Tiles of every tile map of the scene. */
-    readonly tileMaps: ReadonlyArray<{ map: BrioTileMap; tiles: Uint32Array }>;
+    readonly tileMaps: ReadonlyArray<{
+        /** The tile map. */
+        map: BrioTileMap;
+        /** A copy of its tiles at capture time. */
+        tiles: Uint32Array;
+    }>;
 }
 
 /**
@@ -693,7 +708,8 @@ export class BrioScene {
     }
 
     /**
-     * Advances the scene's `BrioTimer`, cameras, and user `onUpdate` callback by `dt` seconds.
+     * Advances the scene's `BrioTimer`, 2D cameras (follow and shake), and user `onUpdate` callback by `dt`
+     * seconds. Does nothing while the scene is paused or when `dt <= 0`.
      *
      * @param dt Elapsed frame delta time in seconds
      */
