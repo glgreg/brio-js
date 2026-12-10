@@ -1,3 +1,9 @@
+/** Texel sampling of a `BrioTexture` on GPU backends: smooth (`"linear"`, mipmapped) or blocky (`"nearest"`). */
+export type TextureFilter = "linear" | "nearest";
+
+/** Behavior of UVs outside `[0, 1]` on GPU backends: tile the image (`"repeat"`) or stretch its edge (`"clamp"`). */
+export type TextureWrap = "repeat" | "clamp";
+
 /**
  * Represents a decoded visual image resource (`BrioTexture`) loaded from a single source URI
  * and shared across any number of 2D sprites, atlases, or 3D materials without memory duplication.
@@ -8,12 +14,6 @@
  * await tex.decode();
  * ```
  */
-/** Texel sampling of a `BrioTexture` on GPU backends: smooth (`"linear"`, mipmapped) or blocky (`"nearest"`). */
-export type TextureFilter = "linear" | "nearest";
-
-/** Behavior of UVs outside `[0, 1]` on GPU backends: tile the image (`"repeat"`) or stretch its edge (`"clamp"`). */
-export type TextureWrap = "repeat" | "clamp";
-
 export class BrioTexture {
     /**
      * Texel sampling used when a GPU backend uploads this texture: `"linear"` (default, trilinear with mipmaps) or

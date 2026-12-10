@@ -66,6 +66,18 @@ export interface BrioLightOptions {
     enabled?: boolean;
 }
 
+/** Fills the defaults of `options` and clamps the values. */
+function resolveShadowOptions(options: BrioShadowOptions = {}): Required<BrioShadowOptions> {
+    return {
+        size: Math.max(0.1, options.size ?? 15),
+        distance: Math.max(0.1, options.distance ?? 60),
+        resolution: Math.min(4096, Math.max(256, Math.round(options.resolution ?? 2048))),
+        bias: Math.max(0, options.bias ?? 0.0008),
+        normalBias: Math.max(0, options.normalBias ?? 0.04),
+        strength: Math.min(1, Math.max(0, options.strength ?? 1)),
+    };
+}
+
 /**
  * Light source (`BrioLight`) registered in a `BrioGame` or `BrioScene` (`game.addLight()`, `scene.addLight()`,
  * or returned from `load()`), consumed by every 3D pass of that content through `RenderBackend.setLights()`.
@@ -85,18 +97,6 @@ export interface BrioLightOptions {
  * const stage = new BrioLight("light_stage", "spot", { position: { x: 0, y: 5, z: 0 }, angle: 0.4, penumbra: 0.3, intensity: 30 });
  * ```
  */
-/** Fills the defaults of `options` and clamps the values. */
-function resolveShadowOptions(options: BrioShadowOptions = {}): Required<BrioShadowOptions> {
-    return {
-        size: Math.max(0.1, options.size ?? 15),
-        distance: Math.max(0.1, options.distance ?? 60),
-        resolution: Math.min(4096, Math.max(256, Math.round(options.resolution ?? 2048))),
-        bias: Math.max(0, options.bias ?? 0.0008),
-        normalBias: Math.max(0, options.normalBias ?? 0.04),
-        strength: Math.min(1, Math.max(0, options.strength ?? 1)),
-    };
-}
-
 export class BrioLight {
     readonly #name: string;
     readonly #type: BrioLightType;

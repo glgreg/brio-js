@@ -61,6 +61,10 @@ const SCREEN_SPACE = {
     scrollY: 1,
 };
 
+/** Scratch vectors for world positions read every frame (follow target, culling). */
+const FOLLOW_TARGET = { x: 0, y: 0 };
+const CULL_POSITION = { x: 0, y: 0 };
+
 /**
  * Orthographic 2D observer (`BrioCamera2D`) defining which portion of a 2D scene is visible within a target `BrioViewport`.
  * Supports smooth target following (`lerp` and `deadzone`), `zoom`, `rotation`, world boundary confinement (`setBounds`),
@@ -74,10 +78,6 @@ const SCREEN_SPACE = {
  * camera.shake(8, 0.3);
  * ```
  */
-/** Scratch vectors for world positions read every frame (follow target, culling). */
-const FOLLOW_TARGET = { x: 0, y: 0 };
-const CULL_POSITION = { x: 0, y: 0 };
-
 export class BrioCamera2D {
     readonly #name: string;
     readonly #pos: BrioVec2;
