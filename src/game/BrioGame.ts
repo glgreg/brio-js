@@ -65,6 +65,7 @@ import {
 import { BrioCollision } from "../math/BrioCollision";
 import { CollisionEventSystem } from "../physics/BrioCollisionEvents";
 import { PhysicsStep } from "../physics/PhysicsStep";
+import { ScratchVec2 } from "../math/scratch";
 
 // #region --> TYPES-INTERFACES
 
@@ -339,7 +340,7 @@ function sameTransformState(a: InterpolatedRecord, b: InterpolatedRecord): boole
 }
 
 /** Scratch world position of `colliderExtent2D`. */
-const EXTENT_POSITION = { x: 0, y: 0 };
+const EXTENT_POSITION = new ScratchVec2();
 
 /** X extent of an enabled 2D collider (sweep of the collision event pass). */
 function colliderExtent2D(object: BrioObject2D, out: { minX: number; maxX: number }): boolean {
@@ -347,9 +348,7 @@ function colliderExtent2D(object: BrioObject2D, out: { minX: number; maxX: numbe
     if (!collision || !collision.enabled || object.entityId < 0) return false;
     const transform = object.transform;
     // Children are swept at their world position, like BrioCollision tests them
-    const x = transform.parent
-        ? transform.getWorldPosition(EXTENT_POSITION).x
-        : transform.position.x;
+    const x = transform.getWorldPosition(EXTENT_POSITION).x;
     out.minX = x + collision.pos.x;
     out.maxX = out.minX + collision.size.x;
     return true;

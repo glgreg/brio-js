@@ -87,7 +87,9 @@ interface SweepEntry<T> {
 }
 
 function compareSweep<T>(a: SweepEntry<T>, b: SweepEntry<T>): number {
-    return a.minX - b.minX;
+    // -1 / 0 / 1 instead of a difference: a small integer return is never boxed, even when `sortInPlace` (shared
+    // with the physics step) does not inline the comparator
+    return a.minX < b.minX ? -1 : a.minX > b.minX ? 1 : 0;
 }
 
 /**

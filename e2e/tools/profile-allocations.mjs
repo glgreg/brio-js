@@ -3,7 +3,7 @@
 // minimal game runs, then prints the allocation sites in engine code (dist/) per object per frame.
 //
 // Usage (from the repository root, after `npm run build`):
-//   node e2e/tools/profile-allocations.mjs [boxes3d|sprites2d] [objects=60] [frames=500]
+//   node e2e/tools/profile-allocations.mjs [boxes3d|sprites2d|physics] [objects=60] [frames=500]
 // It starts e2e/serve.mjs on port 4190 itself and opens one headless Chromium page.
 import { spawn } from "node:child_process";
 import { chromium } from "@playwright/test";
@@ -53,8 +53,33 @@ try {
                         ? new B.BrioObject3D(`b${i}`, "box", "mat")
                         : new B.BrioObject2D(`o${i}`, "spr");
                     object.transform.position.x = is3D ? (i % 20) - 10 : (i * 37) % 300;
+                    if (scenario === "physics") {
+                        // Falling bodies on a floor (P-01): integration and solid pairs every step
+                        object.transform.position.y = (i * 53) % 160;
+                        B.BrioCollision.addRectangle({
+                            object,
+                            colliderType: "solid",
+                            pos: { x: 0, y: 0 },
+                            size: { x: 16, y: 16 },
+                        });
+                        object.body = new B.BrioRigidBody({
+                            gravity: { x: 0, y: 600, z: 0 },
+                            restitution: 0.2,
+                        });
+                    }
                     out.push(object);
-                    objects.push(object);
+                    if (scenario !== "physics") objects.push(object);
+                }
+                if (scenario === "physics") {
+                    const floor = new B.BrioObject2D("floor");
+                    B.BrioCollision.addRectangle({
+                        object: floor,
+                        colliderType: "solid",
+                        pos: { x: 0, y: 0 },
+                        size: { x: 320, y: 20 },
+                    });
+                    floor.transform.position.y = 170;
+                    out.push(floor);
                 }
                 return out;
             });

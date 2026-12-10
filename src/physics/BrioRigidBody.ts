@@ -154,6 +154,25 @@ export class BrioRigidBody {
         }
     }
 
+    /**
+     * `rigidBody` buffer of the bound slot (`undefined` while unbound); the physics step reads and writes velocity
+     * at `slotBase` directly.
+     *
+     * @internal
+     */
+    public get slotBuffer(): Float32Array | undefined {
+        return this.#storage?.rigidBody;
+    }
+
+    /**
+     * Index of the bound slot in `slotBuffer`.
+     *
+     * @internal
+     */
+    public get slotBase(): number {
+        return this.#base;
+    }
+
     /** Whether this body is a view of an ECS `rigidBody` slot (its object is registered in a game or scene). */
     public get isBound(): boolean {
         return this.#storage !== undefined;

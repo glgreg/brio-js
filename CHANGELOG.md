@@ -13,7 +13,8 @@ While the major version is `0`, minor releases may include breaking changes.
   and friction, pushes the body out of solid colliders with its `restitution`, and shares the push and an impulse
   between two moving bodies by mass. Triggers still only raise collision events, and objects without a body are not
   moved. The body is a view of the object's ECS `rigidBody` slot, so checkpoints, `game.step` replays and saves
-  restore its velocity and settings. A body alone also turns on the default `1/60` fixed step.
+  restore its velocity and settings. A body alone also turns on the default `1/60` fixed step. The step works on
+  the ECS slots and does not allocate per object or per contact (a `physics` scenario of the heap test checks it).
   `BrioCollision.computeMTV3D()` and `resolveCollision3D()` separate 3D boxes and spheres, `BrioRigidBody.clone()`
   copies a body, and clones made by `BrioObject2D.clone` / `BrioObject3D.clone` and `game.instantiate()` copy it.
 - `SpatialHash3D`, the new name of the uniform 3D broad-phase grid.
@@ -166,6 +167,11 @@ While the major version is `0`, minor releases may include breaking changes.
   `world.count(mask)` returns the number of matches.
 
 ### Changed
+
+- Camera culling, the collision event sweep, sprite drawing and `BrioCollision` read the position of a registered
+  2D object from its ECS slot, and their per-frame scratch vectors keep unboxed number fields. With fractional
+  positions (any moving body) these paths allocated about 60 bytes per object per frame in Chromium; they now
+  allocate nothing per object.
 
 - glTF models keep their scene tree (A-02): `BrioModel.instantiate` recreates the node hierarchy, one
   `"<name>/<node>"` object per node with its local transform, instead of baking each mesh's first node into the

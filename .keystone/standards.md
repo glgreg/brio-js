@@ -45,8 +45,14 @@
   without one starts as `undefined` and V8 then boxes every floating-point write to it. Code that runs per object
   per frame passes objects or typed arrays between functions instead of loose floating-point arguments and return
   values, which are boxed whenever the call is not inlined. Lists reused every frame keep their length and track a
-  count (`length = 0` drops their storage). `e2e/heap.spec.ts` and `e2e/tools/profile-allocations.mjs` find
-  violations.
+  count (`length = 0` drops their storage) and are cleared with a loop, not `fill(undefined, ...)`, after which
+  V8 allocated on the next stores. Scratch vectors written every frame are `ScratchVec2` (`src/math/scratch.ts`) or
+  typed arrays, not `{ x: 0, y: 0 }` literals: the literals share one hidden class with every `{ x, y }` of the page,
+  whose fields can become tagged and box every fractional store. Per-object loops read the position of a bound 2D
+  transform with `copyPosition` / `getWorldPosition` (or straight from its ECS slot), not through `position.x`: the
+  own accessors of a bound `BrioVec2` / `BrioVec3` are not inlined by V8 and box every fractional value they return.
+  Sort comparators return `-1`, `0` or `1`, not a fractional difference. `e2e/heap.spec.ts` and
+  `e2e/tools/profile-allocations.mjs` find violations.
 - **Paths**: relative references (`./`, `../`) in code and docs, never machine-local absolute paths.
 - No emojis in code or documentation.
 - **Third-party code**: adapted files carry the header defined in ADR 0007, and their notice lives in

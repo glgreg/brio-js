@@ -2,6 +2,7 @@ import { BrioObject2D, CollisionColliderType } from "../objects/BrioObject2D";
 import { BrioObject3D } from "../objects/BrioObject3D";
 import { Vec2 } from "./index";
 import type { Vec3 } from "./vec3";
+import { ScratchVec2 } from "./scratch";
 
 /**
  * Configuration object for attaching a rectangular AABB collider to a `BrioObject2D`.
@@ -46,16 +47,16 @@ export type CircleCollisionType = {
 };
 
 /** Scratch world positions of the two objects of a 2D test (tests never allocate). */
-const POSITION_A = { x: 0, y: 0 };
-const POSITION_B = { x: 0, y: 0 };
+const POSITION_A = new ScratchVec2();
+const POSITION_B = new ScratchVec2();
 
 /**
  * World-space position of a 2D object: its own `transform.position` for a root, or the position computed through its
  * ancestors (written into `out`) for a child, so a collider attached to a child sits where the child is drawn.
  */
 function positionOf(object: BrioObject2D, out: { x: number; y: number }): { x: number; y: number } {
-    const transform = object.transform;
-    return transform.parent ? transform.getWorldPosition(out) : transform.position;
+    // Copied into the plain `out` so callers read one shape of object, from the ECS slot when bound (no boxing)
+    return object.transform.getWorldPosition(out);
 }
 
 /** A 2D object whose collision mask is set. */

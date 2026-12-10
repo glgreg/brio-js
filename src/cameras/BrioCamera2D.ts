@@ -2,6 +2,7 @@ import { BrioViewport } from "../core/BrioViewport";
 import { clamp, lerp } from "../math/BrioMath";
 import { BrioVec2, Vec2 } from "../math/vec2";
 import { BrioObject2D } from "../objects/BrioObject2D";
+import { ScratchVec2 } from "../math/scratch";
 
 /** Distance (world pixels) under which a following camera snaps to its destination. */
 const FOLLOW_SNAP_EPSILON = 0.01;
@@ -62,8 +63,8 @@ const SCREEN_SPACE = {
 };
 
 /** Scratch vectors for world positions read every frame (follow target, culling). */
-const FOLLOW_TARGET = { x: 0, y: 0 };
-const CULL_POSITION = { x: 0, y: 0 };
+const FOLLOW_TARGET = new ScratchVec2();
+const CULL_POSITION = new ScratchVec2();
 
 /**
  * Orthographic 2D observer (`BrioCamera2D`) defining which portion of a 2D scene is visible within a target `BrioViewport`.
@@ -506,9 +507,7 @@ export class BrioCamera2D {
             bottom = cy + half;
         }
 
-        const pos = transform.parent
-            ? transform.getWorldPosition(CULL_POSITION)
-            : transform.position;
+        const pos = transform.getWorldPosition(CULL_POSITION);
         let ow = transform.renderSize.x || transform.size.x;
         let oh = transform.renderSize.y || transform.size.y;
         // Ancestors scale the drawn size (walked without allocating, unlike `worldScale`)

@@ -900,10 +900,10 @@ P1, L. Depends on F-04. Design: WP-46, first half. Fixes D-21.
 
 Accept: as in WP-46; determinism through snapshots.
 
-Slice 1 done: `object.body` (opt-in `BrioRigidBody`) is a view of the `rigidBody` slot, bound through the transforms' `bindSlot` / `unbindSlot` owner hooks; the game runs one physics step per fixed step after the game's fixed code (integrate, solid pairs through the uniform grids, a static obstacle takes no push, two dynamic bodies share the push by inverse mass and exchange an impulse); `computeMTV3D` / `resolveCollision3D` for boxes and spheres; `SpatialHash3D` with `SpatialOctree3D` as a deprecated alias; checkpoints and saves carry bodies (determinism test through checkpoints). Collision events with a persistent pair set and numeric broad-phase keys were already in place. Decisions taken:
+Slice 1 done: `object.body` (opt-in `BrioRigidBody`) is a view of the `rigidBody` slot, bound through the transforms' `bindSlot` / `unbindSlot` owner hooks; the game runs one physics step per fixed step after the game's fixed code (integrate, solid pairs through a sort-and-sweep along X over the ECS slots without allocating, checked by the `physics` scenario of `e2e/heap.spec.ts`; a static obstacle takes no push, two dynamic bodies share the push by inverse mass and exchange an impulse); `computeMTV3D` / `resolveCollision3D` for boxes and spheres; `SpatialHash3D` with `SpatialOctree3D` as a deprecated alias; checkpoints and saves carry bodies (determinism test through checkpoints). Collision events with a persistent pair set and numeric broad-phase keys were already in place. Decisions taken:
 
 - The stride stays at 10 floats, as the study planned: gravity is a setting of the body, kept in the facade and in `captureState()` / the save document, not simulated state in the slot.
-- One pass of pairwise separation per step, in registration order, without iterations: it is deterministic and cheap, and stacking is not a target class need. A solver stays out of scope (study, WP-46).
+- One pass of pairwise separation per step, in sweep order (stable for equal edges), without iterations: it is deterministic and cheap, and stacking is not a target class need. A solver stays out of scope (study, WP-46).
 - The step runs over registered roots only (not 3D child parts), with local positions, like `resolveCollision`.
 - `ComponentStorage.boundBodies` decides whether the step runs, so games without bodies pay nothing.
 

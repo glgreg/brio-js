@@ -285,6 +285,37 @@ export class BrioTransform3D implements Transform3D, TransformNode3D {
     }
 
     /**
+     * `transform3D` buffer of the slot this transform is bound to (`undefined` while unbound). The physics step
+     * writes positions here (at `ecsOffset`) and then calls `positionWritten()`.
+     *
+     * @internal
+     */
+    public get ecsBuffer(): Float32Array | undefined {
+        return this.#entityId >= 0 ? this.#ecsStorage?.transform3D : undefined;
+    }
+
+    /**
+     * Index of this transform's slot in `ecsBuffer` (`-1` while unbound).
+     *
+     * @internal
+     */
+    public get ecsOffset(): number {
+        return this.#ecsStorage && this.#entityId >= 0
+            ? this.#ecsStorage.getTransform3DOffset(this.#entityId)
+            : -1;
+    }
+
+    /**
+     * Invalidates the matrices after a direct write of the position into `ecsBuffer`, as a write through
+     * `position` would.
+     *
+     * @internal
+     */
+    public positionWritten(): void {
+        this.#markLocalDirty();
+    }
+
+    /**
      * `visual` buffer of the slot this transform is bound to (`undefined` while unbound).
      *
      * @internal
