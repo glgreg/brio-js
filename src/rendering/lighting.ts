@@ -50,8 +50,9 @@ export interface LightingEnvironment {
      * Replaces the string `key` of BrioJS 0.2, which allocated on every pass.
      */
     version: number;
-    /** Lights the values were built from, with their versions (so an unchanged list skips the rebuild). */
+    /** Lights the values were built from (so an unchanged list skips the rebuild). */
     readonly sources: BrioLight[];
+    /** `BrioLight.version` of each entry of `sources` when the values were built. */
     readonly sourceVersions: number[];
 }
 
@@ -115,7 +116,10 @@ function addScaled(
 }
 
 /**
- * Reduces `lights` into `out` (enabled lights only; at most `MAX_DIRECTIONAL_LIGHTS` directional lights).
+ * Reduces `lights` into `out`: enabled lights with a positive intensity only, at most `MAX_DIRECTIONAL_LIGHTS`
+ * directional and `MAX_PUNCTUAL_LIGHTS` point and spot lights (extra lights are ignored, in list order). The first
+ * directional light with `castShadow` becomes the shadow light. When `lights` holds the same lights with the same
+ * versions as the last build, `out` is returned untouched (same `version`).
  *
  * @param lights Lights of the pass
  * @param out Environment to overwrite

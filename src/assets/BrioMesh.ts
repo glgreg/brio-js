@@ -451,9 +451,11 @@ export class BrioMesh {
     }
 
     /**
-     * Computes the axis-aligned bounding box (AABB) enclosing all vertex positions in this mesh.
+     * Computes the axis-aligned bounding box (AABB) enclosing all vertex positions in this mesh, in the mesh's own
+     * (local) coordinates. Every call scans the positions and allocates a new result.
      *
-     * @returns Object containing `min`, `max`, `size`, and `center` vectors
+     * @returns New object with the `min` and `max` corners, the `size` (`max - min`) and the `center`; all zero for
+     * a mesh without positions
      * @example
      * ```ts
      * const bbox = mesh.computeBoundingBox();
@@ -508,6 +510,8 @@ export class BrioMesh {
 
     /**
      * Returns a cached empty fallback `BrioMesh` instance.
+     *
+     * @returns The shared `"empty_mesh"` instance, without vertices or indices
      */
     public static getEmptyInstance(): BrioMesh {
         if (!BrioMesh.#emptyInstance) {

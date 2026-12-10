@@ -81,7 +81,7 @@ export class BrioRenderer {
      * @returns Distinct `RenderBackendType` candidates in the order `initBackend()` tries them
      * @example
      * ```ts
-     * BrioRenderer.backendCandidates("auto"); // ["webgl2", "canvas2d"]
+     * BrioRenderer.backendCandidates("auto"); // ["webgl2", "canvas2d"] in a browser with WebGL2
      * ```
      */
     public static backendCandidates(

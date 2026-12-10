@@ -209,7 +209,8 @@ export class Canvas2DBackend implements RenderBackend {
     }
 
     /**
-     * Begins a frame pass for `viewport` and optionally fills `clearColor`.
+     * Begins a frame pass for `viewport`: clips drawing to it and fills it with `clearColor`, or clears it to
+     * transparent when no color is given.
      *
      * @param viewport Normalized viewport `[0..1]`
      * @param clearColor Optional CSS color string
@@ -249,6 +250,7 @@ export class Canvas2DBackend implements RenderBackend {
      * @param material `BrioMaterial` appearance
      * @param worldMatrix Object 4x4 world matrix
      * @param viewProjMatrix Camera 4x4 view-projection matrix
+     * @param opacity Object opacity (`transform.opacity`, defaults to `1`), multiplied with `material.opacity`
      */
     public renderMesh3D(
         mesh: BrioMesh,

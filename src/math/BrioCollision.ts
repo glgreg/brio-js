@@ -44,6 +44,19 @@ export type CircleCollisionType = {
     size: number;
 };
 
+/** Scratch world positions of the two objects of a 2D test (tests never allocate). */
+const POSITION_A = { x: 0, y: 0 };
+const POSITION_B = { x: 0, y: 0 };
+
+/**
+ * World-space position of a 2D object: its own `transform.position` for a root, or the position computed through its
+ * ancestors (written into `out`) for a child, so a collider attached to a child sits where the child is drawn.
+ */
+function positionOf(object: BrioObject2D, out: { x: number; y: number }): { x: number; y: number } {
+    const transform = object.transform;
+    return transform.parent ? transform.getWorldPosition(out) : transform.position;
+}
+
 /**
  * Provides 2D and 3D collision mask attachment, narrow-phase intersection testing
  * (Rectangle/Square, Circle, Box3D, Sphere3D), and Minimum Translation Vector (MTV) physical resolution.
@@ -62,19 +75,6 @@ export type CircleCollisionType = {
  * }
  * ```
  */
-/** Scratch world positions of the two objects of a 2D test (tests never allocate). */
-const POSITION_A = { x: 0, y: 0 };
-const POSITION_B = { x: 0, y: 0 };
-
-/**
- * World-space position of a 2D object: its own `transform.position` for a root, or the position computed through its
- * ancestors (written into `out`) for a child, so a collider attached to a child sits where the child is drawn.
- */
-function positionOf(object: BrioObject2D, out: { x: number; y: number }): { x: number; y: number } {
-    const transform = object.transform;
-    return transform.parent ? transform.getWorldPosition(out) : transform.position;
-}
-
 export class BrioCollision {
     /**
      * Tests whether two `BrioObject2D` instances with active (`enabled: true`) collision masks are intersecting.

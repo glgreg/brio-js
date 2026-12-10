@@ -471,7 +471,6 @@ void main() {
     fragColor = vec4(linearToSrgb(color) * base.a, base.a);
 }`;
 
-/** GPU-resident buffers of one `BrioMesh`, uploaded once and reused every frame. */
 /** Removes `item` from `list` (swap with the last element; order is irrelevant for owned-resource lists). */
 function removeItem<T>(list: T[], item: T): void {
     const index = list.indexOf(item);
@@ -480,6 +479,7 @@ function removeItem<T>(list: T[], item: T): void {
     list.pop();
 }
 
+/** GPU-resident buffers of one `BrioMesh`, uploaded once and reused every frame. */
 interface GpuGeometry {
     vao: WebGLVertexArrayObject;
     buffers: WebGLBuffer[];
@@ -559,11 +559,14 @@ function createDrawItem(): DrawItem {
  * depth (front-to-back) and transparent items back-to-front, draws them with redundant GL state changes
  * skipped, and copies the viewport onto the 2D canvas so 2D layers and UI keep compositing on top.
  *
- * Shading: ambient, hemisphere, and up to `MAX_DIRECTIONAL_LIGHTS` directional lights (Lambert) from
- * `setLights()`, uploaded once per change into the `BrioLights` uniform buffer; per-pixel normals (`"lambert"`),
- * derivative normals (`"flat"`), or none (`"unlit"`). `BrioMaterial.texture` is sampled as sRGB data with
- * mipmaps and anisotropic filtering, lighting runs in linear space, and output is sRGB-encoded.
- * Mesh geometry is treated as immutable after the first draw.
+ * Shading: ambient, hemisphere, up to `MAX_DIRECTIONAL_LIGHTS` directional lights and up to
+ * `MAX_PUNCTUAL_LIGHTS` point and spot lights from `setLights()`, uploaded once per change into the `BrioLights`
+ * uniform buffer. Materials use Lambert diffuse with interpolated vertex normals (`"lambert"`) or derivative
+ * normals (`"flat"`), metallic-roughness GGX (`"standard"`), or no lighting (`"unlit"`); the first
+ * shadow-casting directional light renders a shadow map in each pass. `BrioMaterial.texture` is sampled as sRGB
+ * data with mipmaps and anisotropic filtering, lighting runs in linear space, fog, exposure and tone mapping
+ * come from `setPassParameters()`, and output is sRGB-encoded. Mesh geometry is treated as immutable after the
+ * first draw.
  *
  * @example
  * ```ts

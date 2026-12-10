@@ -17,9 +17,6 @@ export interface BrioRay3D {
 }
 
 /**
- * Configuration options for creating a `BrioCamera3D`.
- */
-/**
  * Tone mapping operator applied to the lit (linear, unbounded) color before display:
  * - `"none"`: values above 1 clip (the default, like BrioJS 0.2);
  * - `"reinhard"`: simple and soft;
@@ -36,6 +33,7 @@ export type ToneMappingMode = "none" | "reinhard" | "aces" | "agx" | "neutral";
  * - `"exponential2"`: `1 - e^(-(density * distance)^2)`, clear near the camera and thick far away.
  */
 export interface BrioFog {
+    /** Falloff curve of the fog with distance (see the modes above). */
     mode: "linear" | "exponential" | "exponential2";
     /** Fog color (defaults to the camera `clearColor`, or `"#c8d2dc"`). */
     color?: string;
@@ -47,6 +45,9 @@ export interface BrioFog {
     density?: number;
 }
 
+/**
+ * Configuration options for creating a `BrioCamera3D`.
+ */
 export interface BrioCamera3DOptions {
     /** Projection mode (`"perspective"` or `"orthographic"`, defaults to `"perspective"`). */
     projection?: CameraProjection3D;
@@ -60,11 +61,11 @@ export interface BrioCamera3DOptions {
     fov?: number;
     /** Viewport aspect ratio `width / height` (defaults to `640 / 480`). */
     aspect?: number;
-    /** Near clipping plane distance (defaults to `0.1`). */
+    /** Near clipping plane distance (defaults to `0.1`; raised to at least `1e-4`). */
     near?: number;
-    /** Far clipping plane distance (defaults to `1000`). */
+    /** Far clipping plane distance (defaults to `1000`; raised to at least `near + 1`). */
     far?: number;
-    /** Half-height in world units for `"orthographic"` projection (defaults to `10`). */
+    /** Half-height in world units for `"orthographic"` projection (defaults to `10`; raised to at least `0.01`). */
     orthoSize?: number;
     /** Normalized screen `BrioViewport` (defaults to full-screen). */
     viewport?: BrioViewport;
@@ -72,7 +73,7 @@ export interface BrioCamera3DOptions {
     clearColor?: string;
     /** Tone mapping operator of this camera's passes (defaults to `"none"`). */
     toneMapping?: ToneMappingMode;
-    /** Exposure multiplier applied before tone mapping (defaults to `1`). */
+    /** Exposure multiplier applied before tone mapping (defaults to `1`; negative values become `0`). */
     exposure?: number;
     /** Distance fog of this camera's passes (none by default). */
     fog?: BrioFog;
@@ -122,7 +123,11 @@ export class BrioCamera3D {
      * ```
      */
     public toneMapping: ToneMappingMode;
-    /** Exposure multiplier applied before tone mapping. */
+    /**
+     * Exposure multiplier applied before tone mapping.
+     *
+     * @default 1
+     */
     public exposure: number;
     /**
      * Distance fog of this camera's passes (`undefined` for none). Match `color` with `clearColor` so distant
@@ -206,7 +211,10 @@ export class BrioCamera3D {
         this.#viewProjDirty = true;
     }
 
-    /** Camera world position `{ x, y, z }`. */
+    /**
+     * Camera world position `{ x, y, z }`. The returned vector is live: writing its components (or assigning a new
+     * value) marks the view matrix for recomputation.
+     */
     public get position(): Vec3 {
         return this.#position;
     }
@@ -214,7 +222,7 @@ export class BrioCamera3D {
         this.#position.set(value.x, value.y, value.z);
     }
 
-    /** World target point `{ x, y, z }` the camera looks toward. */
+    /** World target point `{ x, y, z }` the camera looks toward (live vector, like `position`). */
     public get target(): Vec3 {
         return this.#target;
     }
@@ -222,7 +230,7 @@ export class BrioCamera3D {
         this.#target.set(value.x, value.y, value.z);
     }
 
-    /** Camera up vector `{ x, y, z }`. */
+    /** Camera up vector `{ x, y, z }` (live vector, like `position`). */
     public get up(): Vec3 {
         return this.#up;
     }
@@ -241,7 +249,7 @@ export class BrioCamera3D {
         this.#viewProjDirty = true;
     }
 
-    /** Viewport aspect ratio (`width / height`). */
+    /** Viewport aspect ratio (`width / height`); assigned values are raised to at least `1e-4`. */
     public get aspect(): number {
         return this.#aspect;
     }
@@ -252,7 +260,7 @@ export class BrioCamera3D {
         this.#viewProjDirty = true;
     }
 
-    /** Near clipping plane distance. */
+    /** Near clipping plane distance; assigned values are raised to at least `1e-4`. */
     public get near(): number {
         return this.#near;
     }
@@ -263,7 +271,7 @@ export class BrioCamera3D {
         this.#viewProjDirty = true;
     }
 
-    /** Far clipping plane distance. */
+    /** Far clipping plane distance; assigned values are raised to at least `near + 1e-3`. */
     public get far(): number {
         return this.#far;
     }
@@ -274,7 +282,9 @@ export class BrioCamera3D {
         this.#viewProjDirty = true;
     }
 
-    /** Half-height in world units for `"orthographic"` projection. */
+    /**
+     * Half-height in world units for `"orthographic"` projection; assigned values are raised to at least `1e-3`.
+     */
     public get orthoSize(): number {
         return this.#orthoSize;
     }

@@ -19,6 +19,11 @@ export interface ModelLoaderLimits {
 
 /** Error thrown when a model exceeds a `ModelLoaderLimits` value or references data outside its buffers. */
 export class ModelLimitError extends Error {
+    /**
+     * Creates the error with `name` set to `"ModelLimitError"`.
+     *
+     * @param message Description of the exceeded limit
+     */
     constructor(message: string) {
         super(message);
         this.name = "ModelLimitError";
@@ -47,7 +52,7 @@ export function getModelLoaderLimits(): Readonly<ModelLoaderLimits> {
 
 /**
  * Overrides some loader limits (e.g. raise `maxImageDimension` for a trusted desktop build), or restores the
- * defaults when called without arguments.
+ * defaults when called without arguments. Limits not named in `limits` keep their current value.
  *
  * @param limits Partial limits to apply
  * @example

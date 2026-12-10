@@ -99,7 +99,10 @@ export class BrioModel {
         return this.#url;
     }
 
-    /** Detected or configured file format (`"glb"`, `"gltf"`, or `"obj"`). */
+    /**
+     * Configured file format. `"auto"` is replaced by the format detected from the URL extension when `load()` runs
+     * (`.glb`, `.gltf` or `.obj`; any other extension is loaded as `"glb"`).
+     */
     public get format(): ModelFormat {
         return this.#format;
     }
@@ -258,8 +261,9 @@ export class BrioModel {
     /**
      * Instantiates this model as a scene graph `BrioObject3D` entity.
      * If the model contains multiple sub-meshes, creates a root container entity
-     * with child `BrioObject3D` nodes for each sub-mesh part.
-     * Also attaches a matching 3D box collider configured from the model bounding box.
+     * with one child `BrioObject3D` per sub-mesh (named `<objectName>_part_<index>`).
+     * Also attaches a `"solid"` box collider matching the model bounding box to the root. A model without meshes
+     * yields an empty object without collider.
      *
      * @param objectName Unique entity name
      * @returns Instantiated `BrioObject3D` root entity
@@ -372,6 +376,8 @@ export class BrioModel {
 
     /**
      * Returns a cached empty fallback `BrioModel` instance.
+     *
+     * @returns The shared `"empty_model"` instance, marked as loaded and holding no meshes
      */
     public static getEmptyInstance(): BrioModel {
         if (!BrioModel.#emptyInstance) {

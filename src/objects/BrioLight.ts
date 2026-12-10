@@ -66,6 +66,18 @@ export interface BrioLightOptions {
     enabled?: boolean;
 }
 
+/** Fills the defaults of `options` and clamps the values. */
+function resolveShadowOptions(options: BrioShadowOptions = {}): Required<BrioShadowOptions> {
+    return {
+        size: Math.max(0.1, options.size ?? 15),
+        distance: Math.max(0.1, options.distance ?? 60),
+        resolution: Math.min(4096, Math.max(256, Math.round(options.resolution ?? 2048))),
+        bias: Math.max(0, options.bias ?? 0.0008),
+        normalBias: Math.max(0, options.normalBias ?? 0.04),
+        strength: Math.min(1, Math.max(0, options.strength ?? 1)),
+    };
+}
+
 /**
  * Light source (`BrioLight`) registered in a `BrioGame` or `BrioScene` (`game.addLight()`, `scene.addLight()`,
  * or returned from `load()`), consumed by every 3D pass of that content through `RenderBackend.setLights()`.
@@ -85,18 +97,6 @@ export interface BrioLightOptions {
  * const stage = new BrioLight("light_stage", "spot", { position: { x: 0, y: 5, z: 0 }, angle: 0.4, penumbra: 0.3, intensity: 30 });
  * ```
  */
-/** Fills the defaults of `options` and clamps the values. */
-function resolveShadowOptions(options: BrioShadowOptions = {}): Required<BrioShadowOptions> {
-    return {
-        size: Math.max(0.1, options.size ?? 15),
-        distance: Math.max(0.1, options.distance ?? 60),
-        resolution: Math.min(4096, Math.max(256, Math.round(options.resolution ?? 2048))),
-        bias: Math.max(0, options.bias ?? 0.0008),
-        normalBias: Math.max(0, options.normalBias ?? 0.04),
-        strength: Math.min(1, Math.max(0, options.strength ?? 1)),
-    };
-}
-
 export class BrioLight {
     readonly #name: string;
     readonly #type: BrioLightType;
@@ -192,7 +192,10 @@ export class BrioLight {
         this.#version++;
     }
 
-    /** Direction the rays of a `"directional"` light travel (need not be normalized). */
+    /**
+     * Direction the rays of a `"directional"` light travel, or the axis a `"spot"` points along (need not be
+     * normalized).
+     */
     public get direction(): Vec3 {
         return this.#direction;
     }
@@ -201,7 +204,8 @@ export class BrioLight {
     }
 
     /**
-     * Points a `"directional"` light from `from` toward `to`.
+     * Sets `direction` so the light points from `from` toward `to` (for `"directional"` and `"spot"` lights; the
+     * light's `position` is not changed).
      *
      * @param from Light position
      * @param to Target point
@@ -210,7 +214,6 @@ export class BrioLight {
         this.#direction.set(to.x - from.x, to.y - from.y, to.z - from.z);
     }
 
-    /** Counter incremented on every change, so backends can skip re-uploading unchanged lights. */
     /**
      * World position of a `"point"` or `"spot"` light. Moving it (`light.position.x += 1`) updates the lighting.
      *
@@ -226,7 +229,7 @@ export class BrioLight {
         this.#position.set(value.x, value.y, value.z);
     }
 
-    /** Distance where a point or spot light fades out completely (`0`: no cutoff). */
+    /** Distance where a point or spot light fades out completely (`0`: no cutoff); negative values become `0`. */
     public get range(): number {
         return this.#range;
     }
@@ -235,7 +238,7 @@ export class BrioLight {
         this.#version++;
     }
 
-    /** Exponent of the distance falloff (`2` is physically based). */
+    /** Exponent of the distance falloff (`2` is physically based); negative values become `0`. */
     public get decay(): number {
         return this.#decay;
     }
@@ -244,7 +247,7 @@ export class BrioLight {
         this.#version++;
     }
 
-    /** Half-angle of a spot cone in radians. */
+    /** Half-angle of a spot cone in radians, clamped to `[0.001, PI / 2]`. */
     public get angle(): number {
         return this.#angle;
     }
@@ -253,7 +256,7 @@ export class BrioLight {
         this.#version++;
     }
 
-    /** Soft edge of a spot cone (`0` hard, `1` fades from the center). */
+    /** Soft edge of a spot cone (`0` hard, `1` fades from the center), clamped to `[0, 1]`. */
     public get penumbra(): number {
         return this.#penumbra;
     }
@@ -292,7 +295,7 @@ export class BrioLight {
 
     /**
      * Change counter, bumped whenever a setting of the light changes (color, intensity, direction, position,
-     * shadow, ...). The lighting environment compares it to decide whether the light uniforms must be rebuilt.
+     * shadow, ...), component writes to `direction` and `position` included. The lighting environment compares it to decide whether the light uniforms must be rebuilt.
      *
      * @example
      * ```ts

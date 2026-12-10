@@ -141,6 +141,18 @@ export class BrioAnimation {
         return this.#frames[this.#state.index];
     }
 
+    /**
+     * Advances this clip by `dt` seconds (`update()`) and assigns the resulting frame name to `target.sprite`.
+     * Every call advances the shared playback, so applying one clip to several objects in a frame advances it once
+     * per object; use a `BrioSpriteAnimator` per object instead.
+     *
+     * @param target Object whose `sprite` receives the current frame
+     * @param dt Elapsed time in seconds
+     * @example
+     * ```ts
+     * runAnim.apply(player, dt);
+     * ```
+     */
     public apply(target: BrioObject2D, dt: number): void {
         target.sprite = this.update(dt);
     }

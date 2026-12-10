@@ -166,7 +166,12 @@ export function approxEqual(a: number, b: number, epsilon: number = 1e-5): boole
  * const fromRng: RandomSource = game.random;
  * ```
  */
-export type RandomSource = (() => number) | { next(): number };
+export type RandomSource =
+    | (() => number)
+    | {
+          /** Returns a uniformly distributed float in `[0, 1)`. */
+          next(): number;
+      };
 
 /**
  * Draws one float in `[0, 1)` from `source` without allocating.

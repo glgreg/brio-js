@@ -61,6 +61,10 @@ const SCREEN_SPACE = {
     scrollY: 1,
 };
 
+/** Scratch vectors for world positions read every frame (follow target, culling). */
+const FOLLOW_TARGET = { x: 0, y: 0 };
+const CULL_POSITION = { x: 0, y: 0 };
+
 /**
  * Orthographic 2D observer (`BrioCamera2D`) defining which portion of a 2D scene is visible within a target `BrioViewport`.
  * Supports smooth target following (`lerp` and `deadzone`), `zoom`, `rotation`, world boundary confinement (`setBounds`),
@@ -74,10 +78,6 @@ const SCREEN_SPACE = {
  * camera.shake(8, 0.3);
  * ```
  */
-/** Scratch vectors for world positions read every frame (follow target, culling). */
-const FOLLOW_TARGET = { x: 0, y: 0 };
-const CULL_POSITION = { x: 0, y: 0 };
-
 export class BrioCamera2D {
     readonly #name: string;
     readonly #pos: BrioVec2;
@@ -92,7 +92,10 @@ export class BrioCamera2D {
      * Random source of the screen shake (`Math.random` when unset). `BrioGame.addCamera()` assigns `game.random`,
      * so shakes are reproducible with a fixed seed.
      */
-    public random?: { next(): number };
+    public random?: {
+        /** Returns a uniformly distributed number in `[0, 1)`. */
+        next(): number;
+    };
     #deadzone: Vec2 = { x: 0, y: 0 };
     #bounds?: CameraBounds2D;
 
@@ -129,8 +132,8 @@ export class BrioCamera2D {
     }
 
     /**
-     * Top-left world position `{ x, y }` of the camera view. Assigning it (or calling `position.set()`) moves the
-     * camera within its bounds.
+     * Top-left world position `{ x, y }` of the camera view. Assigned values (and `position.set()`) are clamped to
+     * the `setBounds()` rectangle.
      *
      * @example
      * ```ts
@@ -170,8 +173,8 @@ export class BrioCamera2D {
     }
 
     /**
-     * Effective camera position including active screen shake offset, as a new object (`renderX` and `renderY`
-     * read it without allocating).
+     * Effective camera position including active screen shake offset, as a new object per read; prefer `renderX`
+     * and `renderY` in hot paths.
      */
     public get renderPosition(): Vec2 {
         return {
@@ -189,7 +192,7 @@ export class BrioCamera2D {
         return this.renderPosition;
     }
 
-    /** Viewport dimensions `{ x, y }` in pixels. */
+    /** Viewport dimensions `{ x, y }` in pixels; assigned values are raised to at least `1` per axis. */
     public get size(): Vec2 {
         return this.#size;
     }
@@ -198,7 +201,7 @@ export class BrioCamera2D {
         this.#applyBounds();
     }
 
-    /** Zoom multiplier (`> 0`, where `1` is 100%, `2` is 2x zoom-in). */
+    /** Zoom multiplier (`1` is 100%, `2` is 2x zoom-in); assigned values are raised to at least `0.01`. */
     public get zoom(): number {
         return this.#zoom;
     }
@@ -251,7 +254,8 @@ export class BrioCamera2D {
     }
 
     /**
-     * Confines the camera view within the world rectangle `[minX, minY, maxX, maxY]`.
+     * Confines the camera view within the world rectangle `[minX, minY, maxX, maxY]`. When the view (`size / zoom`)
+     * is larger than the rectangle on an axis, the camera is pinned to `minX` (or `minY`) on that axis.
      *
      * @param minX Left world limit
      * @param minY Top world limit
@@ -467,8 +471,9 @@ export class BrioCamera2D {
      * @returns `true` if `object` is visible and inside the camera frustum
      * @example
      * ```ts
+     * // The compositor already culls drawing with this test; reuse it to skip off-screen gameplay work
      * if (camera.isVisible(enemy)) {
-     *     renderer.renderObject(enemy);
+     *     updateEnemyAI(enemy);
      * }
      * ```
      */
@@ -532,6 +537,8 @@ export class BrioCamera2D {
 
     /**
      * Returns a shared singleton fallback `BrioCamera2D` instance.
+     *
+     * @returns The unnamed camera created on the first call and reused afterwards
      */
     public static getEmptyInstance(): BrioCamera2D {
         if (!this.#emptyInstance) {
