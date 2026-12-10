@@ -57,6 +57,96 @@ function positionOf(object: BrioObject2D, out: { x: number; y: number }): { x: n
     return transform.parent ? transform.getWorldPosition(out) : transform.position;
 }
 
+/** A 2D object whose collision mask is set. */
+type Collider2D = BrioObject2D & { collision: NonNullable<BrioObject2D["collision"]> };
+
+/** Writes `(x, y)` into `out`, or into a new vector when `out` is omitted. */
+function vector(out: Vec2 | undefined, x: number, y: number): Vec2 {
+    if (out === undefined) return { x, y };
+    out.x = x;
+    out.y = y;
+    return out;
+}
+
+/**
+ * Narrow-phase test of two enabled 2D colliders whose world positions are already known (`isColliding` and
+ * `computeMTV` share it, so the MTV does not walk the parent chain twice).
+ */
+function overlapAt(
+    one: Collider2D,
+    two: Collider2D,
+    pa: { x: number; y: number },
+    pb: { x: number; y: number },
+): boolean {
+    const oneShape = one.collision.shape;
+    const twoShape = two.collision.shape;
+
+    if (oneShape === "circle" || twoShape === "circle") {
+        if (oneShape !== "circle" || twoShape !== "circle") {
+            const circleObj = oneShape === "circle" ? one : two;
+            const rectObj = oneShape === "circle" ? two : one;
+
+            const radius = Math.min(circleObj.collision!.size.x, circleObj.collision!.size.y) / 2;
+            const cx = (circleObj === one ? pa : pb).x + circleObj.collision!.pos.x + radius;
+            const cy = (circleObj === one ? pa : pb).y + circleObj.collision!.pos.y + radius;
+
+            const minX = (rectObj === one ? pa : pb).x + rectObj.collision!.pos.x;
+            const maxX = minX + rectObj.collision!.size.x;
+            const minY = (rectObj === one ? pa : pb).y + rectObj.collision!.pos.y;
+            const maxY = minY + rectObj.collision!.size.y;
+
+            // Broadphase AABB check
+            if (
+                cx + radius < minX ||
+                cx - radius > maxX ||
+                cy + radius < minY ||
+                cy - radius > maxY
+            ) {
+                return false;
+            }
+
+            // Closest point on the AABB to the circle center
+            const closestX = Math.max(minX, Math.min(cx, maxX));
+            const closestY = Math.max(minY, Math.min(cy, maxY));
+
+            const dx = cx - closestX;
+            const dy = cy - closestY;
+            return dx * dx + dy * dy <= radius * radius;
+        }
+
+        const oneRadius = Math.min(one.collision.size.x, one.collision.size.y) / 2;
+        const twoRadius = Math.min(two.collision.size.x, two.collision.size.y) / 2;
+
+        const oneCenterX = pa.x + one.collision.pos.x + oneRadius;
+        const oneCenterY = pa.y + one.collision.pos.y + oneRadius;
+        const twoCenterX = pb.x + two.collision.pos.x + twoRadius;
+        const twoCenterY = pb.y + two.collision.pos.y + twoRadius;
+
+        const radiusSum = oneRadius + twoRadius;
+        const dx = oneCenterX - twoCenterX;
+        const dy = oneCenterY - twoCenterY;
+
+        if (Math.abs(dx) > radiusSum || Math.abs(dy) > radiusSum) {
+            return false;
+        }
+
+        return dx * dx + dy * dy <= radiusSum * radiusSum;
+    } else {
+        // Scalars instead of rectangle literals: this runs for every candidate pair, every frame
+        const ax = pa.x + one.collision.pos.x;
+        const ay = pa.y + one.collision.pos.y;
+        const bx = pb.x + two.collision.pos.x;
+        const by = pb.y + two.collision.pos.y;
+
+        return !(
+            ax + one.collision.size.x <= bx ||
+            bx + two.collision.size.x <= ax ||
+            ay + one.collision.size.y <= by ||
+            by + two.collision.size.y <= ay
+        );
+    }
+}
+
 /**
  * Provides 2D and 3D collision mask attachment, narrow-phase intersection testing
  * (Rectangle/Square, Circle, Box3D, Sphere3D), and Minimum Translation Vector (MTV) physical resolution.
@@ -93,77 +183,12 @@ export class BrioCollision {
     public static isColliding(one: BrioObject2D, two: BrioObject2D): boolean {
         if (!one.collision || !two.collision) return false;
         if (!one.collision.enabled || !two.collision.enabled) return false;
-        const pa = positionOf(one, POSITION_A);
-        const pb = positionOf(two, POSITION_B);
-
-        const oneShape = one.collision.shape;
-        const twoShape = two.collision.shape;
-
-        if (oneShape === "circle" || twoShape === "circle") {
-            if (oneShape !== "circle" || twoShape !== "circle") {
-                const circleObj = oneShape === "circle" ? one : two;
-                const rectObj = oneShape === "circle" ? two : one;
-
-                const radius =
-                    Math.min(circleObj.collision!.size.x, circleObj.collision!.size.y) / 2;
-                const cx = (circleObj === one ? pa : pb).x + circleObj.collision!.pos.x + radius;
-                const cy = (circleObj === one ? pa : pb).y + circleObj.collision!.pos.y + radius;
-
-                const minX = (rectObj === one ? pa : pb).x + rectObj.collision!.pos.x;
-                const maxX = minX + rectObj.collision!.size.x;
-                const minY = (rectObj === one ? pa : pb).y + rectObj.collision!.pos.y;
-                const maxY = minY + rectObj.collision!.size.y;
-
-                // Broadphase AABB check
-                if (
-                    cx + radius < minX ||
-                    cx - radius > maxX ||
-                    cy + radius < minY ||
-                    cy - radius > maxY
-                ) {
-                    return false;
-                }
-
-                // Closest point on the AABB to the circle center
-                const closestX = Math.max(minX, Math.min(cx, maxX));
-                const closestY = Math.max(minY, Math.min(cy, maxY));
-
-                const dx = cx - closestX;
-                const dy = cy - closestY;
-                return dx * dx + dy * dy <= radius * radius;
-            }
-
-            const oneRadius = Math.min(one.collision.size.x, one.collision.size.y) / 2;
-            const twoRadius = Math.min(two.collision.size.x, two.collision.size.y) / 2;
-
-            const oneCenterX = pa.x + one.collision.pos.x + oneRadius;
-            const oneCenterY = pa.y + one.collision.pos.y + oneRadius;
-            const twoCenterX = pb.x + two.collision.pos.x + twoRadius;
-            const twoCenterY = pb.y + two.collision.pos.y + twoRadius;
-
-            const radiusSum = oneRadius + twoRadius;
-            const dx = oneCenterX - twoCenterX;
-            const dy = oneCenterY - twoCenterY;
-
-            if (Math.abs(dx) > radiusSum || Math.abs(dy) > radiusSum) {
-                return false;
-            }
-
-            return dx * dx + dy * dy <= radiusSum * radiusSum;
-        } else {
-            // Scalars instead of rectangle literals: this runs for every candidate pair, every frame
-            const ax = pa.x + one.collision.pos.x;
-            const ay = pa.y + one.collision.pos.y;
-            const bx = pb.x + two.collision.pos.x;
-            const by = pb.y + two.collision.pos.y;
-
-            return !(
-                ax + one.collision.size.x <= bx ||
-                bx + two.collision.size.x <= ax ||
-                ay + one.collision.size.y <= by ||
-                by + two.collision.size.y <= ay
-            );
-        }
+        return overlapAt(
+            one as Collider2D,
+            two as Collider2D,
+            positionOf(one, POSITION_A),
+            positionOf(two, POSITION_B),
+        );
     }
 
     /**
@@ -177,7 +202,9 @@ export class BrioCollision {
      *
      * @param one Moving or primary `BrioObject2D`
      * @param two Obstacle or secondary `BrioObject2D`
-     * @returns Translation vector `{ x, y }` to apply to `one`, or `null` if not overlapping
+     * @param out Optional destination vector, so per-frame resolution does not allocate (left unchanged when the
+     * objects do not overlap)
+     * @returns Translation vector `{ x, y }` to apply to `one` (`out` when given), or `null` if not overlapping
      * @example
      * ```ts
      * const mtv = BrioCollision.computeMTV(player, wall);
@@ -187,13 +214,14 @@ export class BrioCollision {
      * }
      * ```
      */
-    public static computeMTV(one: BrioObject2D, two: BrioObject2D): Vec2 | null {
+    public static computeMTV(one: BrioObject2D, two: BrioObject2D, out?: Vec2): Vec2 | null {
+        const c1 = one.collision;
+        const c2 = two.collision;
+        if (!c1 || !c2 || !c1.enabled || !c2.enabled) return null;
+        // World positions once: a child's walks its ancestors, which `isColliding` would repeat
         const pa = positionOf(one, POSITION_A);
         const pb = positionOf(two, POSITION_B);
-        if (!this.isColliding(one, two)) return null;
-
-        const c1 = one.collision!;
-        const c2 = two.collision!;
+        if (!overlapAt(one as Collider2D, two as Collider2D, pa, pb)) return null;
 
         if (c1.shape === "circle" && c2.shape === "circle") {
             const r1 = Math.min(c1.size.x, c1.size.y) / 2;
@@ -208,12 +236,9 @@ export class BrioCollision {
             const dist = Math.hypot(dx, dy);
             const overlap = r1 + r2 - dist;
             if (dist === 0) {
-                return { x: overlap, y: 0 };
+                return vector(out, overlap, 0);
             }
-            return {
-                x: (dx / dist) * overlap,
-                y: (dy / dist) * overlap,
-            };
+            return vector(out, (dx / dist) * overlap, (dy / dist) * overlap);
         }
 
         if (c1.shape === "circle" || c2.shape === "circle") {
@@ -264,7 +289,7 @@ export class BrioCollision {
             // The MTV moves `one`: away from the rectangle when `one` is the circle, toward it
             // otherwise. `+ 0` turns `-0` into `0` for zero components.
             const push = circleIsOne ? depth : -depth;
-            return { x: nx * push + 0, y: ny * push + 0 };
+            return vector(out, nx * push + 0, ny * push + 0);
         }
 
         const x1 = pa.x + c1.pos.x;
@@ -286,9 +311,9 @@ export class BrioCollision {
         const minY = overlapTop < overlapBottom ? -overlapTop : overlapBottom;
 
         if (Math.abs(minX) < Math.abs(minY)) {
-            return { x: minX, y: 0 };
+            return vector(out, minX, 0);
         } else {
-            return { x: 0, y: minY };
+            return vector(out, 0, minY);
         }
     }
 
@@ -300,13 +325,19 @@ export class BrioCollision {
      *
      * @param mover Dynamic `BrioObject2D` whose position will be adjusted
      * @param obstacle Solid obstacle `BrioObject2D`
-     * @returns Applied MTV displacement `{ x, y }`, or `null` if no solid collision occurred
+     * @param out Optional destination vector for the MTV, so per-frame resolution does not allocate (not the
+     * mover's own `transform.position`)
+     * @returns Applied MTV displacement `{ x, y }` (`out` when given), or `null` if no solid collision occurred
      * @example
      * ```ts
      * BrioCollision.resolveCollision(player, platform);
      * ```
      */
-    public static resolveCollision(mover: BrioObject2D, obstacle: BrioObject2D): Vec2 | null {
+    public static resolveCollision(
+        mover: BrioObject2D,
+        obstacle: BrioObject2D,
+        out?: Vec2,
+    ): Vec2 | null {
         if (!mover.collision || !obstacle.collision) return null;
         if (
             mover.collision.colliderType !== "solid" ||
@@ -315,7 +346,7 @@ export class BrioCollision {
             return null;
         }
 
-        const mtv = this.computeMTV(mover, obstacle);
+        const mtv = this.computeMTV(mover, obstacle, out);
         if (!mtv) return null;
 
         mover.transform.position.x += mtv.x;

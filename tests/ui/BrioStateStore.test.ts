@@ -104,6 +104,44 @@ describe("BrioStateStore", () => {
         state.deliver();
         expect(seen).toHaveBeenCalledTimes(1);
     });
+
+    it("keeps the pending queue in order across deliveries and removals", () => {
+        const { state, changes } = registry();
+        const stores = ["a", "b", "c", "d"].map((name) =>
+            state.define(name, { defaults: { n: 0 } }),
+        );
+        const order: string[] = [];
+        for (const store of stores) store.subscribe(() => order.push(store.name));
+        // c and d change while a and b are delivered: they wait for the next delivery, in order
+        stores[0].subscribe(() => stores[2].set("n", stores[0].get("n")));
+        stores[1].subscribe(() => stores[3].set("n", 1));
+        stores[1].set("n", 1);
+        stores[0].set("n", 1);
+        expect(state.hasPending).toBe(true);
+        state.deliver();
+        expect(order).toEqual(["b", "a"]);
+        expect(state.hasPending).toBe(true);
+        state.deliver();
+        expect(order).toEqual(["b", "a", "d", "c"]);
+        expect(state.hasPending).toBe(false);
+
+        // A removed store leaves the queue without disturbing the others
+        changes.mockClear();
+        stores[0].set("n", 2);
+        stores[1].set("n", 2);
+        stores[3].set("n", 2);
+        expect(changes).toHaveBeenCalledTimes(1);
+        state.remove("b");
+        order.length = 0;
+        state.deliver();
+        expect(order).toEqual(["a", "d"]);
+        // a's listener changed c again, delivered next
+        state.deliver();
+        expect(order).toEqual(["a", "d", "c"]);
+        state.deliver();
+        expect(order).toEqual(["a", "d", "c"]);
+        expect(state.hasPending).toBe(false);
+    });
 });
 
 describe("BrioStateStore persistence", () => {
