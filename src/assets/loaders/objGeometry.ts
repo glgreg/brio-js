@@ -142,13 +142,16 @@ export function parseOBJGeometry(objText: string, options: OBJGeometryOptions): 
     let current = createGroup(groupName, materialName);
 
     const addFaceVertex = (token: string): number => {
-        const cached = current.vertexCache.get(token);
-        if (cached !== undefined) return cached;
-
         const parts = token.split("/");
         const v = resolveIndex(parts[0], rawPos.length / 3);
         const vt = resolveIndex(parts[1], rawUV.length / 2);
         const vn = resolveIndex(parts[2], rawNorm.length / 3);
+
+        // Keyed by resolved indices: a relative token such as "-1" names a different vertex each time
+        // more vertices are read, so the raw token cannot be the key
+        const key = `${v}/${vt}/${vn}`;
+        const cached = current.vertexCache.get(key);
+        if (cached !== undefined) return cached;
 
         const newIndex = current.positions.length / 3;
         if (current.positions.length + 3 > maxComponents) {
@@ -170,7 +173,7 @@ export function parseOBJGeometry(objText: string, options: OBJGeometryOptions): 
             hasVn ? rawNorm[vn * 3 + 1] : 1,
             hasVn ? rawNorm[vn * 3 + 2] : 0,
         );
-        current.vertexCache.set(token, newIndex);
+        current.vertexCache.set(key, newIndex);
         return newIndex;
     };
 
