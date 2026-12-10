@@ -230,16 +230,29 @@ export class BrioStateStore<T extends BrioStateValues = BrioStateValues> {
     }
 
     /**
-     * Registers a listener called after each `update()` in which the store (or, with a key, that key) changed. It
-     * takes no argument: read `getSnapshot()` or `get()`. This is the shape React's `useSyncExternalStore` expects.
+     * Registers a listener called after each `update()` in which the store changed. It takes no argument: read
+     * `getSnapshot()` or `get()`. This is the shape React's `useSyncExternalStore` expects.
      *
+     * @param listener Called once per frame in which any key changed
      * @returns A function that removes the listener
+     * @example
+     * ```ts
+     * const off = hud.subscribe(() => render(hud.getSnapshot()));
+     * ```
+     */
+    public subscribe(listener: BrioStateListener): () => void;
+    /**
+     * Registers a listener called after each `update()` in which `key` changed. It takes no argument: read `get()`.
+     *
+     * @param key Store key
+     * @param listener Called once per frame in which `key` changed
+     * @returns A function that removes the listener
+     * @throws Error when `key` is not a key of the store (TypeError when `listener` is not a function)
      * @example
      * ```ts
      * const off = hud.subscribe("score", () => (scoreLabel.textContent = String(hud.get("score"))));
      * ```
      */
-    public subscribe(listener: BrioStateListener): () => void;
     public subscribe(key: keyof T & string, listener: BrioStateListener): () => void;
     public subscribe(
         keyOrListener: (keyof T & string) | BrioStateListener,
@@ -267,6 +280,7 @@ export class BrioStateStore<T extends BrioStateValues = BrioStateValues> {
      * @param key Store key
      * @param listener Called with the new value
      * @returns A function that removes the listener
+     * @throws Error when `key` is not a key of the store
      * @example
      * ```ts
      * hud.subscribeFrame("hp", (hp) => (bar.style.width = `${hp}%`));
