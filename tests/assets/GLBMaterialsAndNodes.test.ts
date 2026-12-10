@@ -120,6 +120,19 @@ describe("GLBLoader materials, textures and node transforms", () => {
         expect(Array.from(data.pendingTextures![0].bytes!)).toEqual(Array.from(FAKE_PNG));
     });
 
+    it("skips a texture that names no image source (it is not decoded as image 'undefined')", () => {
+        const { json, bin } = createDocument();
+        json.textures = [{ sampler: 0 } as (typeof json.textures)[number]];
+        const data = GLBLoader.extractModelData(json, bin.buffer as ArrayBuffer, "m");
+
+        expect(data.pendingTextures).toEqual([]);
+        expect(data.materials.map((m) => m.name)).toEqual([
+            "m/mat_skin",
+            "m/mat_cloth",
+            "m/mat_lace",
+        ]);
+    });
+
     it("decodes each image once and shares the BrioTexture between materials", async () => {
         const createImageBitmap = vi.fn(async () => ({ width: 2, height: 2, close() {} }));
         vi.stubGlobal("createImageBitmap", createImageBitmap);

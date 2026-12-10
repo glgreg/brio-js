@@ -34,6 +34,99 @@ const TYPE_COMPONENTS: Record<string, number> = {
     MAT4: 16,
 };
 
+/** glTF `buffers[i]`: an embedded `data:` URI, an external file, or (GLB) the BIN chunk when `uri` is absent. */
+interface GLTFBuffer {
+    uri?: string;
+    byteLength?: number;
+}
+
+/** glTF `bufferViews[i]`: a byte range of one buffer. */
+interface GLTFBufferView {
+    buffer?: number;
+    byteOffset?: number;
+    byteLength: number;
+    byteStride?: number;
+}
+
+/** glTF `accessors[i].sparse`: `count` substituted elements, their indices and their tightly packed values. */
+interface GLTFSparse {
+    count: number;
+    indices: { bufferView: number; byteOffset?: number; componentType: number };
+    values: { bufferView: number; byteOffset?: number };
+}
+
+/** glTF `accessors[i]`: typed elements read from a bufferView (all zeros when `bufferView` is absent). */
+interface GLTFAccessor {
+    bufferView?: number;
+    byteOffset?: number;
+    componentType: number;
+    normalized?: boolean;
+    count: number;
+    type: string;
+    sparse?: GLTFSparse;
+}
+
+/** glTF `nodes[i]`: either `matrix` or a TRS triple, plus the mesh it instances and its children. */
+interface GLTFNode {
+    matrix?: number[];
+    translation?: number[];
+    rotation?: number[];
+    scale?: number[];
+    mesh?: number;
+    skin?: number;
+    children?: number[];
+}
+
+/** glTF `materials[i]` (only the metallic-roughness base color and alpha settings are read). */
+interface GLTFMaterial {
+    name?: string;
+    pbrMetallicRoughness?: {
+        baseColorFactor?: number[];
+        baseColorTexture?: { index: number };
+    };
+    alphaMode?: "OPAQUE" | "MASK" | "BLEND";
+    alphaCutoff?: number;
+    doubleSided?: boolean;
+}
+
+/** glTF `meshes[i].primitives[j]`: accessor indices of its attributes, indices and material. */
+interface GLTFPrimitive {
+    attributes: { POSITION?: number; NORMAL?: number; TEXCOORD_0?: number };
+    indices?: number;
+    material?: number;
+}
+
+/** glTF `images[i]`: an embedded bufferView or a (`data:` or external) URI. */
+interface GLTFImage {
+    uri?: string;
+    mimeType?: string;
+    bufferView?: number;
+}
+
+/**
+ * The subset of the glTF 2.0 JSON document the loaders read (after model extensions rewrote it into core glTF).
+ * The document comes from an untrusted file, so this is the shape the specification promises, not a guarantee:
+ * sizes and indices are validated where they are used (accessor decoding, `bufferForView`, node traversal limits).
+ */
+export interface GLTFDocument {
+    buffers?: GLTFBuffer[];
+    bufferViews?: GLTFBufferView[];
+    accessors?: GLTFAccessor[];
+    nodes?: GLTFNode[];
+    scene?: number;
+    scenes?: { nodes?: number[] }[];
+    materials?: GLTFMaterial[];
+    meshes?: { name?: string; primitives: GLTFPrimitive[] }[];
+    textures?: { source?: number }[];
+    images?: GLTFImage[];
+}
+
+/** The `buffers` array of a decoded glTF JSON value, or `[]` when it has none (or is not an object). */
+function declaredBuffers(json: unknown): readonly GLTFBuffer[] {
+    const buffers = (json as GLTFDocument | null | undefined)?.buffers;
+    return Array.isArray(buffers) ? buffers : [];
+}
+
 /**
  * Binary buffers of a glTF document, indexed like its `buffers` array. A single `ArrayBuffer` is treated
  * as buffer 0 (the GLB BIN chunk or the only `.bin` file).
@@ -98,10 +191,10 @@ export function decodeGLTFDataUri(
  * ```
  */
 export function resolveGLTFBuffers(
-    json: any,
+    json: unknown,
     provided: readonly (ArrayBuffer | undefined)[] = [],
 ): ArrayBuffer[] {
-    const declared: any[] = Array.isArray(json?.buffers) ? json.buffers : [];
+    const declared = declaredBuffers(json);
     const count = Math.max(declared.length, provided.length);
     const result: ArrayBuffer[] = [];
     for (let i = 0; i < count; i++) {
@@ -130,10 +223,10 @@ export function resolveGLTFBuffers(
  * ```
  */
 export async function fetchGLTFExternalBuffers(
-    json: any,
+    json: unknown,
     baseUrl: string,
 ): Promise<(ArrayBuffer | undefined)[]> {
-    const declared: any[] = Array.isArray(json?.buffers) ? json.buffers : [];
+    const declared = declaredBuffers(json);
     return Promise.all(
         declared.map((buf) =>
             typeof buf?.uri === "string" && !buf.uri.startsWith("data:")
@@ -150,7 +243,7 @@ export async function fetchGLTFExternalBuffers(
  */
 function bufferForView(
     buffers: GLTFBinaryBuffers,
-    bufferView: any,
+    bufferView: GLTFBufferView,
     viewIndex: number,
 ): ArrayBuffer {
     const index = bufferView.buffer ?? 0;
@@ -280,7 +373,7 @@ function readElements(
 
 /** Resolves and bounds-checks a bufferView range of `byteLength` bytes starting `byteOffset` bytes into it. */
 function viewRange(
-    json: any,
+    json: GLTFDocument,
     buffers: GLTFBinaryBuffers,
     viewIndex: unknown,
     accessorIndex: number,
@@ -313,7 +406,7 @@ function viewRange(
  * substitutions. Every size comes from the (untrusted) file and is validated before allocating or reading.
  */
 function decodeAccessor(
-    json: any,
+    json: GLTFDocument,
     buffers: GLTFBinaryBuffers,
     accessorIndex: number,
     asFloat: boolean,
@@ -411,21 +504,30 @@ function decodeAccessor(
     }
 
     if (accessor.sparse !== undefined)
-        applySparse(json, buffers, accessorIndex, accessor, layout, normalized, out);
+        applySparse(
+            json,
+            buffers,
+            accessorIndex,
+            accessor,
+            accessor.sparse,
+            layout,
+            normalized,
+            out,
+        );
     return out;
 }
 
-/** Replaces the elements listed by `accessor.sparse` (indices and tightly packed values) in `out`. */
+/** Replaces the elements listed by `sparse` (`accessor.sparse`: indices and tightly packed values) in `out`. */
 function applySparse(
-    json: any,
+    json: GLTFDocument,
     buffers: GLTFBinaryBuffers,
     accessorIndex: number,
-    accessor: any,
+    accessor: GLTFAccessor,
+    sparse: GLTFSparse,
     layout: ElementLayout,
     normalized: boolean,
     out: GLTFAccessorArray,
 ): void {
-    const sparse = accessor.sparse;
     const sparseCount = sparse?.count;
     if (!Number.isInteger(sparseCount) || sparseCount < 1 || sparseCount > accessor.count) {
         throw new ModelLimitError(
@@ -495,7 +597,7 @@ function applySparse(
  * @returns Decoded `Float32Array`, `Uint16Array`, or `Uint32Array`
  */
 export function extractGLTFAccessor(
-    json: any,
+    json: GLTFDocument,
     buffers: GLTFBinaryBuffers,
     accessorIndex: number,
 ): GLTFAccessorArray {
@@ -513,7 +615,7 @@ export function extractGLTFAccessor(
  * @returns Decoded `Float32Array`
  */
 export function extractGLTFAccessorAsFloat(
-    json: any,
+    json: GLTFDocument,
     buffers: GLTFBinaryBuffers,
     accessorIndex: number,
 ): Float32Array {
@@ -580,7 +682,7 @@ function linearFactorToByte(value: number | undefined): number {
 /**
  * Local matrix of a glTF node: its `matrix`, or the composition of `translation`, `rotation`, `scale`.
  */
-function nodeLocalMatrix(node: any): Mat4 {
+function nodeLocalMatrix(node: GLTFNode): Mat4 {
     const out = Matrix4.create();
     if (Array.isArray(node.matrix) && node.matrix.length === 16) {
         out.set(node.matrix);
@@ -602,9 +704,9 @@ function nodeLocalMatrix(node: any): Mat4 {
  * Skinned nodes are skipped: per the glTF spec their node transform is ignored, so their raw
  * positions already are the bind pose.
  */
-function collectMeshWorldMatrices(json: any): Map<number, Mat4> {
+function collectMeshWorldMatrices(json: GLTFDocument): Map<number, Mat4> {
     const result = new Map<number, Mat4>();
-    const nodes: any[] = json.nodes ?? [];
+    const nodes: GLTFNode[] = json.nodes ?? [];
     const scene = json.scenes?.[json.scene ?? 0];
     const roots: number[] = scene?.nodes ?? nodes.map((_n, i) => i);
 
@@ -706,7 +808,7 @@ export class GLBLoader {
     /**
      * Validates the GLB header and chunks and returns the JSON document and the BIN chunk.
      */
-    static #readContainer(buffer: ArrayBuffer): { json: any; bin: ArrayBuffer } {
+    static #readContainer(buffer: ArrayBuffer): { json: GLTFDocument; bin: ArrayBuffer } {
         const limits = getModelLoaderLimits();
         assertByteLimit("GLB file", buffer.byteLength, limits.maxFileBytes);
         if (buffer.byteLength < 12) {
@@ -739,7 +841,7 @@ export class GLBLoader {
         }
 
         let byteOffset = 12;
-        let json: any = null;
+        let json: GLTFDocument | null = null;
         let binBuffer: ArrayBuffer = new ArrayBuffer(0);
 
         // Read chunks
@@ -780,7 +882,7 @@ export class GLBLoader {
      * or from `data:` URIs.
      */
     static #buffersFor(
-        json: any,
+        json: GLTFDocument,
         bin: ArrayBuffer,
         external: readonly (ArrayBuffer | undefined)[],
     ): ArrayBuffer[] {
@@ -800,13 +902,15 @@ export class GLBLoader {
      * @returns Decoded `ParsedModelData`
      */
     public static extractModelData(
-        json: any,
+        json: unknown,
         binBuffer: GLTFBinaryBuffers,
         modelName: string,
     ): ParsedModelData {
+        // Untrusted input: GLTFDocument is the shape the spec promises, checked where sizes are read
+        const doc = json as GLTFDocument;
         // Extensions rewrite the document into core glTF first (already done by the asynchronous load path)
         if (!Array.isArray(binBuffer)) binBuffer = [binBuffer as ArrayBuffer];
-        applyModelExtensionsSync(json, binBuffer as ArrayBuffer[]);
+        applyModelExtensionsSync(doc, binBuffer as ArrayBuffer[]);
         const materials: BrioMaterial[] = [];
         const meshes: BrioMesh[] = [];
         const meshMaterials: string[] = [];
@@ -814,9 +918,9 @@ export class GLBLoader {
         const warnings: string[] = [];
 
         // Parse Materials
-        if (Array.isArray(json.materials)) {
-            for (let i = 0; i < json.materials.length; i++) {
-                const matDef = json.materials[i];
+        if (Array.isArray(doc.materials)) {
+            for (let i = 0; i < doc.materials.length; i++) {
+                const matDef = doc.materials[i];
                 const pbr = matDef.pbrMetallicRoughness;
                 let color: CSSColor = "#ffffff";
                 let opacity = 1;
@@ -851,7 +955,7 @@ export class GLBLoader {
                 materials.push(material);
 
                 const pending = GLBLoader.#resolveTextureSource(
-                    json,
+                    doc,
                     binBuffer,
                     pbr?.baseColorTexture?.index,
                 );
@@ -859,12 +963,12 @@ export class GLBLoader {
             }
         }
 
-        const worldMatrices = collectMeshWorldMatrices(json);
+        const worldMatrices = collectMeshWorldMatrices(doc);
 
         // Parse Meshes
-        if (Array.isArray(json.meshes)) {
-            for (let mIdx = 0; mIdx < json.meshes.length; mIdx++) {
-                const meshDef = json.meshes[mIdx];
+        if (Array.isArray(doc.meshes)) {
+            for (let mIdx = 0; mIdx < doc.meshes.length; mIdx++) {
+                const meshDef = doc.meshes[mIdx];
                 const primitives = meshDef.primitives || [];
                 const world = worldMatrices.get(mIdx);
                 const bake = world !== undefined && !isIdentity(world);
@@ -877,13 +981,13 @@ export class GLBLoader {
                         continue;
                     }
 
-                    const positions = extractGLTFAccessorAsFloat(json, binBuffer, attrs.POSITION);
+                    const positions = extractGLTFAccessorAsFloat(doc, binBuffer, attrs.POSITION);
                     const numVertices = positions.length / 3;
 
                     // Extract or generate indices
                     let indices: Uint16Array | Uint32Array;
                     if (prim.indices !== undefined) {
-                        const raw = extractGLTFAccessor(json, binBuffer, prim.indices);
+                        const raw = extractGLTFAccessor(doc, binBuffer, prim.indices);
                         if (raw instanceof Float32Array) {
                             warnings.push(
                                 `Primitive ${pIdx} of mesh ${mIdx} skipped: its indices are not unsigned integers.`,
@@ -914,7 +1018,7 @@ export class GLBLoader {
                     // Extract or generate normals (also when the attribute does not match the vertex count)
                     let normals: Float32Array | undefined;
                     if (attrs.NORMAL !== undefined) {
-                        normals = extractGLTFAccessorAsFloat(json, binBuffer, attrs.NORMAL);
+                        normals = extractGLTFAccessorAsFloat(doc, binBuffer, attrs.NORMAL);
                         if (normals.length !== positions.length) normals = undefined;
                     }
                     normals ??= computeFlatNormals(positions, indices);
@@ -922,7 +1026,7 @@ export class GLBLoader {
                     // Extract or generate UVs
                     let uvs: Float32Array | undefined;
                     if (attrs.TEXCOORD_0 !== undefined) {
-                        uvs = extractGLTFAccessorAsFloat(json, binBuffer, attrs.TEXCOORD_0);
+                        uvs = extractGLTFAccessorAsFloat(doc, binBuffer, attrs.TEXCOORD_0);
                         if (uvs.length !== numVertices * 2) uvs = undefined;
                     }
                     uvs ??= new Float32Array(numVertices * 2);
@@ -951,12 +1055,13 @@ export class GLBLoader {
      * or external URI).
      */
     static #resolveTextureSource(
-        json: any,
+        json: GLTFDocument,
         buffers: GLTFBinaryBuffers,
         textureIndex: number | undefined,
     ): Omit<PendingTexture, "material"> | undefined {
         if (textureIndex === undefined) return undefined;
         const sourceIndex = json.textures?.[textureIndex]?.source;
+        if (sourceIndex === undefined) return undefined;
         const image = json.images?.[sourceIndex];
         if (!image) return undefined;
         const key = `image${sourceIndex}`;
