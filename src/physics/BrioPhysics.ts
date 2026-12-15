@@ -1154,8 +1154,8 @@ export class BrioPhysics {
                 best = r.t;
                 found = 1;
                 writeHit2D(first, object, point, r);
-            } else {
-                const record = all![found] ?? (all![found] = newHit2D());
+            } else if (all) {
+                const record = all[found] ?? (all[found] = newHit2D());
                 writeHit2D(record, object, point, r);
                 found++;
             }
@@ -1212,8 +1212,8 @@ export class BrioPhysics {
                 best = r.t;
                 found = 1;
                 writeHit3D(first, object, point, r);
-            } else {
-                const record = all![found] ?? (all![found] = newHit3D());
+            } else if (all) {
+                const record = all[found] ?? (all[found] = newHit3D());
                 writeHit3D(record, object, point, r);
                 found++;
             }

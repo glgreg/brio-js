@@ -20,9 +20,11 @@ import {
     FakePanner,
 } from "../helpers/fakeWebAudio";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake, must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 function ctx(): FakeAudioContext {
-    return BrioAudioMixer.context as unknown as FakeAudioContext;
+    return fake<FakeAudioContext>(BrioAudioMixer.context);
 }
 
 async function loadedAudio(name: string, options = {}): Promise<BrioAudio> {
@@ -39,7 +41,7 @@ function hostWith(
     return {
         defaultListener: () => listener,
         width: () => width,
-        getAudio: (name) => audios.find((a) => a.name === name)!,
+        getAudio: (name) => must(audios.find((a) => a.name === name)),
     };
 }
 
@@ -307,9 +309,7 @@ describe("game.audio", () => {
             })),
         );
         container = document.createElement("div");
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
     });
 
     afterEach(() => {

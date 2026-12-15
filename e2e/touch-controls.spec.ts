@@ -9,12 +9,15 @@ test.use({ hasTouch: true, viewport: { width: 800, height: 600 } });
 test("two simultaneous touches drive a stick and a button", async ({ page }) => {
     await page.goto("/e2e/pages/blank.html");
     const layout = await page.evaluate(async () => {
-        const B = await import("/dist/index.js" as string);
+        const B = (await import("/dist/index.js" as string)) as typeof import("../src/index");
         document.body.style.margin = "0";
         const game = new B.BrioGame({
             width: 400,
             height: 300,
-            container: document.getElementById("game")!,
+            container: window.__must(
+                document.getElementById("game"),
+                'document.getElementById("game")',
+            ),
             pauseWhenHidden: false,
         });
         await game.ready();
@@ -46,7 +49,7 @@ test("two simultaneous touches drive a stick and a button", async ({ page }) => 
             y: 220,
             radius: 30,
         });
-        (window as any).probe = () => {
+        window.probe = () => {
             const state = {
                 axis: game.input.axis("left", "right"),
                 jumpDown: game.input.isDown("jump"),
@@ -56,7 +59,9 @@ test("two simultaneous touches drive a stick and a button", async ({ page }) => 
             return state;
         };
         const center = (selector: string) => {
-            const r = document.querySelector(selector)!.getBoundingClientRect();
+            const r = window
+                .__must(document.querySelector(selector), "document.querySelector(selector)")
+                .getBoundingClientRect();
             return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
         };
         return {
@@ -70,11 +75,13 @@ test("two simultaneous touches drive a stick and a button", async ({ page }) => 
     expect(layout.button.x).toBeCloseTo(680, 0);
 
     const cdp = await page.context().newCDPSession(page);
-    const touch = (type: string, points: { x: number; y: number; id: number }[]) =>
-        cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+    const touch = (
+        type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
+        points: { x: number; y: number; id: number }[],
+    ) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
     const stick = { ...layout.stick, id: 1 };
     const button = { ...layout.button, id: 2 };
-    const probe = () => page.evaluate(() => (window as any).probe());
+    const probe = () => page.evaluate(() => window.__must(window.probe, "window.probe")());
 
     await touch("touchStart", [stick]);
     expect(await probe()).toMatchObject({ axis: 0, jumpDown: false });

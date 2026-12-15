@@ -75,7 +75,7 @@ export class RenderList<T extends RenderItem> {
     readonly #transparent: T[] = [];
     #opaqueCount: number = 0;
     #transparentCount: number = 0;
-    readonly #scratch: T[] = [];
+    readonly #scratch: (T | undefined)[] = [];
 
     /**
      * @param create Creates a pooled item the first time the pool runs out

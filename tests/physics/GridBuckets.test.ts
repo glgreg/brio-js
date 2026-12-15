@@ -5,6 +5,7 @@ import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { collectPairs, GridBuckets, SpatialKeys } from "../../src/physics/GridBuckets";
 import { SpatialHash2D } from "../../src/physics/SpatialHash2D";
 import { SpatialHash3D } from "../../src/physics/SpatialHash3D";
+import { must } from "../helpers/fake";
 
 /** The grids before cell reuse: string keys, fresh buckets and a fresh pair list on every call. */
 function referencePairs2D(
@@ -31,7 +32,7 @@ function referencePairs2D(
             ) {
                 const key = `${cx},${cy}`;
                 if (!cells.has(key)) cells.set(key, []);
-                cells.get(key)!.push(o);
+                must(cells.get(key)).push(o);
             }
         }
     }
@@ -63,7 +64,7 @@ function referencePairs3D(
                 ) {
                     const key = `${cx},${cy},${cz}`;
                     if (!cells.has(key)) cells.set(key, []);
-                    cells.get(key)!.push(o);
+                    must(cells.get(key)).push(o);
                 }
             }
         }
@@ -78,8 +79,8 @@ function referenceCollect<T>(cells: Map<string, T[]>, indices: Map<T, number>): 
     for (const bucket of cells.values()) {
         for (let i = 0; i < bucket.length; i++) {
             for (let j = i + 1; j < bucket.length; j++) {
-                const ia = indices.get(bucket[i])!;
-                const ib = indices.get(bucket[j])!;
+                const ia = must(indices.get(bucket[i]));
+                const ib = must(indices.get(bucket[j]));
                 const key = ia < ib ? ia * count + ib : ib * count + ia;
                 if (bucket[i] === bucket[j] || seen.has(key)) continue;
                 seen.add(key);
@@ -99,7 +100,7 @@ function scene2D(random: BrioRandom, count: number, spread: number, origin = 0):
             y: origin + random.float(-spread, spread),
         };
         o.addCollisionMask("rectangle", "solid", 0, 0, random.float(4, 200), random.float(4, 200));
-        if (i % 7 === 0) o.collision!.enabled = false;
+        if (i % 7 === 0) must(o.collision).enabled = false;
         objects.push(o);
     }
     return objects;
@@ -171,7 +172,7 @@ describe("GridBuckets", () => {
         expect(grid.get(5)?.count).toBe(2);
         expect(grid.get(6)).toBeUndefined();
 
-        const items = grid.get(5)!.items;
+        const items = must(grid.get(5)).items;
         grid.reset();
         expect(grid.activeCount).toBe(0);
         expect(grid.get(5)).toBeUndefined();
@@ -180,7 +181,7 @@ describe("GridBuckets", () => {
         expect(items[1]).toBeUndefined();
 
         grid.add(5, "d");
-        expect(grid.get(5)!.items).toBe(items);
+        expect(must(grid.get(5)).items).toBe(items);
         expect(grid.active(0).items).toBe(items);
     });
 

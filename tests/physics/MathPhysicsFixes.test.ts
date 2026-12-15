@@ -5,6 +5,7 @@ import { BrioCollision } from "../../src/math/BrioCollision";
 import { BrioRigidBody } from "../../src/physics/BrioRigidBody";
 import { SpatialHash2D } from "../../src/physics/SpatialHash2D";
 import { SpatialHash3D } from "../../src/physics/SpatialHash3D";
+import { must } from "../helpers/fake";
 
 describe("Spatial grids dedupe pairs by identity", () => {
     it("SpatialHash2D keeps every pair of same-named objects", () => {
@@ -98,7 +99,7 @@ describe("BrioRigidBody.applyCollisionResponse", () => {
 
         const mtv = BrioCollision.resolveCollision(ball, floor);
         expect(mtv).not.toBeNull();
-        body.applyCollisionResponse(mtv!);
+        body.applyCollisionResponse(must(mtv));
         expect(body.velocity.y).toBeCloseTo(-160);
         expect(ball.transform.position.y).toBeCloseTo(90);
     });

@@ -7,9 +7,11 @@ import { BrioGame } from "../../src/game/BrioGame";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { FakeAudioContext, FakeBufferSource } from "../helpers/fakeWebAudio";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake, must } from "../helpers/fake";
+import { argsOf } from "../helpers/spies";
 
 function ctx(): FakeAudioContext {
-    return BrioAudioMixer.context as unknown as FakeAudioContext;
+    return fake<FakeAudioContext>(BrioAudioMixer.context);
 }
 
 /** Sources that still play: started and neither stopped nor ended. */
@@ -48,20 +50,20 @@ describe("BrioAudioMixer custom buses", () => {
     it("chains a bus under its parent, multiplies volumes down the chain and ducks it like a default bus", async () => {
         BrioAudioMixer.addBus("ambience", { parent: "sfx", volume: 0.5 });
         expect(BrioAudioMixer.buses).toEqual(["master", "bgm", "sfx", "ambience"]);
-        const ambience = BrioAudioMixer.busInput("ambience") as unknown as {
+        const ambience = fake<{
             connections: unknown[];
-        };
+        }>(BrioAudioMixer.busInput("ambience"));
         expect(ambience.connections[0]).toBe(BrioAudioMixer.busInput("sfx"));
 
         // Added after the context exists: its node is created at once
         BrioAudioMixer.addBus("voice");
-        const voiceBus = BrioAudioMixer.busInput("voice") as unknown as { connections: unknown[] };
+        const voiceBus = fake<{ connections: unknown[] }>(BrioAudioMixer.busInput("voice"));
         expect(voiceBus.connections[0]).toBe(BrioAudioMixer.busInput("master"));
 
         BrioAudioMixer.setVolume("sfx", 0.8);
         BrioAudioMixer.setVolume("master", 0.5);
         expect(BrioAudioMixer.effectiveVolume("ambience")).toBeCloseTo(0.2);
-        expect(BrioAudioMixer.busInput("ambience")!.gain.value).toBeCloseTo(0.5);
+        expect(must(BrioAudioMixer.busInput("ambience")).gain.value).toBeCloseTo(0.5);
         BrioAudioMixer.mute("sfx");
         expect(BrioAudioMixer.effectiveVolume("ambience")).toBe(0);
         BrioAudioMixer.mute("sfx", false);
@@ -72,9 +74,9 @@ describe("BrioAudioMixer custom buses", () => {
         expect(ctx().sources[0].connections[0]).toBeDefined();
         BrioAudioMixer.duck("ambience", { by: "voice", amount: 0.25, attack: 0 });
         line.playOnce();
-        expect(BrioAudioMixer.busInput("ambience")!.gain.value).toBeCloseTo(0.125);
+        expect(must(BrioAudioMixer.busInput("ambience")).gain.value).toBeCloseTo(0.125);
         line.stop();
-        expect(BrioAudioMixer.busInput("ambience")!.gain.value).toBeCloseTo(0.5);
+        expect(must(BrioAudioMixer.busInput("ambience")).gain.value).toBeCloseTo(0.5);
 
         expect(() => BrioAudioMixer.addBus("voice")).toThrow(/exists/);
         expect(() => BrioAudioMixer.addBus("x", { parent: "nope" })).toThrow(/does not exist/);
@@ -86,7 +88,7 @@ describe("BrioAudioMixer custom buses", () => {
         audio.play();
         audio.play();
         expect(warn).toHaveBeenCalledTimes(1);
-        expect(warn.mock.calls[0][0]).toMatch(/unknown bus 'ambeince'/);
+        expect(argsOf(warn)[0]).toMatch(/unknown bus 'ambeince'/);
         expect(BrioAudioMixer.effectiveVolume("ambeince")).toBe(1);
     });
 });
@@ -175,7 +177,7 @@ describe("BrioAudioMixer voice budget", () => {
         const resumed = ctx().sources[2];
         expect(resumed.loop).toBe(true);
         // 13.5 s of a 10 s loop
-        expect(resumed.started!.offset).toBeCloseTo(3.5);
+        expect(must(resumed.started).offset).toBeCloseTo(3.5);
         expect(rain.realVoices).toBe(1);
 
         // Pausing a virtual voice keeps its clock too
@@ -187,7 +189,7 @@ describe("BrioAudioMixer voice budget", () => {
         expect(rain.realVoices).toBe(0);
         alarm.stop();
         BrioAudioMixer.updateVoices();
-        expect(ctx().sources.at(-1)!.started!.offset).toBeCloseTo(5);
+        expect(must(must(ctx().sources.at(-1)).started).offset).toBeCloseTo(5);
     });
 
     it("ends a virtual one-shot when its sound would have finished, without a source", async () => {
@@ -245,9 +247,9 @@ describe("Positional sounds in checkpoints", () => {
         const restored = game.audio.emitters[0];
         expect(restored.target).toBe(car);
         expect(restored.audio.name).toBe("aud_engine");
-        const source = ctx().sources.at(-1)!;
+        const source = must(ctx().sources.at(-1));
         expect(source.loop).toBe(true);
-        expect(source.started!.offset).toBeCloseTo(4);
+        expect(must(source.started).offset).toBeCloseTo(4);
         game.end();
     });
 });

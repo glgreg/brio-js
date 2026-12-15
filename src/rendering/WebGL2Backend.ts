@@ -552,12 +552,59 @@ interface DrawItem extends RenderItem {
     shader: BrioShader | undefined;
 }
 
+/** The constants of `EXT_disjoint_timer_query_webgl2` the GPU timer reads (the DOM types do not declare it). */
+interface TimerQueryExtension {
+    readonly TIME_ELAPSED_EXT: number;
+    readonly GPU_DISJOINT_EXT: number;
+}
+
+/** Whether `value` is an object holding the numeric constants `keys`. */
+function hasNumbers(value: unknown, keys: readonly string[]): value is Record<string, number> {
+    if (typeof value !== "object" || value === null) return false;
+    for (const key of keys) {
+        if (typeof Reflect.get(value, key) !== "number") return false;
+    }
+    return true;
+}
+
+function isTimerQueryExtension(value: unknown): value is TimerQueryExtension {
+    return hasNumbers(value, ["TIME_ELAPSED_EXT", "GPU_DISJOINT_EXT"]);
+}
+
+function isAnisotropyExtension(value: unknown): value is EXT_texture_filter_anisotropic {
+    return hasNumbers(value, ["TEXTURE_MAX_ANISOTROPY_EXT", "MAX_TEXTURE_MAX_ANISOTROPY_EXT"]);
+}
+
+/** Whether a program linked (`getProgramParameter` is typed `any`; the status is a boolean). */
+function linked(gl: WebGL2RenderingContext, program: WebGLProgram): boolean {
+    const status: unknown = gl.getProgramParameter(program, gl.LINK_STATUS);
+    return status === true;
+}
+
+/** Whether a shader compiled (`getShaderParameter` is typed `any`; the status is a boolean). */
+function compiled(gl: WebGL2RenderingContext, shader: WebGLShader): boolean {
+    const status: unknown = gl.getShaderParameter(shader, gl.COMPILE_STATUS);
+    return status === true;
+}
+
+/** What a pooled draw item holds before its first use: an empty mesh and a default material, never drawn. */
+let unusedMesh: BrioMesh | undefined;
+let unusedMaterial: BrioMaterial | undefined;
+
 function createDrawItem(): DrawItem {
+    unusedMesh ??= new BrioMesh(
+        "mesh_unused",
+        new Float32Array(0),
+        new Float32Array(0),
+        new Float32Array(0),
+        new Uint16Array(0),
+    );
+    unusedMaterial ??= new BrioMaterial("mat_unused");
     return {
         stateKey: 0,
         depth: 0,
-        mesh: undefined as unknown as BrioMesh,
-        material: undefined as unknown as BrioMaterial,
+        mesh: unusedMesh,
+        material: unusedMaterial,
         world: new Float32Array(16),
         viewProj: new Float32Array(16),
         viewProjVersion: -1,
@@ -606,7 +653,7 @@ export class WebGL2Backend implements RenderBackend {
     #contextLost = false;
     #anisotropy: { ext: EXT_texture_filter_anisotropic; max: number } | null = null;
     /** `EXT_disjoint_timer_query_webgl2`, looked up on first use (`null` when unavailable). */
-    #timerExt: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null | undefined;
+    #timerExt: TimerQueryExtension | null | undefined;
     /** Queries in flight, oldest first, and the one being recorded. */
     readonly #pendingQueries: WebGLQuery[] = [];
     #activeQuery: WebGLQuery | null = null;
@@ -863,7 +910,8 @@ export class WebGL2Backend implements RenderBackend {
         const gl = this.#gl;
         if (!gl || this.#contextLost || this.#activeQuery) return;
         if (this.#timerExt === undefined) {
-            this.#timerExt = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+            const timer: unknown = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+            this.#timerExt = isTimerQueryExtension(timer) ? timer : null;
         }
         const ext = this.#timerExt;
         if (!ext) return;
@@ -887,19 +935,19 @@ export class WebGL2Backend implements RenderBackend {
     }
 
     /** Reads the queries whose results arrived, oldest first; a disjoint event (GPU reset, throttling) drops them all. */
-    #collectGpuQueries(
-        gl: WebGL2RenderingContext,
-        ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number },
-    ): void {
+    #collectGpuQueries(gl: WebGL2RenderingContext, ext: TimerQueryExtension): void {
         const pending = this.#pendingQueries;
         if (pending.length === 0) return;
         const disjoint = gl.getParameter(ext.GPU_DISJOINT_EXT) === true;
         let read = 0;
         while (read < pending.length) {
             const query = pending[read];
-            if (!disjoint && !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) break;
-            if (!disjoint)
-                this.#gpuTime = (gl.getQueryParameter(query, gl.QUERY_RESULT) as number) / 1e6;
+            const available: unknown = gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE);
+            if (!disjoint && available !== true) break;
+            if (!disjoint) {
+                const nanoseconds: unknown = gl.getQueryParameter(query, gl.QUERY_RESULT);
+                if (typeof nanoseconds === "number") this.#gpuTime = nanoseconds / 1e6;
+            }
             gl.deleteQuery(query);
             read++;
         }
@@ -1122,7 +1170,8 @@ export class WebGL2Backend implements RenderBackend {
     }
 
     #setupContext(): void {
-        const gl = this.#gl!;
+        const gl = this.#gl;
+        if (!gl) return;
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
         gl.enable(gl.SCISSOR_TEST);
@@ -1142,9 +1191,10 @@ export class WebGL2Backend implements RenderBackend {
         gl.bindBufferBase(gl.UNIFORM_BUFFER, PASS_BINDING, this.#passUbo);
         this.#passDirty = false;
         // The prefixed name has no typed overload; it exposes the same constants as the standard one
+        const prefixed: unknown = gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
         const ext: EXT_texture_filter_anisotropic | null =
             gl.getExtension("EXT_texture_filter_anisotropic") ??
-            gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
+            (isAnisotropyExtension(prefixed) ? prefixed : null);
         this.#anisotropy = ext
             ? {
                   ext,
@@ -1255,9 +1305,9 @@ export class WebGL2Backend implements RenderBackend {
             gl.uniform4fv(info.uColor, rgba);
         }
 
-        if ((item.features & FEATURE_MAP) !== 0) {
-            this.#bindTexture(gl, 0, this.#textureFor(material.texture!)!);
-        }
+        const map = (item.features & FEATURE_MAP) !== 0 && material.texture;
+        const handle = map ? this.#textureFor(map) : undefined;
+        if (handle) this.#bindTexture(gl, 0, handle);
         if (
             (item.features & FEATURE_ALPHA_TEST) !== 0 &&
             info.alphaCutoff !== material.alphaCutoff
@@ -1366,14 +1416,14 @@ export class WebGL2Backend implements RenderBackend {
         let geometry = this.#geometries.get(mesh);
         if (geometry) return geometry;
 
-        const vao = gl.createVertexArray()!;
+        const vao = gl.createVertexArray();
         this.#ownedVaos.push(vao);
         this.#bindVao(gl, vao);
         const buffers: WebGLBuffer[] = [];
         const vertexCount = mesh.vertexCount;
         const upload = (location: number, data: Float32Array, size: number): void => {
             if (data.length < vertexCount * size) return;
-            const buffer = gl.createBuffer()!;
+            const buffer = gl.createBuffer();
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
             gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
             gl.enableVertexAttribArray(location);
@@ -1384,7 +1434,7 @@ export class WebGL2Backend implements RenderBackend {
         upload(ATTR_NORMAL, mesh.normals, 3);
         upload(ATTR_UV, mesh.uvs, 2);
 
-        const indexBuffer = gl.createBuffer()!;
+        const indexBuffer = gl.createBuffer();
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
         buffers.push(indexBuffer);
@@ -1422,13 +1472,13 @@ export class WebGL2Backend implements RenderBackend {
             lines[o++] = tri[i];
         }
 
-        const vao = gl.createVertexArray()!;
+        const vao = gl.createVertexArray();
         this.#ownedVaos.push(vao);
         this.#bindVao(gl, vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, geometry.buffers[0]);
         gl.enableVertexAttribArray(ATTR_POSITION);
         gl.vertexAttribPointer(ATTR_POSITION, 3, gl.FLOAT, false, 0, 0);
-        const lineBuffer = gl.createBuffer()!;
+        const lineBuffer = gl.createBuffer();
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lineBuffer);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, lines, gl.STATIC_DRAW);
         this.#ownedBuffers.push(lineBuffer);
@@ -1443,7 +1493,8 @@ export class WebGL2Backend implements RenderBackend {
     #textureFor(texture: BrioTexture): WebGLTexture | undefined {
         const cached = this.#textures.get(texture);
         if (cached) return cached;
-        const gl = this.#gl!;
+        const gl = this.#gl;
+        if (!gl) return undefined;
         const source: TexImageSource | undefined =
             texture.bitmap ??
             (texture.isDecoded || (texture.element.complete && texture.element.naturalWidth > 0)
@@ -1451,7 +1502,7 @@ export class WebGL2Backend implements RenderBackend {
                 : undefined);
         if (!source || texture.width === 0 || texture.height === 0) return undefined;
 
-        const handle = gl.createTexture()!;
+        const handle = gl.createTexture();
         this.#ownedTextures.push(handle);
         this.#bindTexture(gl, 0, handle);
         // glTF UVs put the image origin at the top-left, which is how WebGL reads unflipped rows
@@ -1537,11 +1588,11 @@ export class WebGL2Backend implements RenderBackend {
         try {
             vs = this.#compile(gl, gl.VERTEX_SHADER, ERROR_MATERIAL_SHADERS.vertex);
             fs = this.#compile(gl, gl.FRAGMENT_SHADER, ERROR_MATERIAL_SHADERS.fragment);
-            const program = gl.createProgram()!;
+            const program = gl.createProgram();
             gl.attachShader(program, vs);
             gl.attachShader(program, fs);
             gl.linkProgram(program);
-            if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            if (!linked(gl, program)) {
                 const log = gl.getProgramInfoLog(program);
                 gl.deleteProgram(program);
                 throw new Error(log ?? "link failed");
@@ -1680,7 +1731,8 @@ export class WebGL2Backend implements RenderBackend {
         Matrix4.orthographic(this.#shadowProjection, -size, size, -size, size, 0, distance);
         Matrix4.multiply(this.#shadowMatrix, this.#shadowProjection, view);
 
-        const depth = this.#depthProgram!;
+        const depth = this.#depthProgram;
+        if (!depth) return;
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.#shadowFramebuffer);
         gl.viewport(0, 0, resolution, resolution);
         gl.scissor(0, 0, resolution, resolution);
@@ -1720,13 +1772,13 @@ export class WebGL2Backend implements RenderBackend {
             try {
                 const vs = this.#compile(gl, gl.VERTEX_SHADER, SHADOW_DEPTH_SHADERS.vertex);
                 const fs = this.#compile(gl, gl.FRAGMENT_SHADER, SHADOW_DEPTH_SHADERS.fragment);
-                const program = gl.createProgram()!;
+                const program = gl.createProgram();
                 gl.attachShader(program, vs);
                 gl.attachShader(program, fs);
                 gl.linkProgram(program);
                 gl.deleteShader(vs);
                 gl.deleteShader(fs);
-                if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+                if (!linked(gl, program)) {
                     throw new Error(gl.getProgramInfoLog(program) ?? "link failed");
                 }
                 this.#depthProgram = {
@@ -1748,7 +1800,7 @@ export class WebGL2Backend implements RenderBackend {
 
         if (this.#shadowTexture) gl.deleteTexture(this.#shadowTexture);
         if (this.#shadowFramebuffer) gl.deleteFramebuffer(this.#shadowFramebuffer);
-        const texture = gl.createTexture()!;
+        const texture = gl.createTexture();
         this.#bindTexture(gl, 1, texture);
         gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, resolution, resolution);
         // LINEAR + comparison mode: the hardware returns a 2x2 filtered visibility (percentage-closer filtering)
@@ -1758,7 +1810,7 @@ export class WebGL2Backend implements RenderBackend {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
-        const framebuffer = gl.createFramebuffer()!;
+        const framebuffer = gl.createFramebuffer();
         gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0);
         gl.drawBuffers([gl.NONE]);
@@ -1790,13 +1842,13 @@ export class WebGL2Backend implements RenderBackend {
             gl.deleteShader(vs);
             throw err;
         }
-        const program = gl.createProgram()!;
+        const program = gl.createProgram();
         gl.attachShader(program, vs);
         gl.attachShader(program, fs);
         gl.linkProgram(program);
         gl.deleteShader(vs);
         gl.deleteShader(fs);
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        if (!linked(gl, program)) {
             const log = gl.getProgramInfoLog(program);
             gl.deleteProgram(program);
             throw new Error(`WebGL2Backend: program link failed (features ${features}): ${log}`);
@@ -1805,10 +1857,12 @@ export class WebGL2Backend implements RenderBackend {
     }
 
     #compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
-        const shader = gl.createShader(type)!;
+        const shader = gl.createShader(type);
+        if (!shader)
+            throw new Error("WebGL2Backend: the context could not create a shader (was it lost?).");
         gl.shaderSource(shader, source);
         gl.compileShader(shader);
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        if (!compiled(gl, shader)) {
             const log = gl.getShaderInfoLog(shader);
             gl.deleteShader(shader);
             throw new Error(`WebGL2Backend: shader compilation failed: ${log}`);
@@ -1899,7 +1953,8 @@ export class WebGL2Backend implements RenderBackend {
 
     #setCull(enabled: boolean): void {
         if (this.#cullEnabled === enabled) return;
-        const gl = this.#gl!;
+        const gl = this.#gl;
+        if (!gl) return;
         if (enabled) gl.enable(gl.CULL_FACE);
         else gl.disable(gl.CULL_FACE);
         this.#cullEnabled = enabled;
@@ -1907,7 +1962,8 @@ export class WebGL2Backend implements RenderBackend {
 
     #setBlend(enabled: boolean): void {
         if (this.#blendEnabled === enabled) return;
-        const gl = this.#gl!;
+        const gl = this.#gl;
+        if (!gl) return;
         if (enabled) gl.enable(gl.BLEND);
         else gl.disable(gl.BLEND);
         this.#blendEnabled = enabled;
@@ -1915,13 +1971,14 @@ export class WebGL2Backend implements RenderBackend {
 
     #setDepthMask(enabled: boolean): void {
         if (this.#depthMask === enabled) return;
-        this.#gl!.depthMask(enabled);
+        this.#gl?.depthMask(enabled);
         this.#depthMask = enabled;
     }
 
     #setFrontFaceCW(cw: boolean): void {
         if (this.#frontFaceCW === cw) return;
-        const gl = this.#gl!;
+        const gl = this.#gl;
+        if (!gl) return;
         gl.frontFace(cw ? gl.CW : gl.CCW);
         this.#frontFaceCW = cw;
     }

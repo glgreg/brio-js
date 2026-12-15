@@ -6,6 +6,7 @@ import { BrioCollision } from "../../src/math/BrioCollision";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioCamera3D } from "../../src/cameras/BrioCamera3D";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
 
 let container: HTMLDivElement;
 
@@ -68,13 +69,13 @@ describe("game.physics queries (P-02)", () => {
         game.addObject(rect("obj_far", 80, -10, 10, 20));
         const ball = game.addObject(circle("obj_ball", 30, 100, 10));
 
-        const hit = game.physics.raycast2D({ x: 0, y: 0 }, { x: 2, y: 0 })!;
+        const hit = must(game.physics.raycast2D({ x: 0, y: 0 }, { x: 2, y: 0 }));
         expect(hit.object).toBe(near);
         expect(hit.distance).toBe(50);
         expect(hit.point).toEqual({ x: 50, y: 0 });
         expect(hit.normal).toEqual({ x: -1, y: 0 });
 
-        const down = game.physics.raycast2D({ x: 30, y: 0 }, { x: 0, y: 1 })!;
+        const down = must(game.physics.raycast2D({ x: 30, y: 0 }, { x: 0, y: 1 }));
         expect(down.object).toBe(ball);
         expect(down.distance).toBeCloseTo(90);
         expect(down.normal.y).toBeCloseTo(-1);
@@ -82,7 +83,7 @@ describe("game.physics queries (P-02)", () => {
         expect(game.physics.raycast2D({ x: 0, y: 0 }, { x: 1, y: 0 }, 40)).toBeNull();
         expect(game.physics.raycast2D({ x: 0, y: 0 }, { x: 0, y: 0 })).toBeNull();
         // Starting inside reports the collider at distance 0
-        const inside = game.physics.raycast2D({ x: 55, y: 0 }, { x: 1, y: 0 })!;
+        const inside = must(game.physics.raycast2D({ x: 55, y: 0 }, { x: 1, y: 0 }));
         expect([inside.object, inside.distance, inside.normal.x]).toEqual([near, 0, -1]);
     });
 
@@ -107,9 +108,9 @@ describe("game.physics queries (P-02)", () => {
         const shooter = game.addObject(rect("obj_shooter", -5, -5, 10, 10));
         const zone = game.addObject(rect("obj_zone", 20, -10, 10, 20, "trigger"));
         const wall = game.addObject(rect("obj_wall", 40, -10, 10, 20));
-        wall.collision!.groups = 0b10;
+        must(wall.collision).groups = 0b10;
         const off = game.addObject(rect("obj_off", 30, -10, 5, 20));
-        off.collision!.enabled = false;
+        must(off.collision).enabled = false;
         const ray = (options: object) =>
             game.physics.raycast2D({ x: 0, y: 0 }, { x: 1, y: 0 }, Infinity, options)?.object.name;
 
@@ -118,7 +119,7 @@ describe("game.physics queries (P-02)", () => {
         expect(ray({ exclude: shooter, triggers: false })).toBe("obj_wall");
         expect(ray({ exclude: shooter, groups: 0b10 })).toBe("obj_wall");
         expect(ray({ exclude: shooter, groups: 0b100 })).toBeUndefined();
-        expect(zone.collision!.groups).toBeUndefined(); // default group 1
+        expect(must(zone.collision).groups).toBeUndefined(); // default group 1
         expect(ray({ exclude: shooter, groups: 1 })).toBe("obj_zone");
         const notZone = (object: BrioObject2D) => object !== zone;
         expect(ray({ exclude: shooter, filter: notZone })).toBe("obj_wall");
@@ -130,7 +131,7 @@ describe("game.physics queries (P-02)", () => {
         parent.transform.position = { x: 100, y: 0 };
         const child = game.addObject(rect("obj_child", 10, -5, 10, 10));
         child.transform.parent = parent.transform;
-        const hit = game.physics.raycast2D({ x: 0, y: 0 }, { x: 1, y: 0 })!;
+        const hit = must(game.physics.raycast2D({ x: 0, y: 0 }, { x: 1, y: 0 }));
         expect(hit.object).toBe(child);
         expect(hit.distance).toBeCloseTo(110);
     });
@@ -153,25 +154,27 @@ describe("game.physics queries (P-02)", () => {
     it("sweeps circles and rectangles in 2D, including a corner contact", () => {
         const game = game2D();
         const target = game.addObject(rect("obj_target", 50, 0, 10, 10));
-        const face = game.physics.circleCast2D({ x: 0, y: 5 }, 5, { x: 1, y: 0 })!;
+        const face = must(game.physics.circleCast2D({ x: 0, y: 5 }, 5, { x: 1, y: 0 }));
         expect(face.object).toBe(target);
         expect(face.distance).toBeCloseTo(45, 6);
         expect(face.normal.x).toBeCloseTo(-1);
         expect(face.point.x).toBeCloseTo(50);
 
         // The circle passes 3 px above the top edge, so it meets the corner (50, 0) at x = 46
-        const corner = game.physics.circleCast2D({ x: 0, y: -3 }, 5, { x: 1, y: 0 })!;
+        const corner = must(game.physics.circleCast2D({ x: 0, y: -3 }, 5, { x: 1, y: 0 }));
         expect(corner.distance).toBeCloseTo(46, 5);
         expect(corner.normal.x).toBeCloseTo(-0.8, 4);
         expect(corner.normal.y).toBeCloseTo(-0.6, 4);
         expect(game.physics.circleCast2D({ x: 0, y: -6 }, 5, { x: 1, y: 0 })).toBeNull();
 
-        const box = game.physics.rectCast2D({ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 1, y: 0 }, 100)!;
+        const box = must(
+            game.physics.rectCast2D({ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 1, y: 0 }, 100),
+        );
         expect(box.distance).toBeCloseTo(40);
         expect(box.normal).toEqual({ x: -1, y: 0 });
 
         game.addObject(circle("obj_round", 0, 100, 5));
-        const round = game.physics.circleCast2D({ x: 0, y: 70 }, 5, { x: 0, y: 1 })!;
+        const round = must(game.physics.circleCast2D({ x: 0, y: 70 }, 5, { x: 0, y: 1 }));
         expect([round.object.name, round.distance]).toEqual(["obj_round", 20]);
         expect(round.point.y).toBeCloseTo(95);
     });
@@ -180,7 +183,7 @@ describe("game.physics queries (P-02)", () => {
         const game = new BrioGame({ width: 200, height: 200, container, dimension: "3d" });
         game.addObject(box3D("obj_box", 4, -0.5, -0.5));
         game.addObject(sphere3D("obj_sphere", 10, 0, 0, 1));
-        const hit = game.physics.raycast3D({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 })!;
+        const hit = must(game.physics.raycast3D({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }));
         expect([hit.object.name, hit.distance]).toEqual(["obj_box", 4]);
         expect(hit.normal).toEqual({ x: -1, y: 0, z: 0 });
         const all = game.physics.raycastAll3D({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
@@ -188,7 +191,7 @@ describe("game.physics queries (P-02)", () => {
             ["obj_box", 4],
             ["obj_sphere", 9],
         ]);
-        const diagonal = game.physics.raycast3D({ x: 10, y: 5, z: 0 }, { x: 0, y: -1, z: 0 })!;
+        const diagonal = must(game.physics.raycast3D({ x: 10, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }));
         expect(diagonal.object.name).toBe("obj_sphere");
         expect(diagonal.normal.y).toBeCloseTo(1);
     });
@@ -216,17 +219,19 @@ describe("game.physics queries (P-02)", () => {
     it("sweeps spheres and boxes in 3D", () => {
         const game = new BrioGame({ width: 200, height: 200, container, dimension: "3d" });
         game.addObject(box3D("obj_box", 5, -0.5, -0.5));
-        const hit = game.physics.sphereCast3D({ x: 0, y: 0, z: 0 }, 1, { x: 1, y: 0, z: 0 })!;
+        const hit = must(game.physics.sphereCast3D({ x: 0, y: 0, z: 0 }, 1, { x: 1, y: 0, z: 0 }));
         expect(hit.distance).toBeCloseTo(4, 6);
         expect(hit.normal.x).toBeCloseTo(-1);
         expect(hit.point.x).toBeCloseTo(5);
 
         game.addObject(sphere3D("obj_ball", 0, 10, 0, 1));
-        const boxHit = game.physics.boxCast3D(
-            { x: -1, y: -1, z: -1 },
-            { x: 2, y: 2, z: 2 },
-            { x: 0, y: 1, z: 0 },
-        )!;
+        const boxHit = must(
+            game.physics.boxCast3D(
+                { x: -1, y: -1, z: -1 },
+                { x: 2, y: 2, z: 2 },
+                { x: 0, y: 1, z: 0 },
+            ),
+        );
         expect(boxHit.object.name).toBe("obj_ball");
         expect(boxHit.distance).toBeCloseTo(8, 6);
         expect(boxHit.normal.y).toBeCloseTo(-1);
@@ -259,20 +264,20 @@ describe("game.physics queries (P-02)", () => {
             ];
         });
         await game.ready();
-        const camera = game.cameras3D.get("cam")!;
+        const camera = must(game.cameras3D.get("cam"));
 
-        const hit = game.pick(100, 100)!;
+        const hit = must(game.pick(100, 100));
         expect(hit.object.name).toBe("obj_front");
         expect(hit.point.z).toBeCloseTo(2.5, 4);
         expect(hit.normal.z).toBeCloseTo(1, 4);
         expect(hit.triangle).toBe(-1);
 
-        const front = game.gameObjects3D.get("obj_front")!;
+        const front = must(game.gameObjects3D.get("obj_front"));
         front.transform.visibility = false;
-        expect(game.pick(100, 100)!.object.name).toBe("obj_back");
+        expect(must(game.pick(100, 100)).object.name).toBe("obj_back");
         expect(game.pick(100, 100, { filter: (o) => o.name !== "obj_back" })).toBeNull();
 
-        const triangle = game.pick(100, 100, { triangles: true })!;
+        const triangle = must(game.pick(100, 100, { triangles: true }));
         expect(triangle.object.name).toBe("obj_back");
         expect(triangle.triangle).toBeGreaterThanOrEqual(0);
         expect(triangle.point.z).toBeCloseTo(0.5, 4);
@@ -285,7 +290,7 @@ describe("game.physics queries (P-02)", () => {
         expect(game.pick(sx, sy, { triangles: true })).toBeNull();
 
         // Rotation and scale count: a box scaled 4x along x reaches the ray at x = 1.5
-        const back = game.gameObjects3D.get("obj_back")!;
+        const back = must(game.gameObjects3D.get("obj_back"));
         back.transform.scale = { x: 4, y: 1, z: 1 };
         const wide = camera.projectToNDC({ x: 1.5, y: 0, z: 0.5 });
         expect(game.pick(((wide.x + 1) / 2) * 200, ((1 - wide.y) / 2) * 200)?.object.name).toBe(

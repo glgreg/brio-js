@@ -14,6 +14,7 @@ import {
     RigidBodyFlag,
 } from "../../src/ecs/ComponentStorage";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
 
 let container: HTMLDivElement;
 
@@ -267,7 +268,11 @@ describe("Physics in the ECS (P-01)", () => {
         source.body.velocity.x = 5;
         const copy = BrioObject2D.clone(source, "obj_copy");
         expect(copy.body).not.toBe(source.body);
-        expect([copy.body!.mass, copy.body!.gravity.y, copy.body!.velocity.x]).toEqual([4, 9, 5]);
+        expect([
+            must(copy.body).mass,
+            must(copy.body).gravity.y,
+            must(copy.body).velocity.x,
+        ]).toEqual([4, 9, 5]);
         const copy3D = BrioObject3D.clone(
             Object.assign(new BrioObject3D("obj_3d"), { body: new BrioRigidBody({ mass: 2 }) }),
         );
@@ -314,7 +319,9 @@ describe("Physics in the ECS (P-01)", () => {
         });
         expect(BrioCollision.computeMTV3D(make("box", 0, 0, 0), make("box", 5, 0, 0))).toBeNull();
         // Spheres of radius 1 with centers 1.5 apart on z
-        const mtv = BrioCollision.computeMTV3D(make("sphere", 0, 0, 1.5), make("sphere", 0, 0, 0))!;
+        const mtv = must(
+            BrioCollision.computeMTV3D(make("sphere", 0, 0, 1.5), make("sphere", 0, 0, 0)),
+        );
         expect([mtv.x, mtv.y, mtv.z]).toEqual([0, 0, 0.5]);
         // Sphere center inside a box leaves through the nearest face (top), and the box gets the opposite push
         const big = make("box", 0, 0, 0, 10);
@@ -329,7 +336,7 @@ describe("Physics in the ECS (P-01)", () => {
         expect(out.x).toBeCloseTo(-0.5);
         // Triggers are not resolved
         const trigger = make("box", 0, 0, 0);
-        trigger.collision!.colliderType = "trigger";
+        must(trigger.collision).colliderType = "trigger";
         expect(BrioCollision.resolveCollision3D(make("box", 1, 0, 0), trigger)).toBeNull();
     });
 
@@ -352,13 +359,13 @@ describe("Physics in the ECS (P-01)", () => {
         };
 
         const first = await build(true);
-        first.ball.body!.velocity.set(4, 5, 0);
+        must(first.ball.body).velocity.set(4, 5, 0);
         await first.game.saves.save("slot");
 
         // The page reloads into code that attaches no body: the save brings it back
         const second = await build(false);
         await second.game.saves.load("slot");
-        const body = second.ball.body!;
+        const body = must(second.ball.body);
         expect(body.isBound).toBe(true);
         expect([body.velocity.x, body.velocity.y, body.mass, body.gravity.y]).toEqual([
             4, 5, 3, 50,

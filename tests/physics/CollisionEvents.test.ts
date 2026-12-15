@@ -5,6 +5,8 @@ import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { BrioCollision } from "../../src/math/BrioCollision";
 import { CollisionEventSystem, CollisionListeners } from "../../src/physics/BrioCollisionEvents";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 function box(name: string, x: number, colliderType: "solid" | "trigger" = "solid"): BrioObject2D {
     const object = new BrioObject2D(name, "", 1);
@@ -24,9 +26,7 @@ describe("collision events", () => {
 
     beforeEach(() => {
         container = document.createElement("div");
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
     });
 
     afterEach(() => {
@@ -95,11 +95,11 @@ describe("collision events", () => {
         const enter = vi.fn();
         const off = a.onCollisionEnter(enter);
 
-        b.collision!.enabled = false;
+        must(b.collision).enabled = false;
         game.step(1 / 60);
         expect(enter).not.toHaveBeenCalled();
 
-        b.collision!.enabled = true;
+        must(b.collision).enabled = true;
         off();
         game.step(1 / 60);
         expect(enter).not.toHaveBeenCalled();
@@ -152,9 +152,7 @@ describe("collision events", () => {
 
 describe("game.instantiate() with 3D prefabs", () => {
     beforeEach(() => {
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
     });
     afterEach(() => vi.restoreAllMocks());
 

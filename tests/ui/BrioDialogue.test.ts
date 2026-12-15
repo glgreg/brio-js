@@ -9,6 +9,7 @@ import { BrioTextReveal } from "../../src/ui/BrioTextReveal";
 import { parseTextMarkup } from "../../src/ui/BrioTextMarkup";
 import type { BrioInputRecording } from "../../src/input/BrioInputEvents";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
 
 const script: BrioDialogueScript = {
     start: "gate",
@@ -68,7 +69,7 @@ describe("BrioDialogue", () => {
             key: "gate.halt",
             text: texts["gate.halt"],
         });
-        expect(last!.parsed.text).toBe("Halt. Who goes there?");
+        expect(must(last).parsed.text).toBe("Halt. Who goes there?");
         expect(talk.advance()).toBe(true);
         // "gate.again" needs visits >= 1: skipped
         expect(last).toMatchObject({ speaker: "You", key: "gate.reply" });
@@ -210,7 +211,7 @@ describe("Published dialogue", () => {
         await game.ready();
         const flags = game.state.define("flags", { defaults: { visits: 0, coins: 5 } });
         const talk = new BrioDialogue(script, { texts, flags, publish: { game } });
-        const store = talk.store!;
+        const store = must(talk.store);
         const seen: string[] = [];
         store.subscribe(() => {
             const s = store.getSnapshot();

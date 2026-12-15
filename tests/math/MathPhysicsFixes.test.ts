@@ -12,6 +12,8 @@ import {
     Vector2,
     Vector3,
 } from "../../src/math/index";
+import { must } from "../helpers/fake";
+import { jsonObject } from "../helpers/json";
 
 function circle(name: string, x: number, y: number, diameter: number): BrioObject2D {
     const obj = new BrioObject2D(name, "spr", 1);
@@ -108,7 +110,7 @@ describe("BrioCollision.computeMTV circle vs rectangle", () => {
         const r = rect("r", 0, 0, 100, 100);
         expect(BrioCollision.isColliding(c, r)).toBe(true);
 
-        const mtv = BrioCollision.computeMTV(c, r)!;
+        const mtv = must(BrioCollision.computeMTV(c, r));
         const expected = (10 - Math.hypot(5, 5)) / Math.SQRT2;
         expect(mtv.x).toBeCloseTo(expected, 6);
         expect(mtv.y).toBeCloseTo(expected, 6);
@@ -204,8 +206,8 @@ describe("Reactive vectors share accessors", () => {
     it("keeps own enumerable x/y/z/w accessors without per-instance closures", () => {
         const a = new BrioVec2(1, 2);
         const b = new BrioVec2(3, 4);
-        const da = Object.getOwnPropertyDescriptor(a, "x")!;
-        const db = Object.getOwnPropertyDescriptor(b, "x")!;
+        const da = must(Object.getOwnPropertyDescriptor(a, "x"));
+        const db = must(Object.getOwnPropertyDescriptor(b, "x"));
         expect(da.enumerable).toBe(true);
         expect(da.get).toBe(db.get);
         expect(da.set).toBe(db.set);
@@ -213,15 +215,15 @@ describe("Reactive vectors share accessors", () => {
 
         const v1 = new BrioVec3(1, 2, 3);
         const v2 = new BrioVec3();
-        expect(Object.getOwnPropertyDescriptor(v1, "z")!.get).toBe(
-            Object.getOwnPropertyDescriptor(v2, "z")!.get,
+        expect(must(Object.getOwnPropertyDescriptor(v1, "z")).get).toBe(
+            must(Object.getOwnPropertyDescriptor(v2, "z")).get,
         );
-        expect(JSON.parse(JSON.stringify(v1))).toEqual({ x: 1, y: 2, z: 3 });
+        expect(jsonObject(JSON.stringify(v1))).toEqual({ x: 1, y: 2, z: 3 });
 
         const q1 = new BrioQuat();
         const q2 = new BrioQuat(0, 0, 1, 0);
-        expect(Object.getOwnPropertyDescriptor(q1, "w")!.set).toBe(
-            Object.getOwnPropertyDescriptor(q2, "w")!.set,
+        expect(must(Object.getOwnPropertyDescriptor(q1, "w")).set).toBe(
+            must(Object.getOwnPropertyDescriptor(q2, "w")).set,
         );
         expect(q2).toEqual({ x: 0, y: 0, z: 1, w: 0 });
     });
@@ -255,7 +257,7 @@ describe("BrioCollision.computeMTV out vector and world positions", () => {
         ];
         const out = { x: NaN, y: NaN };
         for (const [one, two] of cases) {
-            const fresh = BrioCollision.computeMTV(one, two)!;
+            const fresh = must(BrioCollision.computeMTV(one, two));
             expect(fresh).not.toBeNull();
             expect(BrioCollision.computeMTV(one, two, out)).toBe(out);
             expect(out).toEqual(fresh);
@@ -281,7 +283,7 @@ describe("BrioCollision.computeMTV out vector and world positions", () => {
         parent.transform.addChild(child.transform);
         const wall = rect("wall", 60, 0, 10, 10);
         const walk = vi.spyOn(child.transform, "getWorldPosition");
-        const mtv = BrioCollision.computeMTV(child, wall)!;
+        const mtv = must(BrioCollision.computeMTV(child, wall));
         expect(walk).toHaveBeenCalledTimes(1);
         // Child at world x 55 overlaps the wall at 60 by 5: pushed left
         expect(mtv).toEqual({ x: -5, y: 0 });

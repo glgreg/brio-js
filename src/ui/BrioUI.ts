@@ -380,11 +380,13 @@ export class BrioUI {
     }
 
     #observeContainer(): void {
-        if (this.#resizeObserver !== undefined || typeof ResizeObserver === "undefined") return;
+        const view = this.#view;
+        if (!view || this.#resizeObserver !== undefined || typeof ResizeObserver === "undefined")
+            return;
         // The canvas moves inside the container when the page lays out again (a centered "fit" canvas, a resized
         // window), without the game resizing it
         this.#resizeObserver = new ResizeObserver(() => this.layout());
-        this.#resizeObserver.observe(this.#view!.container);
+        this.#resizeObserver.observe(view.container);
     }
 
     #navigateFocus(): void {

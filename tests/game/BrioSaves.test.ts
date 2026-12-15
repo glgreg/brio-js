@@ -5,6 +5,7 @@ import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { BrioStorage } from "../../src/storage/BrioStorage";
 import { BrioSaveFileError } from "../../src/storage/BrioSaveFile";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
 
 let namespaceCount = 0;
 
@@ -30,7 +31,7 @@ async function buildGame(target = storage()) {
     return { game, hud, target };
 }
 
-const hero = (game: BrioGame) => game.gameObjects.get("obj_hero")!;
+const hero = (game: BrioGame) => must(game.gameObjects.get("obj_hero"));
 
 describe("game.saves (C-05)", () => {
     beforeEach(() => {
@@ -56,7 +57,7 @@ describe("game.saves (C-05)", () => {
             { chapter: 1 },
         ]);
 
-        const crate = game.gameObjects.get("obj_crate")!;
+        const crate = must(game.gameObjects.get("obj_crate"));
         hero(game).transform.position.x = 99;
         hero(game).tag = "";
         hud.set("score", 0);
@@ -78,7 +79,7 @@ describe("game.saves (C-05)", () => {
         hero(first.game).transform.position.x = 7;
         hero(first.game).transform.position.y = -3;
         first.hud.set("lives", 1);
-        first.game.destroy(first.game.gameObjects.get("obj_crate")!);
+        first.game.destroy(must(first.game.gameObjects.get("obj_crate")));
         first.game.addObject(new BrioObject2D("obj_coin", "spr_coin"));
         await first.game.saves.save("auto");
         const bytes = await first.game.saves.readBytes("auto");
@@ -95,13 +96,13 @@ describe("game.saves (C-05)", () => {
         // Destroyed before the save: gone again
         expect(second.game.gameObjects.has("obj_crate")).toBe(false);
         // Spawned at run time: recreated as a plain object with its sprite, and reported
-        const coin = second.game.gameObjects.get("obj_coin")!;
+        const coin = must(second.game.gameObjects.get("obj_coin"));
         expect(coin.sprite).toBe("spr_coin");
-        expect(loaded!.warnings).toEqual([
+        expect(must(loaded).warnings).toEqual([
             "Object 'obj_coin' no longer exists; recreated as a plain BrioObject2D.",
         ]);
-        expect(Array.from((await second.game.saves.readBytes("auto"))!)).toEqual(
-            Array.from(bytes!),
+        expect(Array.from(must(await second.game.saves.readBytes("auto")))).toEqual(
+            Array.from(must(bytes)),
         );
     });
 
@@ -119,8 +120,8 @@ describe("game.saves (C-05)", () => {
             },
         });
         const loaded = await second.game.saves.load("old");
-        expect(loaded!.version).toBe(3);
-        expect(loaded!.data).toEqual({ gold: 3, gems: 0 });
+        expect(must(loaded).version).toBe(3);
+        expect(must(loaded).data).toEqual({ gold: 3, gems: 0 });
 
         await second.game.saves.save("new");
         second.game.end();
@@ -132,7 +133,7 @@ describe("game.saves (C-05)", () => {
         const { game, target } = await buildGame();
         hero(game).transform.position.x = 5;
         await game.saves.save("slot1");
-        const bytes = (await game.saves.readBytes("slot1"))!;
+        const bytes = must(await game.saves.readBytes("slot1"));
         bytes[40] ^= 0xff;
         await target.opfs.write("save_slot1.briosave", bytes);
 
@@ -145,7 +146,7 @@ describe("game.saves (C-05)", () => {
     it("rejects a save whose world does not fit this game, before touching it", async () => {
         const { game, target } = await buildGame();
         await game.saves.save("slot1");
-        const bytes = (await game.saves.readBytes("slot1"))!;
+        const bytes = must(await game.saves.readBytes("slot1"));
 
         const game3D = new BrioGame({
             width: 64,
@@ -165,9 +166,9 @@ describe("game.saves (C-05)", () => {
         await game.saves.save("b", { label: "B" });
         expect((await game.saves.list()).map((s) => s.slot)).toEqual(["b", "a"]);
 
-        const bytes = (await game.saves.readBytes("a"))!;
+        const bytes = must(await game.saves.readBytes("a"));
         const imported = await game.saves.import(new Blob([bytes]), "copy");
-        expect([imported!.slot, imported!.label]).toEqual(["copy", "A"]);
+        expect([must(imported).slot, must(imported).label]).toEqual(["copy", "A"]);
         await expect(game.saves.import(new Uint8Array([1, 2, 3, 4]))).rejects.toThrow(
             BrioSaveFileError,
         );
@@ -202,7 +203,7 @@ describe("game.saves (C-05)", () => {
         const first = await build();
         first.game.setScene("level");
         await first.game.ready();
-        first.level.objects2D.get("obj_enemy")!.transform.position.x = 40;
+        must(first.level.objects2D.get("obj_enemy")).transform.position.x = 40;
         await first.game.saves.save("slot1");
         first.game.end();
 
@@ -210,6 +211,6 @@ describe("game.saves (C-05)", () => {
         expect(second.game.activeScene?.name).toBe("menu");
         await second.game.saves.load("slot1");
         expect(second.game.activeScene?.name).toBe("level");
-        expect(second.level.objects2D.get("obj_enemy")!.transform.position.x).toBe(40);
+        expect(must(second.level.objects2D.get("obj_enemy")).transform.position.x).toBe(40);
     });
 });

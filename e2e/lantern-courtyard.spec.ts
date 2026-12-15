@@ -11,7 +11,7 @@ test.describe("3d-lantern-courtyard", () => {
         // Shader compile or link errors are logged with console.error, which fails the test (fixtures.ts)
         await page.waitForTimeout(800);
         const info = await page.evaluate(() => {
-            const game = window.brioGame!;
+            const game = window.__game();
             return {
                 backend: game.renderBackend?.backendType,
                 shader: game.loadedShaders.get("shd_water")?.isLoaded,
@@ -36,7 +36,7 @@ test.describe("3d-lantern-courtyard", () => {
         const count = () =>
             page.evaluate(
                 () =>
-                    [...window.brioGame!.gameObjects3D.keys()].filter((n) =>
+                    [...window.__game().gameObjects3D.keys()].filter((n) =>
                         n.startsWith("obj_ball-"),
                     ).length,
             );

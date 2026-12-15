@@ -3,17 +3,22 @@ import { GLBLoader } from "../../src/assets/loaders/GLBLoader";
 import { GLTFLoader } from "../../src/assets/loaders/GLTFLoader";
 import { BrioModel } from "../../src/assets/BrioModel";
 import { configureModelLoaderLimits, BrioModelLimitError } from "../../src/assets/loaders/limits";
-import { buildGLB, packBuffers } from "../helpers/glb";
+import { buildGLB, packBuffers, type GLTFFixture, type GLTFItem } from "../helpers/glb";
+import type {
+    BrioModelDocument,
+    BrioModelExtensionHandler,
+} from "../../src/assets/loaders/extensions";
+import { must } from "../helpers/fake";
 
 /** One triangle; the position accessor is given by the caller (quantized or not). */
 function triangle(
     positions: ArrayBufferView,
-    positionAccessor: Record<string, unknown>,
-    extra = {},
-) {
+    positionAccessor: Partial<GLTFItem<"accessors">> & { componentType: number },
+    extra: Partial<GLTFFixture> = {},
+): { json: GLTFFixture; bin: Uint8Array } {
     const indices = new Uint16Array([0, 1, 2, 0]); // padded to 4 bytes
     const { bin, views } = packBuffers([positions, indices]);
-    const json: any = {
+    const json: GLTFFixture = {
         asset: { version: "2.0" },
         buffers: [{ byteLength: bin.byteLength }],
         bufferViews: views,
@@ -34,14 +39,30 @@ function xor(bytes: Uint8Array): Uint8Array {
     return bytes.map((b) => b ^ 0x5a);
 }
 
+/** The `EXT_test_xor` data of a buffer view: where its scrambled bytes are. */
+interface XorView {
+    buffer: number;
+    byteOffset: number;
+    byteLength: number;
+}
+
+/** Reads `EXT_test_xor` data from the file, as a real handler must: it is `unknown` until checked. */
+function xorView(value: unknown): XorView | undefined {
+    if (typeof value !== "object" || value === null) return undefined;
+    if (!("buffer" in value) || !("byteOffset" in value) || !("byteLength" in value))
+        return undefined;
+    const { buffer, byteOffset, byteLength } = value;
+    return typeof buffer === "number" &&
+        typeof byteOffset === "number" &&
+        typeof byteLength === "number"
+        ? { buffer, byteOffset, byteLength }
+        : undefined;
+}
+
 /** Rewrites every buffer view carrying `EXT_test_xor` into a decoded buffer. */
-function decodeXorViews(document: {
-    json: any;
-    buffers: readonly ArrayBuffer[];
-    addBuffer: (b: Uint8Array) => number;
-}) {
+function decodeXorViews(document: BrioModelDocument): void {
     for (const view of document.json.bufferViews ?? []) {
-        const ext = view.extensions?.EXT_test_xor;
+        const ext = xorView(view.extensions?.EXT_test_xor);
         if (!ext) continue;
         const source = new Uint8Array(document.buffers[ext.buffer], ext.byteOffset, ext.byteLength);
         const index = document.addBuffer(xor(source));
@@ -88,7 +109,7 @@ describe("glTF extensions (R-11)", () => {
         // The scene tree keeps the integer positions and carries the dequantizing scale on the node
         const tree = GLBLoader.parse(buildGLB(json, bin), "quant");
         expect(Array.from(tree.meshes[0].positions)).toEqual([0, 0, 0, 1000, 0, 0, 0, 2000, 0]);
-        expect(tree.nodes![0].scale).toEqual({ x: 0.001, y: 0.001, z: 0.001 });
+        expect(must(tree.nodes)[0].scale).toEqual({ x: 0.001, y: 0.001, z: 0.001 });
         // Baked, the node transform dequantizes the vertices
         const baked = GLBLoader.parse(buildGLB(json, bin), "quant", [], { bake: true });
         const positions = Array.from(baked.meshes[0].positions);
@@ -108,22 +129,22 @@ describe("glTF extensions (R-11)", () => {
     });
 
     it("runs a registered handler before reading, and checks what it produced against the limits", () => {
-        const handler = vi.fn(decodeXorViews);
+        const handler = vi.fn<BrioModelExtensionHandler>(decodeXorViews);
         BrioModel.registerExtension("EXT_test_xor", handler);
         expect(BrioModel.extensions).toEqual(["KHR_mesh_quantization", "EXT_test_xor"]);
 
         const { json, bin } = scrambled();
         const data = GLBLoader.parse(buildGLB(json, bin), "xor");
-        expect(handler).toHaveBeenCalledWith(
-            expect.objectContaining({ json: expect.anything() }),
-            "EXT_test_xor",
-        );
+        expect(handler).toHaveBeenCalledTimes(1);
+        const [document, name] = must(handler.mock.calls[0]);
+        expect(document.json.extensionsUsed).toEqual(["EXT_test_xor"]);
+        expect(name).toBe("EXT_test_xor");
         expect(Array.from(data.meshes[0].positions)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
 
         // A handler that points a view past its decoded buffer is caught by the normal bounds checks
         BrioModel.registerExtension("EXT_test_xor", (document) => {
             decodeXorViews(document);
-            document.json.bufferViews[0].byteLength = 4096;
+            must(document.json.bufferViews?.[0]).byteLength = 4096;
         });
         const bad = scrambled();
         expect(() => GLBLoader.parse(buildGLB(bad.json, bad.bin))).toThrow(BrioModelLimitError);

@@ -4,6 +4,7 @@ import { BrioStorageQuotaError } from "../../src/storage/BrioStorageErrors";
 import { BrioOPFSStorage } from "../../src/storage/BrioOPFSStorage";
 import { PlatformAdapter } from "../../src/tools/PlatformAdapter";
 import { FakeIndexedDB } from "../helpers/fakeIndexedDB";
+import { must } from "../helpers/fake";
 
 const quotaError = (): DOMException =>
     new DOMException("The quota has been exceeded.", "QuotaExceededError");
@@ -39,7 +40,9 @@ describe("AsyncDatabaseStorage over IndexedDB", () => {
         // The put request succeeded, but nothing committed yet
         expect(idb.waitingCommits).toBe(1);
         expect(resolved).toBe(false);
-        expect(idb.databases.get("commit_test")!.get("brio_kv_store")!.has("slot")).toBe(false);
+        expect(must(must(idb.databases.get("commit_test")).get("brio_kv_store")).has("slot")).toBe(
+            false,
+        );
         idb.commit();
         expect(await writing).toEqual({ ok: true });
         expect(resolved).toBe(true);
@@ -57,7 +60,7 @@ describe("AsyncDatabaseStorage over IndexedDB", () => {
 
         BrioStorage.quotaPolicy = "throw";
         idb.failNextCommit(quotaError());
-        const rejection = await db.set("big", 1).catch((error) => error);
+        const rejection = await db.set("big", 1).catch((error: unknown) => error);
         expect(rejection).toBeInstanceOf(BrioStorageQuotaError);
         expect(rejection).toMatchObject({ tier: "db", key: "big" });
 
@@ -203,7 +206,7 @@ describe("BrioStorage.opfs", () => {
             ok: true,
         });
         await opfs.write("level.json", '{"n":1}');
-        expect(Array.from((await opfs.read("replay.bin"))!)).toEqual([2, 3]);
+        expect(Array.from(must(await opfs.read("replay.bin")))).toEqual([2, 3]);
         expect(await opfs.readText("level.json")).toBe('{"n":1}');
         expect(await opfs.read("missing")).toBeUndefined();
         await db.set("unrelated", 1);
@@ -245,15 +248,15 @@ describe("BrioStorage.file", () => {
             input = this;
         });
         const picking = BrioStorage.file.importFile({ accept: ".briosave" });
-        expect(input!.accept).toBe(".briosave");
+        expect(must(input).accept).toBe(".briosave");
         const file = new File(["data"], "run.briosave");
-        Object.defineProperty(input!, "files", { value: [file] });
-        input!.dispatchEvent(new Event("change"));
+        Object.defineProperty(input, "files", { value: [file] });
+        must(input).dispatchEvent(new Event("change"));
         expect(await picking).toBe(file);
-        expect(input!.isConnected).toBe(false);
+        expect(must(input).isConnected).toBe(false);
 
         const cancelled = BrioStorage.file.importFile();
-        input!.dispatchEvent(new Event("cancel"));
+        must(input).dispatchEvent(new Event("cancel"));
         expect(await cancelled).toBeUndefined();
         vi.unstubAllGlobals();
     });

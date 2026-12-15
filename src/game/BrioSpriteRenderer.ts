@@ -60,7 +60,7 @@ function applyParentFrame(
  */
 export class BrioSpriteRenderer {
     #game: BrioGame;
-    #ctx: CanvasRenderingContext2D;
+    #ctx: CanvasRenderingContext2D | null;
     #assets: BrioAssetManager;
     #appliedMode?: "smooth" | "pixelated";
     #appliedSmoothness?: ImageSmoothingQuality;
@@ -81,7 +81,7 @@ export class BrioSpriteRenderer {
     constructor(
         game: BrioGame,
         assets: BrioAssetManager,
-        canvasContext: CanvasRenderingContext2D,
+        canvasContext: CanvasRenderingContext2D | null,
         gameScale: number,
         width: number,
         height: number,
@@ -432,6 +432,8 @@ export class BrioSpriteRenderer {
      * @param gridY Cell height in pixels
      */
     public renderGrid(gridX: number, gridY: number): void {
+        const ctx = this.#ctx;
+        if (!ctx) return;
         const maxWidth = this.#game.width;
         const maxHeight = this.#game.height;
 
@@ -446,22 +448,22 @@ export class BrioSpriteRenderer {
             const currentWidth = cellWidth * i;
 
             // Draws the X axis grid line
-            this.#ctx.beginPath();
-            this.#ctx.moveTo(0, currentHeight);
-            this.#ctx.lineTo(maxWidth, currentHeight);
-            this.#ctx.lineWidth = 1;
-            this.#ctx.strokeStyle = "#DDD";
-            this.#ctx.stroke();
-            this.#ctx.closePath();
+            ctx.beginPath();
+            ctx.moveTo(0, currentHeight);
+            ctx.lineTo(maxWidth, currentHeight);
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = "#DDD";
+            ctx.stroke();
+            ctx.closePath();
 
             // Draws the Y axis grid line
-            this.#ctx.beginPath();
-            this.#ctx.moveTo(currentWidth, 0);
-            this.#ctx.lineTo(currentWidth, maxHeight);
-            this.#ctx.lineWidth = 1;
-            this.#ctx.strokeStyle = "#DDD";
-            this.#ctx.stroke();
-            this.#ctx.closePath();
+            ctx.beginPath();
+            ctx.moveTo(currentWidth, 0);
+            ctx.lineTo(currentWidth, maxHeight);
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = "#DDD";
+            ctx.stroke();
+            ctx.closePath();
         }
     }
 
@@ -469,28 +471,30 @@ export class BrioSpriteRenderer {
      * Renders horizontal and vertical center axis rulers across the middle of the canvas.
      */
     public renderAxisRulers(): void {
+        const ctx = this.#ctx;
+        if (!ctx) return;
         const gameWidth = this.#game.width;
         const gameHeight = this.#game.height;
         const midWidth = gameWidth / 2;
         const midHeight = gameHeight / 2;
 
         // Draws the mid X line
-        this.#ctx.beginPath();
-        this.#ctx.lineWidth = 2;
-        this.#ctx.moveTo(0, midHeight);
-        this.#ctx.lineTo(gameWidth, midHeight);
-        this.#ctx.strokeStyle = "#DDD";
-        this.#ctx.stroke();
-        this.#ctx.closePath();
+        ctx.beginPath();
+        ctx.lineWidth = 2;
+        ctx.moveTo(0, midHeight);
+        ctx.lineTo(gameWidth, midHeight);
+        ctx.strokeStyle = "#DDD";
+        ctx.stroke();
+        ctx.closePath();
 
         // Draws the mid Y line
-        this.#ctx.beginPath();
-        this.#ctx.lineWidth = 3;
-        this.#ctx.moveTo(midWidth, 0);
-        this.#ctx.lineTo(midWidth, gameHeight);
-        this.#ctx.strokeStyle = "#DDD";
-        this.#ctx.stroke();
-        this.#ctx.closePath();
+        ctx.beginPath();
+        ctx.lineWidth = 3;
+        ctx.moveTo(midWidth, 0);
+        ctx.lineTo(midWidth, gameHeight);
+        ctx.strokeStyle = "#DDD";
+        ctx.stroke();
+        ctx.closePath();
     }
 
     /**

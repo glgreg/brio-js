@@ -1,3 +1,4 @@
+import type { GLTFDocument } from "./GLBLoader";
 import { assertByteLimit, getModelLoaderLimits } from "./limits";
 
 /**
@@ -7,8 +8,11 @@ import { assertByteLimit, getModelLoaderLimits } from "./limits";
  * checked against `ModelLoaderLimits` as usual, so a handler cannot hand it out-of-bounds data.
  */
 export interface BrioModelDocument {
-    /** The glTF JSON, which the handler may change. */
-    readonly json: any;
+    /**
+     * The glTF JSON, which the handler may change. It comes from the file: `extensions` and `extras` are `unknown`, so
+     * the handler checks the extension data it reads before using it.
+     */
+    readonly json: GLTFDocument;
     /** Binary buffers, indexed like `json.buffers` (read-only: add buffers with `addBuffer()`). */
     readonly buffers: readonly ArrayBuffer[];
     /**
@@ -92,7 +96,7 @@ function assertRequired(json: unknown): void {
 }
 
 /** Builds the document handed to handlers; buffers added by them are appended to `buffers`. */
-function createDocument(json: any, buffers: ArrayBuffer[]): BrioModelDocument {
+function createDocument(json: GLTFDocument, buffers: ArrayBuffer[]): BrioModelDocument {
     let decoded = 0;
     return {
         json,
@@ -108,15 +112,24 @@ function createDocument(json: any, buffers: ArrayBuffer[]): BrioModelDocument {
                 bytes instanceof Uint8Array
                     ? (bytes.slice().buffer as ArrayBuffer)
                     : (bytes as ArrayBuffer);
-            if (!Array.isArray(json.buffers)) json.buffers = [];
+            const declared = Array.isArray(json.buffers) ? json.buffers : [];
+            json.buffers = declared;
             // Keeps `json.buffers` and the array aligned even when the document declared fewer buffers
-            while (json.buffers.length < buffers.length) json.buffers.push({ byteLength: 0 });
-            buffers.length = json.buffers.length;
-            json.buffers.push({ byteLength: buffer.byteLength });
+            while (declared.length < buffers.length) declared.push({ byteLength: 0 });
+            buffers.length = declared.length;
+            declared.push({ byteLength: buffer.byteLength });
             buffers.push(buffer);
             return buffers.length - 1;
         },
     };
+}
+
+/**
+ * Whether decoded JSON is an object, the only shape that can be a glTF document. Its members are the file's, so
+ * the loader still validates what it reads (see `GLTFDocument`).
+ */
+function isDocument(json: unknown): json is GLTFDocument {
+    return typeof json === "object" && json !== null && !Array.isArray(json);
 }
 
 /** Handlers to run for `json`, in `extensionsUsed` order. */
@@ -137,8 +150,8 @@ function pending(json: unknown): [string, BrioModelExtensionHandler][] {
  * @param json glTF JSON (rewritten by the handlers)
  * @param buffers Buffers indexed like `json.buffers` (decoded buffers are appended)
  */
-export async function applyModelExtensions(json: any, buffers: ArrayBuffer[]): Promise<void> {
-    if (prepared.has(json)) return;
+export async function applyModelExtensions(json: unknown, buffers: ArrayBuffer[]): Promise<void> {
+    if (!isDocument(json) || prepared.has(json)) return;
     assertRequired(json);
     const document = createDocument(json, buffers);
     for (const [name, handler] of pending(json)) await handler(document, name);
@@ -151,8 +164,8 @@ export async function applyModelExtensions(json: any, buffers: ArrayBuffer[]): P
  * @internal
  * @throws {Error} When a handler is asynchronous
  */
-export function applyModelExtensionsSync(json: any, buffers: ArrayBuffer[]): void {
-    if (prepared.has(json)) return;
+export function applyModelExtensionsSync(json: unknown, buffers: ArrayBuffer[]): void {
+    if (!isDocument(json) || prepared.has(json)) return;
     assertRequired(json);
     const document = createDocument(json, buffers);
     for (const [name, handler] of pending(json)) {

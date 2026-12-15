@@ -3,6 +3,7 @@ import { ECSWorld } from "../../src/ecs/ECSWorld";
 import { ComponentMask } from "../../src/ecs/ComponentStorage";
 import { BrioTransform3D } from "../../src/objects/BrioTransform3D";
 import { Matrix4 } from "../../src/math/index";
+import { must } from "../helpers/fake";
 
 /** Binds `transform` to a fresh 3D slot of `world` and returns the slot. */
 function bind(world: ECSWorld, transform: BrioTransform3D): number {
@@ -32,7 +33,7 @@ describe("TransformHierarchy3D (WP-08)", () => {
         const midId = bind(world, mid);
         const rootId = bind(world, root);
         const storage = world.storage;
-        const hierarchy = storage.hierarchy3D!;
+        const hierarchy = must(storage.hierarchy3D);
 
         expect(storage.parent3D[leafId]).toBe(midId);
         expect(storage.parent3D[midId]).toBe(rootId);
@@ -52,14 +53,14 @@ describe("TransformHierarchy3D (WP-08)", () => {
         bind(world, root);
         root.rotation.y = 0.3;
 
-        world.storage.hierarchy3D!.update();
+        must(world.storage.hierarchy3D).update();
         const row = world.storage.worldMatrix3D.subarray(leafId * 16, leafId * 16 + 16);
         const expected = expectedChainWorld([root, mid, leaf]);
         for (let i = 0; i < 16; i++) expect(row[i]).toBeCloseTo(expected[i], 5);
         // The getter returns a view of the same row, not a copy
         expect(leaf.worldMatrix.buffer).toBe(world.storage.worldMatrix3D.buffer);
         expect(leaf.worldMatrix.byteOffset).toBe(row.byteOffset);
-        world.storage.hierarchy3D!.close();
+        must(world.storage.hierarchy3D).close();
     });
 
     it("keeps worldMatrix exact between passes, including direct writes into an ancestor's slot", () => {
@@ -69,7 +70,7 @@ describe("TransformHierarchy3D (WP-08)", () => {
         root.addChild(child);
         const rootId = bind(world, root);
         bind(world, child);
-        const hierarchy = world.storage.hierarchy3D!;
+        const hierarchy = must(world.storage.hierarchy3D);
         hierarchy.update();
         hierarchy.close();
 
@@ -90,7 +91,7 @@ describe("TransformHierarchy3D (WP-08)", () => {
         const world = new ECSWorld(4);
         const t = new BrioTransform3D();
         bind(world, t);
-        const hierarchy = world.storage.hierarchy3D!;
+        const hierarchy = must(world.storage.hierarchy3D);
         hierarchy.update();
         expect(hierarchy.open).toBe(true);
         expect(t.frameWorldMatrix[12]).toBe(0);
@@ -109,21 +110,21 @@ describe("TransformHierarchy3D (WP-08)", () => {
         const storage = world.storage;
         a.addChild(b);
         expect(storage.parent3D[bId]).toBe(aId);
-        expect(Array.from(storage.hierarchy3D!.order)).toEqual([aId, bId]);
+        expect(Array.from(must(storage.hierarchy3D).order)).toEqual([aId, bId]);
         a.removeChild(b);
         expect(storage.parent3D[bId]).toBe(-1);
 
         b.parent = a;
         a.unbindECS();
         expect(storage.parent3D[bId]).toBe(-1);
-        expect(storage.hierarchy3D!.has(aId)).toBe(false);
-        expect(storage.hierarchy3D!.count).toBe(1);
+        expect(must(storage.hierarchy3D).has(aId)).toBe(false);
+        expect(must(storage.hierarchy3D).count).toBe(1);
         // The unbound parent still drives the bound child through the lazy path
         a.position.z = 2;
         expect(b.worldMatrix[14]).toBeCloseTo(2);
-        storage.hierarchy3D!.update();
+        must(storage.hierarchy3D).update();
         expect(b.frameWorldMatrix[14]).toBeCloseTo(2);
-        storage.hierarchy3D!.close();
+        must(storage.hierarchy3D).close();
     });
 
     it("keeps the world matrix value after unbinding, in an array of its own", () => {

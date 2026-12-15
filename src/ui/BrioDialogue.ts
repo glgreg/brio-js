@@ -363,7 +363,8 @@ export class BrioDialogue {
         const option = this.#options.find((o) => o.index === index);
         if (option === undefined) return false;
         const node = this.#current();
-        const choice = node.choices![index];
+        const choice = node.choices?.[index];
+        if (choice === undefined) return false;
         this.#apply(choice.set);
         this.#options = [];
         const next = choice.next ?? node.next;
@@ -425,7 +426,9 @@ export class BrioDialogue {
     public test(condition: BrioDialogueCondition | undefined): boolean {
         if (condition === undefined) return true;
         if (typeof condition === "function") return condition(this.#flags);
-        if (Array.isArray(condition)) return condition.every((c) => this.test(c));
+        if (Array.isArray(condition)) {
+            return condition.every((c: BrioDialogueCondition) => this.test(c));
+        }
         const c = condition as Exclude<
             BrioDialogueCondition,
             readonly unknown[] | ((f: never) => boolean)
@@ -467,7 +470,8 @@ export class BrioDialogue {
     }
 
     #show(node: BrioDialogueNode, index: number): void {
-        const line = node.lines![index];
+        const line = node.lines?.[index];
+        if (line === undefined) return;
         const key = typeof line === "string" ? line : line.text;
         const speaker = (typeof line === "string" ? undefined : line.speaker) ?? node.speaker ?? "";
         const text = this.#resolve(key);

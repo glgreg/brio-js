@@ -71,6 +71,8 @@ export function createFakeWebGL2(): {
     calls: RecordedCall[];
     count: (name: string) => number;
     callsOf: (name: string) => unknown[][];
+    /** Replaces what `gl[name]` returns (calls are still recorded). */
+    stub: (name: string, implementation: (...args: unknown[]) => unknown) => void;
     clear: () => void;
 } {
     const calls: RecordedCall[] = [];
@@ -114,6 +116,9 @@ export function createFakeWebGL2(): {
         calls,
         count: (name) => calls.filter((c) => c.name === name).length,
         callsOf: (name) => calls.filter((c) => c.name === name).map((c) => c.args),
+        stub: (name, implementation) => {
+            returns[name] = implementation;
+        },
         clear: () => {
             calls.length = 0;
         },

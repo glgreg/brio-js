@@ -157,7 +157,7 @@ export class Canvas2DBackend implements RenderBackend {
     readonly #triangles: ProjectedTriangle[] = [];
     #triangleCount = 0;
     /** Work buffer of the depth sort (`Array.prototype.sort` allocates one on every call). */
-    readonly #sortScratch: ProjectedTriangle[] = [];
+    readonly #sortScratch: (ProjectedTriangle | undefined)[] = [];
     #trianglesRendered = 0;
     /** Clip-space `x, y, z, w` of the current triangle's 3 vertices. */
     readonly #clipScratch = new Float64Array(12);
@@ -458,7 +458,8 @@ export class Canvas2DBackend implements RenderBackend {
         const cached = this.#shadeRamps.get(color);
         if (cached !== undefined) return cached;
 
-        const ctx = this.#ctx!;
+        const ctx = this.#ctx;
+        if (!ctx) return null;
         const previous = ctx.fillStyle;
         ctx.fillStyle = "#000000";
         ctx.fillStyle = color;

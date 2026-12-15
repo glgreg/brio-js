@@ -4,14 +4,15 @@ import { mountChrome } from "./chrome";
 import { applyI18n, onLangChange, pick, t } from "./i18n";
 import { GAMES } from "./games";
 import { capySVG } from "./mascot";
+import { byId } from "./dom";
 
 mountChrome("credits");
-document.getElementById("credits-capy")!.innerHTML = capySVG({ pose: "stand", orange: true });
+byId("credits-capy").innerHTML = capySVG({ pose: "stand", orange: true });
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 function render(): void {
-    document.getElementById("credits-list")!.innerHTML = GAMES.map(
+    byId("credits-list").innerHTML = GAMES.map(
         (g) => `<section class="credits-game" style="--accent:${g.accent}">
           <h2 class="display"><a href="/play?game=${g.id}">${esc(g.title)}</a> <span class="chip">${g.kind}</span></h2>
           <table>

@@ -53,8 +53,21 @@ interface StoredState {
  * @internal
  */
 export interface BrioStateStoreHost {
-    changed(store: BrioStateStore<BrioStateValues>): void;
+    changed(store: BrioStateStoreLifecycle): void;
     report(error: unknown, where: string): void;
+}
+
+/**
+ * What the registry drives on every store, whatever its values: the parts of `BrioStateStore` that do not depend on
+ * the value types (a `BrioStateStore<T>` is not a `BrioStateStore<BrioStateValues>`, since its listeners take `T`).
+ *
+ * @internal
+ */
+export interface BrioStateStoreLifecycle {
+    readonly tier: BrioStateTier;
+    deliver(): void;
+    flush(): Promise<void>;
+    dispose(): Promise<void>;
 }
 
 const EMPTY: readonly never[] = [];
@@ -383,7 +396,7 @@ export class BrioStateStore<T extends BrioStateValues = BrioStateValues> {
         }
         if (this.#anyChanged) return;
         this.#anyChanged = true;
-        this.#host.changed(this as unknown as BrioStateStore<BrioStateValues>);
+        this.#host.changed(this);
     }
 
     #addKeyListener<L>(lists: (readonly L[])[], key: string, listener: L): () => void {
@@ -464,7 +477,7 @@ export class BrioStateStore<T extends BrioStateValues = BrioStateValues> {
             this.#changedKeys[i] = 1;
             if (!this.#anyChanged) {
                 this.#anyChanged = true;
-                this.#host.changed(this as unknown as BrioStateStore<BrioStateValues>);
+                this.#host.changed(this);
             }
         }
     }

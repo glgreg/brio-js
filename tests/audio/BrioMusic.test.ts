@@ -5,9 +5,11 @@ import { BrioAudio } from "../../src/assets/BrioAudio";
 import { BrioGame } from "../../src/game/BrioGame";
 import { FakeAudioContext, FakeGain } from "../helpers/fakeWebAudio";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake, must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 function ctx(): FakeAudioContext {
-    return BrioAudioMixer.context as unknown as FakeAudioContext;
+    return fake<FakeAudioContext>(BrioAudioMixer.context);
 }
 
 async function loadedAudio(name: string, options = {}): Promise<BrioAudio> {
@@ -65,10 +67,10 @@ describe("BrioAudioMixer.duck", () => {
 
     it("ramps the target bus down while the trigger bus plays and back up after its last voice", async () => {
         const hit = await loadedAudio("aud_hit");
-        const bgm = BrioAudioMixer.busInput("bgm")!.gain as unknown as {
+        const bgm = fake<{
             events: unknown[];
             value: number;
-        };
+        }>(must(BrioAudioMixer.busInput("bgm")).gain);
         BrioAudioMixer.setVolume("bgm", 0.8);
         const remove = BrioAudioMixer.duck("bgm", {
             by: "sfx",
@@ -117,7 +119,7 @@ describe("BrioAudioMixer.duck", () => {
         BrioAudioMixer.duck("bgm", { by: "sfx", amount: 0.5, attack: 0 });
         BrioAudioMixer.duck("bgm", { by: "sfx", amount: 0.2, attack: 0 });
         voice.play();
-        expect(BrioAudioMixer.busInput("bgm")!.gain.value).toBeCloseTo(0.2);
+        expect(must(BrioAudioMixer.busInput("bgm")).gain.value).toBeCloseTo(0.2);
     });
 });
 
@@ -287,9 +289,7 @@ describe("game.music", () => {
 
     beforeEach(() => {
         container = document.createElement("div");
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
     });
 
     it("plays preloaded tracks by name and stops them, fading ones included, on end()", async () => {

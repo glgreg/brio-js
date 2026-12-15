@@ -5,6 +5,7 @@ import { WebGL2Backend } from "../../src/rendering/WebGL2Backend";
 import { RenderBackend, RenderBackendType } from "../../src/rendering/contracts/RenderBackend";
 import { PlatformAdapter, PlatformCapabilities } from "../../src/tools/PlatformAdapter";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake } from "../helpers/fake";
 
 const GPU_CAPS: PlatformCapabilities = {
     platform: "browser",
@@ -41,7 +42,7 @@ function fakeBackend(
 
 function surface2D(): HTMLCanvasElement {
     const rec = createRecordingContext();
-    return { width: 64, height: 64, getContext: () => rec.ctx } as unknown as HTMLCanvasElement;
+    return fake<HTMLCanvasElement>({ width: 64, height: 64, getContext: () => rec.ctx });
 }
 
 describe("BrioRenderer cascade fallback", () => {
@@ -119,11 +120,11 @@ describe("BrioRenderer cascade fallback", () => {
             supportsWebGL2: false,
             supportsWebGPU: false,
         });
-        const dead = {
+        const dead = fake<HTMLCanvasElement>({
             width: 1,
             height: 1,
             getContext: () => null,
-        } as unknown as HTMLCanvasElement;
+        });
         expect(await BrioRenderer.initBackend(dead)).toBeUndefined();
     });
 

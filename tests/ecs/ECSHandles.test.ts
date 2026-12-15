@@ -5,6 +5,8 @@ import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { BrioGame } from "../../src/game/BrioGame";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 describe("ECS handle safety (generations + unbind)", () => {
     it("advances the slot generation on destroy so stale handles are detected after recycling", () => {
@@ -106,7 +108,7 @@ describe("BrioGame destroy/instantiate handle lifecycle", () => {
     beforeEach(() => {
         container = document.createElement("div");
         const { ctx } = createRecordingContext();
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as any);
+        stubCanvasContext(() => ctx);
     });
 
     it("a destroyed projectile reference can no longer move the projectile that reuses its slot", () => {
@@ -168,8 +170,8 @@ describe("BrioGame destroy/instantiate handle lifecycle", () => {
         expect(kept.transform.isBoundToECS).toBe(true);
         expect(kept.transform.position).toEqual({ x: 5, y: 6 });
         expect(late.transform.isBoundToECS).toBe(false);
-        expect(game.layers.get("default")!.hasObject(kept)).toBe(true);
-        expect(game.layers.get("default")!.hasObject(late)).toBe(false);
+        expect(must(game.layers.get("default")).hasObject(kept)).toBe(true);
+        expect(must(game.layers.get("default")).hasObject(late)).toBe(false);
 
         // The late reference is detached: writing to it does not affect the restored world
         late.transform.position.x = -1;

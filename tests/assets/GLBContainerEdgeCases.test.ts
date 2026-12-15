@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { decodeGLTFDataUri, GLBLoader } from "../../src/assets/loaders/GLBLoader";
 import { configureModelLoaderLimits, BrioModelLimitError } from "../../src/assets/loaders/limits";
 import { buildGLB, packBuffers } from "../helpers/glb";
+import { must } from "../helpers/fake";
 
 const JSON_CHUNK = 0x4e4f534a;
 const BIN_CHUNK = 0x004e4942;
@@ -130,10 +131,10 @@ describe("decodeGLTFDataUri", () => {
     });
 
     it("decodes the payload and checks its decoded size against maxFileBytes", () => {
-        expect(Array.from(decodeGLTFDataUri("data:application/octet-stream;base64,AQID")!)).toEqual(
-            [1, 2, 3],
-        );
-        expect(decodeGLTFDataUri("data:;base64,")!.byteLength).toBe(0);
+        expect(
+            Array.from(must(decodeGLTFDataUri("data:application/octet-stream;base64,AQID"))),
+        ).toEqual([1, 2, 3]);
+        expect(must(decodeGLTFDataUri("data:;base64,")).byteLength).toBe(0);
         configureModelLoaderLimits({ maxFileBytes: 2 });
         expect(() => decodeGLTFDataUri("data:;base64,AQID", "test image")).toThrow(/test image/);
     });

@@ -6,6 +6,8 @@ import { BrioModel } from "../../src/assets/BrioModel";
 import { BrioGame } from "../../src/game/BrioGame";
 import { BrioCamera3D } from "../../src/cameras/BrioCamera3D";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 // `/assets/` is gitignored, so this suite only runs where the local asset exists
 const GLB_PATH = resolve(
@@ -24,7 +26,7 @@ function readAsset(): ArrayBuffer {
 describe.skipIf(!hasAsset)("GLBLoader with a real Sketchfab asset (Malfoy Draconia)", () => {
     beforeEach(() => {
         const { ctx } = createRecordingContext();
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as any);
+        stubCanvasContext(() => ctx);
     });
 
     it("decodes the 3 skinned primitives with Uint32 indices and in-range vertex references", () => {
@@ -90,7 +92,7 @@ describe.skipIf(!hasAsset)("GLBLoader with a real Sketchfab asset (Malfoy Dracon
         expect(game.loadedMeshes.size).toBe(3);
         expect(game.loadedMaterials.size).toBe(3);
 
-        const root = game.gameObjects3D.get(rootName)!;
+        const root = must(game.gameObjects3D.get(rootName));
         expect(root.children.map((c) => c.mesh)).toEqual([
             `${MODEL}/Clothes_Clothes_0`,
             `${MODEL}/Face_Face_0`,

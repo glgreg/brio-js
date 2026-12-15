@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { BrioCollision } from "../../src/math/BrioCollision";
 import { BrioMath, Matrix4, Quaternion, Vector2, Vector3 } from "../../src/math/index";
+import { must } from "../helpers/fake";
 
 /** Fails when any component of a vector, quaternion or matrix is `NaN` or infinite. */
 function expectFinite(values: Iterable<number> | object): void {
@@ -283,7 +284,7 @@ describe("BrioCollision with degenerate shapes", () => {
     it("never reports a collision for a disabled or missing collider", () => {
         const a = rect(0, 0, 10, 10);
         const b = rect(5, 5, 10, 10);
-        a.collision!.enabled = false;
+        must(a.collision).enabled = false;
         expect(BrioCollision.isColliding(a, b)).toBe(false);
         expect(BrioCollision.computeMTV(a, b)).toBeNull();
         expect(BrioCollision.resolveCollision(a, b)).toBeNull();
@@ -294,7 +295,7 @@ describe("BrioCollision with degenerate shapes", () => {
     it("does not move a mover whose obstacle is a trigger", () => {
         const mover = rect(0, 0, 10, 10);
         const zone = rect(5, 0, 10, 10);
-        zone.collision!.colliderType = "trigger";
+        must(zone.collision).colliderType = "trigger";
         expect(BrioCollision.resolveCollision(mover, zone)).toBeNull();
         expect(mover.transform.position.x).toBe(0);
     });
@@ -303,6 +304,6 @@ describe("BrioCollision with degenerate shapes", () => {
         const point = rect(5, 5, 0, 0);
         const box = rect(0, 0, 10, 10);
         expect(BrioCollision.isColliding(point, box)).toBe(true);
-        expectFinite(BrioCollision.computeMTV(point, box)!);
+        expectFinite(must(BrioCollision.computeMTV(point, box)));
     });
 });

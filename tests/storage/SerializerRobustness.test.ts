@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ComponentMask } from "../../src/ecs/ComponentStorage";
 import { ECSWorld } from "../../src/ecs/ECSWorld";
 import { BrioSerializer } from "../../src/storage/BrioSerializer";
+import { jsonObject } from "../helpers/json";
 
 /** A bare version 3 header (no body) declaring `highWaterMark` entities. */
 function headerOnly(highWaterMark: number, version = 3): Uint8Array {
@@ -25,9 +26,8 @@ describe("BrioSerializer.toJSON on untrusted bytes", () => {
     it("still exports a valid snapshot", () => {
         const world = new ECSWorld(8);
         world.createEntity(ComponentMask.TRANSFORM_2D);
-        const json = JSON.parse(BrioSerializer.toJSON(BrioSerializer.captureSnapshot(world)));
-        expect(json.highWaterMark).toBe(1);
-        expect(json.activeCount).toBe(1);
+        const json = jsonObject(BrioSerializer.toJSON(BrioSerializer.captureSnapshot(world)));
+        expect(json).toMatchObject({ highWaterMark: 1, activeCount: 1 });
     });
 });
 
@@ -56,13 +56,18 @@ describe("BrioSerializer.fromJSON on untrusted text", () => {
     it("rejects missing or oversized component arrays with a message naming the field", () => {
         const world = new ECSWorld(8);
         world.createEntity(ComponentMask.TRANSFORM_2D);
-        const valid = JSON.parse(BrioSerializer.toJSON(BrioSerializer.captureSnapshot(world)));
+        const valid = jsonObject(BrioSerializer.toJSON(BrioSerializer.captureSnapshot(world)));
 
         const missing = { ...valid };
         delete missing.collider;
         expect(() => BrioSerializer.fromJSON(JSON.stringify(missing))).toThrow(/collider/);
 
-        const oversized = { ...valid, visual: [...valid.visual, 1, 2, 3, 4, 5] };
+        const visual = valid.visual;
+        expect(Array.isArray(visual)).toBe(true);
+        const oversized = {
+            ...valid,
+            visual: [...(Array.isArray(visual) ? visual : []), 1, 2, 3, 4, 5],
+        };
         expect(() => BrioSerializer.fromJSON(JSON.stringify(oversized))).toThrow(/visual/);
 
         // The export itself still round-trips

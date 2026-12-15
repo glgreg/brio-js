@@ -3,6 +3,7 @@ import { BrioScene } from "../../src/core/BrioScene";
 import { BrioLayer } from "../../src/core/BrioLayer";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
+import { must } from "../helpers/fake";
 
 function modelWithPart(name: string): { root: BrioObject3D; part: BrioObject3D } {
     const root = new BrioObject3D(name, "");
@@ -35,7 +36,7 @@ describe("BrioScene fixes", () => {
 
         expect(scene.objects2D.has("obj_late")).toBe(false);
         expect(late.entityId).toBe(-1);
-        expect(scene.layers.get("default")!.hasObject(late)).toBe(false);
+        expect(must(scene.layers.get("default")).hasObject(late)).toBe(false);
     });
 
     it("restoreCheckpoint(lastBytes) restores the full state", () => {
@@ -60,9 +61,11 @@ describe("BrioScene fixes", () => {
 
     it("a second 2D object with the same name releases the first one's slot and layer", () => {
         const scene = new BrioScene("s", 32);
-        const hud = scene
-            .addLayer(new BrioLayer({ name: "hud", order: 1, policy: "ui" }))
-            .layers.get("hud")!;
+        const hud = must(
+            scene
+                .addLayer(new BrioLayer({ name: "hud", order: 1, policy: "ui" }))
+                .layers.get("hud"),
+        );
         const first = scene.addObject2D(new BrioObject2D("obj_dup", "", 1), "hud");
         const second = scene.addObject2D(new BrioObject2D("obj_dup", "", 1), "hud");
 

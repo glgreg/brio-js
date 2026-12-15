@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ComponentMask, VISUAL_STRIDE } from "../../src/ecs/ComponentStorage";
 import { ECSWorld } from "../../src/ecs/ECSWorld";
 import { BrioSerializer } from "../../src/storage/BrioSerializer";
+import { jsonObject } from "../helpers/json";
 
 /** Number of `Uint32` words in the current (v3) header. */
 const HEADER_WORDS = 11;
@@ -172,9 +173,10 @@ describe("BrioSerializer.restoreSnapshot on valid edge cases", () => {
 
     it("round-trips an empty world through toJSON and fromJSON", () => {
         const empty = BrioSerializer.captureSnapshot(new ECSWorld(4));
-        const parsed = JSON.parse(BrioSerializer.toJSON(empty));
-        expect(parsed.highWaterMark).toBe(0);
-        expect(parsed.aliveFlags).toEqual([]);
+        expect(jsonObject(BrioSerializer.toJSON(empty))).toMatchObject({
+            highWaterMark: 0,
+            aliveFlags: [],
+        });
         expect(BrioSerializer.fromJSON(BrioSerializer.toJSON(empty))).toEqual(empty);
     });
 
@@ -220,10 +222,12 @@ describe("BrioSerializer.toJSON on malformed input", () => {
 
 describe("BrioSerializer.fromJSON on malformed input", () => {
     it("rejects an activeCount that does not match the alive flags", () => {
-        const json = JSON.parse(
-            BrioSerializer.toJSON(BrioSerializer.captureSnapshot(worldWithTwoFreeSlots())),
-        );
-        json.activeCount = 3;
+        const json = {
+            ...jsonObject(
+                BrioSerializer.toJSON(BrioSerializer.captureSnapshot(worldWithTwoFreeSlots())),
+            ),
+            activeCount: 3,
+        };
         expect(() => BrioSerializer.fromJSON(JSON.stringify(json))).toThrow(
             /activeCount \(3\) does not match the 1 alive/,
         );

@@ -311,7 +311,7 @@ export function resolveWorld(
                     `Layer '${entry.layer}' of '${object.name}' no longer exists; the default layer is used.`,
                 );
             }
-            let parent;
+            let parent: BrioObject2D["transform"] | undefined;
             if (entry.parent !== undefined) {
                 parent = (byName2D.get(entry.parent) ?? lookup.object2D(entry.parent))?.transform;
                 if (!parent) {

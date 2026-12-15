@@ -5,6 +5,7 @@ import { BrioMath } from "../../src/math/BrioMath";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { BrioSerializer } from "../../src/storage/BrioSerializer";
 import { BrioStorage } from "../../src/storage/BrioStorage";
+import { must } from "../helpers/fake";
 
 describe("3D Object ECS Binding, Snapshots and IndexedDB Persistence", () => {
     it("binds BrioObject3D to ECSWorld, persists binary snapshots via BrioStorage.db, and restores transforms", async () => {
@@ -52,7 +53,7 @@ describe("3D Object ECS Binding, Snapshots and IndexedDB Persistence", () => {
         expect(loadedSnapshot).toBeDefined();
         expect(loadedSnapshot).toEqual(snapshot);
 
-        BrioSerializer.restoreSnapshot(world, loadedSnapshot!);
+        BrioSerializer.restoreSnapshot(world, must(loadedSnapshot));
         expect(world.storage.transform3D[base]).toBeCloseTo(10);
         expect(world.storage.transform3D[base + 1]).toBeCloseTo(20);
         expect(world.storage.transform3D[base + 2]).toBeCloseTo(30);

@@ -8,6 +8,8 @@ import {
     MAX_CACHED_CHUNKS_PER_MAP,
 } from "../../src/rendering/BrioTileMapRenderer";
 import { createRecordingContext, RecordedCall } from "../helpers/recordingContext";
+import { fake } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 type Recorder = ReturnType<typeof createRecordingContext>;
 
@@ -105,10 +107,10 @@ describe("drawTileMaps", () => {
         vi.stubGlobal("OffscreenCanvas", undefined);
         surfaces = [];
         main = createRecordingContext();
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => {
+        stubCanvasContext(() => {
             const rec = createRecordingContext();
             surfaces.push(rec);
-            return rec.ctx as any;
+            return rec.ctx;
         });
     });
 
@@ -140,7 +142,7 @@ describe("drawTileMaps", () => {
 
     it("prefers the decoded bitmap as the tile source", () => {
         const sheet = readySheet();
-        const bitmap = { width: 64, height: 64 } as unknown as ImageBitmap;
+        const bitmap = fake<ImageBitmap>({ width: 64, height: 64 });
         vi.spyOn(sheet.texture, "bitmap", "get").mockReturnValue(bitmap);
         const map = new BrioTileMap("m", 16, 16, [[1]]);
         map.tileset = sheet;
@@ -239,7 +241,7 @@ describe("drawTileMaps", () => {
         map.tileset = readySheet();
         map.opacity = 0.5;
         const alphas: number[] = [];
-        const ctx = main.ctx as unknown as { globalAlpha: number; drawImage: () => void };
+        const ctx = fake<{ globalAlpha: number; drawImage: () => void }>(main.ctx);
         ctx.globalAlpha = 0.8;
         ctx.drawImage = () => {
             alphas.push(ctx.globalAlpha);

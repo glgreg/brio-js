@@ -24,7 +24,7 @@ interface DirectoryHandle {
 interface FileHandle {
     readonly kind: "file";
     getFile(): Promise<File>;
-    createWritable?(): Promise<{
+    createWritable(): Promise<{
         write(data: BufferSource | Blob | string): Promise<void>;
         close(): Promise<void>;
         abort(): Promise<void>;
@@ -97,10 +97,10 @@ export class BrioOPFSStorage {
         checkName(name);
         const directory = await this.#getDirectory();
         if (!directory) return this.#fallback.set(FALLBACK_PREFIX + name, await toBytes(data));
-        let writable: Awaited<ReturnType<NonNullable<FileHandle["createWritable"]>>> | undefined;
+        let writable: Awaited<ReturnType<FileHandle["createWritable"]>> | undefined;
         try {
             const handle = await directory.getFileHandle(name, { create: true });
-            writable = await handle.createWritable!();
+            writable = await handle.createWritable();
             await writable.write(data instanceof Uint8Array ? copyToArrayBuffer(data) : data);
             await writable.close();
             return WRITE_OK;
@@ -210,8 +210,9 @@ async function openDirectory(folder: string): Promise<DirectoryHandle | null> {
         .FileSystemFileHandle;
     if (!fileHandle || !("createWritable" in fileHandle.prototype)) return null;
     try {
-        const root = (await storage.getDirectory()) as unknown as DirectoryHandle;
-        return await root.getDirectoryHandle(folder, { create: true });
+        const root = await storage.getDirectory();
+        const directory: DirectoryHandle = await root.getDirectoryHandle(folder, { create: true });
+        return directory;
     } catch {
         // Private modes and some embedded views refuse the file system
         return null;

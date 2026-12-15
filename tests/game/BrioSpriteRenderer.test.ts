@@ -4,6 +4,9 @@ import { BrioAssetMap } from "../../src/game/BrioAssetMap";
 import { BrioSpriteRenderer } from "../../src/game/BrioSpriteRenderer";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake } from "../helpers/fake";
+import type { BrioGame } from "../../src/game/BrioGame";
+import type { BrioAssetManager } from "../../src/game/BrioAssetManager";
 
 function setup(scale = 1): {
     renderer: BrioSpriteRenderer;
@@ -14,8 +17,8 @@ function setup(scale = 1): {
     const sprite = new BrioSprite("spr", "./spr.png");
     const game = { scale, rendering: { mode: "smooth", smoothness: "high" } };
     const renderer = new BrioSpriteRenderer(
-        game as any,
-        { sprites: new BrioAssetMap(new Map([[sprite.name, sprite]])) } as any,
+        fake<BrioGame>(game),
+        fake<BrioAssetManager>({ sprites: new BrioAssetMap(new Map([[sprite.name, sprite]])) }),
         ctx,
         scale,
         640,
@@ -68,10 +71,12 @@ describe("BrioSpriteRenderer.renderObject", () => {
         obj.transform.pivot = { x: 0.5, y: 0.5 };
         obj.transform.opacity = 0.4;
         let alpha = -1;
-        (ctx as any).drawImage = (...args: unknown[]) => {
-            alpha = ctx.globalAlpha;
-            calls.push({ name: "drawImage", args });
-        };
+        Object.assign(ctx, {
+            drawImage: (...args: unknown[]) => {
+                alpha = ctx.globalAlpha;
+                calls.push({ name: "drawImage", args });
+            },
+        });
         renderer.renderObject(obj);
         expect(calls.map((c) => [c.name, ...c.args.filter((a) => typeof a === "number")])).toEqual([
             ["save"],
@@ -94,5 +99,27 @@ describe("BrioSpriteRenderer.renderObject", () => {
         renderer.renderObject(hidden);
         renderer.renderObject(clear);
         expect(calls).toHaveLength(0);
+    });
+});
+
+describe("BrioSpriteRenderer debugging grid", () => {
+    it("skips the grid and the axis rulers without a 2D context (WebGL2 games)", () => {
+        const game = {
+            scale: 1,
+            width: 640,
+            height: 480,
+            rendering: { mode: "smooth", smoothness: "high" },
+        };
+        const renderer = new BrioSpriteRenderer(
+            fake<BrioGame>(game),
+            fake<BrioAssetManager>({ sprites: new BrioAssetMap(new Map()) }),
+            null,
+            1,
+            640,
+            480,
+            60,
+        );
+        expect(() => renderer.renderGrid(32, 32)).not.toThrow();
+        expect(() => renderer.renderAxisRulers()).not.toThrow();
     });
 });

@@ -5,6 +5,7 @@ import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { BrioCollision } from "../../src/math/BrioCollision";
 import { BrioCharacterBody2D, BrioCharacterBody3D } from "../../src/physics/BrioCharacterBody";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
 
 let container: HTMLDivElement;
 const DT = 1 / 60;
@@ -25,7 +26,7 @@ function rect(name: string, x: number, y: number, w: number, h: number, oneWay =
         pos: { x: 0, y: 0 },
         size: { x: w, y: h },
     });
-    if (oneWay) object.collision!.oneWay = true;
+    if (oneWay) must(object.collision).oneWay = true;
     object.transform.position = { x, y };
     return object;
 }
@@ -219,7 +220,7 @@ describe("BrioCharacterBody2D (P-03)", () => {
         fall(body, 120);
         expect(body.isOnFloor).toBe(true);
         expect(body.floorObject).toBe(ledge);
-        expect(BrioObject2D.clone(ledge, "obj_ledge_copy").collision!.oneWay).toBe(true);
+        expect(must(BrioObject2D.clone(ledge, "obj_ledge_copy").collision).oneWay).toBe(true);
         expect(hero.transform.position.y + 20).toBeCloseTo(60 - 0.01, 3);
     });
 
@@ -264,7 +265,7 @@ describe("BrioCharacterBody2D (P-03)", () => {
         water.transform.position = { x: -500, y: 60 };
         game.addObject(water);
         const glass = game.addObject(rect("obj_glass", -500, 80, 1000, 5));
-        glass.collision!.groups = 2;
+        must(glass.collision).groups = 2;
         game.addObject(rect("obj_floor", -500, 100, 1000, 20));
         const hero = player(game, 0, 40);
         const body = new BrioCharacterBody2D(hero, game.physics, { groups: 1 });

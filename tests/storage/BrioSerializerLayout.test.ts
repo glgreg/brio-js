@@ -10,6 +10,7 @@ import {
     VISUAL_STRIDE,
 } from "../../src/ecs/ComponentStorage";
 import { BrioSerializer } from "../../src/storage/BrioSerializer";
+import { jsonObject } from "../helpers/json";
 
 /** Builds a version 1 snapshot (5-word header, both transform sections) by hand. */
 function buildV1Snapshot(x2D: number): Uint8Array {
@@ -87,7 +88,7 @@ describe("BrioSerializer storage layouts (snapshot v2+)", () => {
         world2D.storage.transform2D[world2D.storage.getTransform2DOffset(id) + 1] = 7;
 
         const json = BrioSerializer.toJSON(BrioSerializer.captureSnapshot(world2D));
-        expect(JSON.parse(json).layout).toBe(StorageLayoutFlag.TRANSFORM_2D);
+        expect(jsonObject(json).layout).toBe(StorageLayoutFlag.TRANSFORM_2D);
 
         const back = BrioSerializer.fromJSON(json);
         const restored = new ECSWorld(8, false, { transform3D: false });

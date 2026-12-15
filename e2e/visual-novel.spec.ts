@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures";
+import { must } from "../tests/helpers/fake";
 
 // The visual novel example (U-05): lines reveal over game time, a choice sets a flag through the published
 // dialogue requests, and a save made in the middle of a line restores that line, its reveal and the flags after a
@@ -17,9 +18,7 @@ test("plays a branch, saves in the middle of a line and restores it after a relo
 
     const revealDone = () =>
         page.waitForFunction(
-            () =>
-                (window as unknown as { brioReveal: { isFinished: boolean } }).brioReveal
-                    .isFinished,
+            () => window.__must(window.brioReveal, "window.brioReveal").isFinished,
         );
     /** Waits for the line to be shown whole, then moves on. */
     const next = async () => {
@@ -30,9 +29,7 @@ test("plays a branch, saves in the middle of a line and restores it after a relo
     // The first line reveals by itself; Space while it reveals shows it whole
     await expect(speaker).toHaveText("Keeper");
     await page.waitForFunction(() => {
-        const reveal = (
-            window as unknown as { brioReveal: { visibleCount: number; done: boolean } }
-        ).brioReveal;
+        const reveal = window.__must(window.brioReveal, "window.brioReveal");
         return reveal.visibleCount > 0 && !reveal.isFinished;
     });
     await page.keyboard.press(" ");
@@ -56,7 +53,7 @@ test("plays a branch, saves in the middle of a line and restores it after a relo
     const full = "Then let me carry it. I owe the sea a favour.";
     // Save while the line is still revealing
     await page.waitForFunction(() => {
-        const reveal = (window as unknown as { brioReveal: { visibleCount: number } }).brioReveal;
+        const reveal = window.__must(window.brioReveal, "window.brioReveal");
         return reveal.visibleCount >= 5;
     });
     await page.keyboard.press("s");
@@ -64,13 +61,22 @@ test("plays a branch, saves in the middle of a line and restores it after a relo
     await page.waitForFunction(
         () => localStorage.getItem("brio:brio-example-visual-novel-save") !== null,
     );
-    const saved = await page.evaluate(() =>
-        JSON.parse(localStorage.getItem("brio:brio-example-visual-novel-save")!),
-    );
-    expect(saved.dialogue).toEqual({ status: "line", node: "help", line: 0 });
-    expect(saved.flags).toEqual({ helped: true });
-    expect(saved.elapsed).toBeGreaterThan(0);
-    expect(saved.elapsed).toBeLessThan(1);
+    const saved = await page.evaluate(() => {
+        const raw = window.__must(
+            localStorage.getItem("brio:brio-example-visual-novel-save"),
+            "the visual novel save",
+        );
+        const value: unknown = JSON.parse(raw);
+        return value;
+    });
+    expect(saved).toMatchObject({
+        dialogue: { status: "line", node: "help", line: 0 },
+        flags: { helped: true },
+    });
+    const elapsed =
+        typeof saved === "object" && saved !== null && "elapsed" in saved ? saved.elapsed : -1;
+    expect(elapsed).toBeGreaterThan(0);
+    expect(elapsed).toBeLessThan(1);
 
     await page.reload();
     await expect(speaker).toHaveText("Keeper");
@@ -78,7 +84,7 @@ test("plays a branch, saves in the middle of a line and restores it after a relo
     await expect(speaker).toHaveText("Traveler");
     // Restored mid-line: a prefix of the line that keeps revealing
     const restored = await text.textContent();
-    expect(full.startsWith(restored!)).toBe(true);
+    expect(full.startsWith(must(restored))).toBe(true);
     await expect(text).toHaveText(full);
 
     await next();

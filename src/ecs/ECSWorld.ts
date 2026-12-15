@@ -144,8 +144,9 @@ export class ECSWorld {
      */
     public createEntity(initialMask: number = ComponentMask.NONE): number {
         let entityId: number;
-        if (this.#freeList.length > 0) {
-            entityId = this.#freeList.pop()!;
+        const reused = this.#freeList.pop();
+        if (reused !== undefined) {
+            entityId = reused;
         } else {
             if (this.#nextEntityId >= this.#storage.capacity) {
                 throw new Error(

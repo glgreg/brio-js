@@ -8,6 +8,7 @@ import { BrioMaterial } from "../../src/assets/BrioMaterial";
 import { WebGL2Backend } from "../../src/rendering/WebGL2Backend";
 import { createFakeWebGL2 } from "../helpers/fakeWebGL2";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake } from "../helpers/fake";
 
 describe("BrioScene.destroy edge cases", () => {
     it("runs onDestroy callbacks once, even when destroy() is called twice", () => {
@@ -56,11 +57,14 @@ describe("dispose() called twice", () => {
 
     it("BrioTexture closes its bitmap once and can be disposed again", () => {
         const close = vi.fn();
-        const texture = new BrioTexture("tex", {
-            width: 4,
-            height: 4,
-            close,
-        } as unknown as ImageBitmap);
+        const texture = new BrioTexture(
+            "tex",
+            fake<ImageBitmap>({
+                width: 4,
+                height: 4,
+                close,
+            }),
+        );
         expect(texture.isDecoded).toBe(true);
         texture.dispose();
         texture.dispose();

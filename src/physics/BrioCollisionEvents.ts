@@ -110,12 +110,12 @@ export class CollisionEventSystem<T extends CollisionParticipant<T>> {
     /** Objects with a non-empty contact set (their exits must be reported even after they stop being candidates). */
     readonly #tracked = new Set<T>();
     readonly #entries: SweepEntry<T>[] = [];
-    readonly #sortScratch: SweepEntry<T>[] = [];
+    readonly #sortScratch: (SweepEntry<T> | undefined)[] = [];
     #entryCount: number = 0;
     /** Flat event queue: `[phase, self, other]` triples, dispatched after detection. */
     readonly #queuePhase: CollisionPhase[] = [];
-    readonly #queueSelf: T[] = [];
-    readonly #queueOther: T[] = [];
+    readonly #queueSelf: (T | undefined)[] = [];
+    readonly #queueOther: (T | undefined)[] = [];
     #queueLength: number = 0;
     #frame: number = 0;
 
@@ -129,11 +129,16 @@ export class CollisionEventSystem<T extends CollisionParticipant<T>> {
     #visitSelf?: T;
     #visitState?: ContactState<T>;
     readonly #currentVisitor = (other: T): void => {
-        const state = this.#visitState!;
-        this.#enqueue(state.previous.has(other) ? "stay" : "enter", this.#visitSelf!, other);
+        const state = this.#visitState;
+        const self = this.#visitSelf;
+        if (!state || !self) return;
+        this.#enqueue(state.previous.has(other) ? "stay" : "enter", self, other);
     };
     readonly #previousVisitor = (other: T): void => {
-        if (!this.#visitState!.current.has(other)) this.#enqueue("exit", this.#visitSelf!, other);
+        const state = this.#visitState;
+        const self = this.#visitSelf;
+        if (!state || !self) return;
+        if (!state.current.has(other)) this.#enqueue("exit", self, other);
     };
 
     /**
@@ -190,7 +195,8 @@ export class CollisionEventSystem<T extends CollisionParticipant<T>> {
         // One WeakMap lookup per candidate; the pair loop below reads the cached state and listener flag
         for (let i = 0; i < count; i++) {
             const entry = entries[i];
-            const a = entry.object!;
+            const a = entry.object;
+            if (!a) continue;
             const state = this.#stateOf(a);
             state.seenFrame = frame;
             entry.state = state;
@@ -201,17 +207,20 @@ export class CollisionEventSystem<T extends CollisionParticipant<T>> {
         const tracked = this.#tracked;
         for (let i = 0; i < count; i++) {
             const ea = entries[i];
-            const a = ea.object!;
+            const a = ea.object;
+            const aState = ea.state;
+            if (!a || !aState) continue;
             const aListens = ea.listens;
-            const aCurrent = ea.state!.current;
+            const aCurrent = aState.current;
             for (let j = i + 1; j < count; j++) {
                 const eb = entries[j];
                 if (eb.minX > ea.maxX) break;
                 if (!aListens && !eb.listens) continue;
-                const b = eb.object!;
-                if (!this.#overlaps(a, b)) continue;
+                const b = eb.object;
+                const bState = eb.state;
+                if (!b || !bState || !this.#overlaps(a, b)) continue;
                 aCurrent.add(b);
-                eb.state!.current.add(a);
+                bState.current.add(a);
                 tracked.add(a);
                 tracked.add(b);
             }
@@ -225,16 +234,17 @@ export class CollisionEventSystem<T extends CollisionParticipant<T>> {
         const length = this.#queueLength;
         for (let i = 0; i < length; i++) {
             const self = this.#queueSelf[i];
-            const listeners = self.collisionListeners;
-            if (listeners) {
+            const other = this.#queueOther[i];
+            const listeners = self?.collisionListeners;
+            if (listeners && other) {
                 const list = listeners[this.#queuePhase[i]];
-                for (let l = 0; l < list.length; l++) list[l](this.#queueOther[i], self);
+                for (let l = 0; l < list.length; l++) list[l](other, self);
             }
         }
         // Drop references so the queue does not keep destroyed objects alive
         for (let i = 0; i < length; i++) {
-            this.#queueSelf[i] = undefined as unknown as T;
-            this.#queueOther[i] = undefined as unknown as T;
+            this.#queueSelf[i] = undefined;
+            this.#queueOther[i] = undefined;
         }
         for (let i = 0; i < count; i++) {
             entries[i].object = undefined;
@@ -300,9 +310,9 @@ export class CollisionEventSystem<T extends CollisionParticipant<T>> {
     }
 
     #collectEvents(object: T): void {
-        const state = this.#states.get(object)!;
+        const state = this.#states.get(object);
         // A removed object (not a candidate this frame) gets no callbacks; its partners still see it exit
-        if (state.seenFrame !== this.#frame) return;
+        if (!state || state.seenFrame !== this.#frame) return;
         const listeners = object.collisionListeners;
         if (!listeners || listeners.isEmpty) return;
         this.#visitSelf = object;
@@ -314,7 +324,8 @@ export class CollisionEventSystem<T extends CollisionParticipant<T>> {
     }
 
     #roll(object: T): void {
-        const state = this.#states.get(object)!;
+        const state = this.#states.get(object);
+        if (!state) return;
         const previous = state.previous;
         previous.clear();
         state.previous = state.current;
