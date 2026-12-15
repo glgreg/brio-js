@@ -241,6 +241,9 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Deprecated
 
+- The `"webgl1"` backend type: BrioJS has no WebGL1 backend and does not plan one (ADR 0001, decision DL-03). The
+  automatic cascade is now `webgpu -> webgl2 -> canvas2d`; a backend registered for `"webgl1"` is used only when
+  asked for explicitly. The type member is removed in 1.0.
 - `SpatialOctree3D`: use `SpatialHash3D`. The grid is uniform, not an octree; the old name is an alias of the same
   class and will be removed in a later minor version.
 

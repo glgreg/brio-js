@@ -97,7 +97,7 @@ export interface BrioGameConfig {
     /**
      * Preferred graphics backend for 3D passes (`"auto"` by default). The preferred backend is tried first when it
      * is implemented and supported; if it is unavailable or fails to initialize, `BrioRenderer.initBackend()` tries
-     * every other usable backend of the cascade (`webgpu -> webgl2 -> webgl1 -> canvas2d`) in order. When none
+     * every other usable backend of the cascade (`webgpu -> webgl2 -> canvas2d`) in order. When none
      * initializes, 3D passes stay disabled.
      */
     renderBackend?: RenderBackendType | "auto";
