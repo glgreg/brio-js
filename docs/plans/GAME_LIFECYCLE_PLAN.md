@@ -1,6 +1,6 @@
 # Game Lifecycle Plan
 
-Status: **Active. This is the current plan** (decision DL-08, confirmed by the maintainer on 2026-11-16). Start every session here. The TCC was presented on 2026-11-13 and [`TCC_FINAL_SPRINT.md`](./TCC_FINAL_SPRINT.md) is closed; its open items are absorbed below. Work follows `branch -> develop -> main`.
+Status: **Active. This is the current plan** (decision DL-08, confirmed by the maintainer on 2026-11-16). Start every session here. The TCC was presented on 2026-11-13 and its sprint plan, `TCC_FINAL_SPRINT.md`, is closed and kept on the `tcc` branch; its open items are absorbed below. Work follows `branch -> develop -> main`.
 
 Goal: every tool a developer or an agent needs to take a 2D or 3D game from prototype to a shipped build, on the existing architecture: ECS core, object-oriented public API, zero runtime dependencies in `@brio-js/core`.
 
@@ -9,7 +9,7 @@ Evidence and reasons:
 - [`GAME_LIFECYCLE_STUDY.md`](../architecture/GAME_LIFECYCLE_STUDY.md): state of the engine, target capability classes, engine and developer responsibility, decisions DL-01 to DL-11, third-party sources.
 - [`RENDER_QUALITY_AND_WEBGPU_STUDY.md`](../architecture/RENDER_QUALITY_AND_WEBGPU_STUDY.md): WebGPU, shader languages, upscaling, optimization order, low-fidelity rendering.
 - [`MCP_PACKAGE_PLAN.md`](./MCP_PACKAGE_PLAN.md): the `@brio-js/mcp` package, track M.
-- [`XR_STUDY_PLAN.md`](./XR_STUDY_PLAN.md): the study of virtual and mixed reality through WebXR, track V (decision DL-11, open).
+- [`XR_STUDY_PLAN.md`](./XR_STUDY_PLAN.md): the study of virtual and mixed reality through WebXR, track V (decision DL-11).
 - [`ENGINE_COMPLETION_PLAN.md`](./ENGINE_COMPLETION_PLAN.md): the detailed design of the work packages WP-00 to WP-54. This plan **does not repeat those designs**. A package here that says "Design: WP-25" is implemented from that section, with the scope and changes written here.
 
 ## 1. How to run a session
@@ -129,11 +129,11 @@ Notes on the order:
 
 P1, S. No dependencies. Decision DL-08. Done on 2026-11-16, in the pull request that added this plan.
 
-- Decisions DL-01, DL-02 and DL-04 to DL-08 are Confirmed in study section 8. **DL-03, DL-09 and DL-10 stay open** and block only the packages named there.
-- `CLAUDE.md`, `.keystone/identity.md`, `.keystone/standards.md` and `docs/ROADMAP.md` point to this plan; `TCC_FINAL_SPRINT.md` is closed and keeps its progress log.
+- Decisions DL-01 to DL-11 are Confirmed in study section 8 (DL-03, DL-09, DL-10 and DL-11 on 2026-12-15). DL-11 fixes the package shape; V-01 still waits for the report after phase 3 of the XR study.
+- `CLAUDE.md`, `.keystone/identity.md`, `.keystone/standards.md` and `docs/ROADMAP.md` point to this plan; `TCC_FINAL_SPRINT.md` is closed (moved to the `tcc` branch by F-05).
 - Records written: ADR 0008 (interface in two tiers, React in its own package, supersedes plan decision 16), and updates of 2026-11-16 in ADR 0001 (WebGPU order, GLSL and WGSL as separate variants), ADR 0006 (one MCP package, first-class) and ADR 0007 (AMD, NVIDIA Image Scaling, tooling dependencies).
 
-#### F-05 Detach `develop` from the TCC `[ ]`
+#### F-05 Detach `develop` from the TCC `[x]`
 
 P2, S. Depends on the last merge of `main` into the `tcc` branch, which freezes that branch. Maintainers decide each removal.
 
@@ -141,6 +141,8 @@ P2, S. Depends on the last merge of `main` into the `tcc` branch, which freezes 
 - Do not delete anything that is the only record of a design the plans still cite. `ENGINE_COMPLETION_PLAN.md` and `ENGINE_COMPLETION_STUDY.md` stay, because this plan references their work packages and defects.
 
 Accept: no document on `develop` describes TCC work as pending; every internal link still resolves; `keystone stone doctor` clean.
+
+Done on 2026-12-15: `TCC_FINAL_SPRINT.md` is removed (kept on the `tcc` branch, which already holds `main`); section 2 of `ENGINE_COMPLETION_PLAN.md` no longer defines TCC demos; the Key, `CLAUDE.md`, the studies and `.gitignore` no longer describe TCC work; `PERFORMANCE_FOLLOWUPS.md` stays, because it is the only record of the V8 number-representation rules and of P-4. The showcase keeps its "where it comes from" section, which credits the project's origin.
 
 #### F-02 Sprint leftovers `[x]`
 
@@ -1113,7 +1115,7 @@ Done: `inject()` on `game.input` and on each controller, `record()`, `stopRecord
 
 ### Track V: virtual and mixed reality
 
-Decision DL-11 is open. Only the study runs until it is Confirmed.
+Decision DL-11 is Confirmed (2026-12-15): XR is the separate package `@brio-js/xr`. Only the study runs until its phase 3 report sets the core hooks.
 
 #### V-00 XR study `[ ]`
 

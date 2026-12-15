@@ -1,12 +1,12 @@
 # Engine Completion Study
 
-Status: **Reference** (2026-10-31). Current execution lives in [`docs/plans/TCC_FINAL_SPRINT.md`](../plans/TCC_FINAL_SPRINT.md), which narrows the wider [`ENGINE_COMPLETION_PLAN.md`](../plans/ENGINE_COMPLETION_PLAN.md).
+Status: **Reference** (2026-10-31). Its work packages are designed in [`ENGINE_COMPLETION_PLAN.md`](../plans/ENGINE_COMPLETION_PLAN.md); current execution follows [`GAME_LIFECYCLE_PLAN.md`](../plans/GAME_LIFECYCLE_PLAN.md).
 This study supersedes the status columns of [`RENDERING_STUDY_THREEJS.md`](./RENDERING_STUDY_THREEJS.md) and complements
 [`TARGET_ARCHITECTURE.md`](./TARGET_ARCHITECTURE.md).
 
 ## 1. Scope and method
 
-The question: what must be added, fixed, improved or iterated so BrioJS can carry the TCC demos in 2D and 3D, keeping the data-oriented
+The question: what must be added, fixed, improved or iterated so BrioJS can carry complete demos in 2D and 3D, keeping the data-oriented
 ECS core behind the object-oriented public API.
 
 Evidence came from four places, read during this study and not from memory:
@@ -53,11 +53,11 @@ If `temp/` is missing, recreate the clones with the commands above. The clones a
 ### Limits of this study
 
 - `npm run check` and `keystone stone doctor` could not run: this environment has no Node or Bun on PATH and no `node_modules`. BrioJS findings come from reading code. Nothing was measured in a browser, so performance targets in the plan are proposals until WP-02 exists.
-- Some pages could not be read. Unreal's `material-parameter-collections` and `cascaded-shadow-maps` returned an empty body. Unity's LOD selection formula, the priority order among Unity batching methods and Unity 2D normal maps were not obtained. Unity `PlayerPrefs` and `persistentDataPath` facts came from a page summary, so check the wording before quoting them in the TCC text. The PSSM split formula is an image on the NVIDIA page; the plan uses the description, and the formula must be taken from three's `CSM.js` or the chapter when implementing.
+- Some pages could not be read. Unreal's `material-parameter-collections` and `cascaded-shadow-maps` returned an empty body. Unity's LOD selection formula, the priority order among Unity batching methods and Unity 2D normal maps were not obtained. Unity `PlayerPrefs` and `persistentDataPath` facts came from a page summary, so check the wording before quoting them. The PSSM split formula is an image on the NVIDIA page; the plan uses the description, and the formula must be taken from three's `CSM.js` or the chapter when implementing.
 - Licensing notes are engineering practice, not legal advice.
-- The original TCC work plan delimits the project to 2D on the Canvas 2D API and evaluates it through user tests. This study covers 2D and 3D on WebGL2 at the maintainers' request, and they have freedom to change the scope. User tests are not planned.
+- The original academic work plan delimited the project to 2D on the Canvas 2D API, evaluated through user tests. This study covers 2D and 3D on WebGL2 at the maintainers' request. User tests are not planned.
 
-The complete list of research gaps, the TCC questions and the provenance of each algorithm are in the local, gitignored [`docs/tcc/`](../tcc/README.md): [`LACUNAS_DE_PESQUISA.md`](../tcc/LACUNAS_DE_PESQUISA.md), [`QUESTOES_DO_TCC.md`](../tcc/QUESTOES_DO_TCC.md) and [`PROCEDENCIA.md`](../tcc/PROCEDENCIA.md).
+The provenance of ported algorithms is recorded in `THIRD_PARTY_NOTICES.md`.
 
 ## 2. Summary
 
@@ -117,8 +117,8 @@ Base: [three.js notes](../../temp/research/three-js.md#render-loop), [`WebGLRend
 | Render targets | No | `WebGLRenderTarget` | `SubViewport` | Not consulted | Required for shadows, post and minimap |
 | Async shader compile | No (D-07) | `WebGLProgram.js:951-960` | Ubershaders in RD | Unreal PSO precaching, Unity prewarm | Parallel compile plus explicit warm-up |
 | Context loss | Untested | Listener at `WebGLRenderer.js:405` | Not read | n/a | Test in the browser rig |
-| Depth precision | Standard | `EXT_clip_control` optional, `WebGLCapabilities.js:95` | No match searching `renderer_rd` for reverse-Z | NVIDIA: reversed-Z needs clip control | Post-TCC |
-| Backend set | WebGL2, Canvas2D | WebGL2, WebGPU | Vulkan, D3D12, Metal, GLES3 | caniuse: Firefox off by default, Safari macOS partial | Stay on WebGL2 for the TCC; keep the contract open |
+| Depth precision | Standard | `EXT_clip_control` optional, `WebGLCapabilities.js:95` | No match searching `renderer_rd` for reverse-Z | NVIDIA: reversed-Z needs clip control | Deferred |
+| Backend set | WebGL2, Canvas2D | WebGL2, WebGPU | Vulkan, D3D12, Metal, GLES3 | caniuse: Firefox off by default, Safari macOS partial | Stay on WebGL2; keep the contract open |
 
 ### 4.2 Lights and shadows
 
@@ -190,7 +190,7 @@ Base: [Unity notes](../../temp/research/unity.md#scenes), [Unreal notes](../../t
 | Active scene semantics | One | n/a | `current_scene` | Unity: active scene receives new objects, supplies render settings | Same rule |
 | Persistent content | Game-level registries | n/a | Autoloads | `DontDestroyOnLoad` | Existing game source already acts this way; document |
 | Transitions | No | `RenderTransitionPass` | Not read | Not consulted | Built-in fade first, shader wipe after post-processing |
-| Spatial streaming | No | n/a | Not read | Unreal grid cells and streaming sources | Post-TCC |
+| Spatial streaming | No | n/a | Not read | Unreal grid cells and streaming sources | Deferred |
 
 ### 4.6 Asset lifecycle
 
@@ -201,7 +201,7 @@ Base: [`LoadingManager.js`](../../temp/repos/three.js/src/loaders/LoadingManager
 | Preload | `Promise.all`, sequential groups | `LoadingManager`, `Cache` | `ResourceLoader` cache modes | Not consulted | Asset manager v2 |
 | Reference counting | No | Manual `dispose()` | `RefCounted` | Unity `UnloadUnusedAssets` after Single load | Count per scene, release on unload |
 | Dedup | Texture URI only | `Cache`, `getDependency` by type and index | Path cache | Not consulted | Dedup every asset by URL plus options |
-| Worker decode | No | `ImageBitmapLoader` | Threaded load states | Not consulted | `createImageBitmap` now; GLB parse in a worker post-TCC |
+| Worker decode | No | `ImageBitmapLoader` | Threaded load states | Not consulted | `createImageBitmap` now; GLB parse in a worker Deferred |
 
 ### 4.7 Storage
 
@@ -236,7 +236,7 @@ Base: [three.js notes](../../temp/research/three-js.md#animation), [`AnimationMi
 | Morph targets | No | `WebGLMorphtargets` | Blend shapes | glTF spec | Data texture |
 | Attachments | No | Child of bone | `bone_attachment_3d` | Sockets | `animator.attach(bone, object)` |
 | Budgeting | No | No | Callback modes | Unreal URO "15Hz and under", Budget Allocator | `updateRate` per animator |
-| Crowds | No | No | No | NVIDIA animation texture: 160 instanced draws vs 59,726 | Post-TCC, unless a demo needs it |
+| Crowds | No | No | No | NVIDIA animation texture: 160 instanced draws vs 59,726 | Deferred, unless a demo needs it |
 
 ### 4.9 glTF coverage
 
@@ -244,7 +244,7 @@ Base: [glTF specification](../../temp/research/sources/gltf-spec.adoc) (skins at
 
 Implemented: GLB and JSON containers, buffers, base color factor and texture, alpha modes, double-sided, node transforms baked, generated normals, loader limits.
 
-Missing and planned: accessor types (D-02), sparse, `normalized`, node tree (D-03), skins, animations, morph targets, tangents with MikkTSpace fallback by derivative frame, `COLOR_0`, `TEXCOORD_1`, samplers, material textures, `KHR_lights_punctual`, `KHR_materials_unlit`, `KHR_materials_emissive_strength`, `KHR_texture_transform`, `KHR_mesh_quantization`. Plugins post-TCC: `KHR_draco_mesh_compression`, `EXT_meshopt_compression`, `KHR_texture_basisu`.
+Missing and planned: accessor types (D-02), sparse, `normalized`, node tree (D-03), skins, animations, morph targets, tangents with MikkTSpace fallback by derivative frame, `COLOR_0`, `TEXCOORD_1`, samplers, material textures, `KHR_lights_punctual`, `KHR_materials_unlit`, `KHR_materials_emissive_strength`, `KHR_texture_transform`, `KHR_mesh_quantization`. Plugins Deferred: `KHR_draco_mesh_compression`, `EXT_meshopt_compression`, `KHR_texture_basisu`.
 
 New loader limits are needed for joints, animation channels, keyframes and morph targets, keeping the hostile-file invariant of the assets stone.
 
@@ -363,7 +363,7 @@ Recorded as ADR 0007 by WP-01. This changes the previous line in `RENDERING_STUD
 
 Project requirement stays: no runtime dependency (ADR 0001). Porting code is not adding a dependency.
 
-## 8. Considered and rejected for the TCC
+## 8. Considered and rejected
 
 | Option | Why not now |
 | --- | --- |
@@ -375,7 +375,7 @@ Project requirement stays: no runtime dependency (ADR 0001). Porting code is not
 | Archetype ECS | See section 4.15 |
 | Deferred shading, clustered lights | Forward with fixed limits matches the content; Godot uses the same limits in GLES3 |
 | VSM as default | NVIDIA documents light bleeding that "cannot be completely solved without taking more samples" |
-| Visual shader graph | Text shaders serve the teaching goal and the TCC demo; the graph is a future tool |
+| Visual shader graph | Text shaders serve the teaching goal and the demos; the graph is a future tool |
 | DOM-based UI | See section 4.11 |
 
 ## 9. Sources

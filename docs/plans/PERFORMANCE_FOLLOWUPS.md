@@ -1,8 +1,8 @@
 # Performance follow-ups
 
 Status: **closed on 2026-12-08.** P-1 and P-3 by package F-02 of `GAME_LIFECYCLE_PLAN.md`, P-2 by the benchmark
-harness of package F-03. Originally: open, to run on a desktop machine. Created 2026-11-05 during S1/S2 of
-[`TCC_FINAL_SPRINT.md`](./TCC_FINAL_SPRINT.md).
+harness of package F-03. Originally: open, to run on a desktop machine. Created 2026-11-05, during the sprint before the
+first public presentation.
 
 The maintainer's notebook (5.6 GB RAM) crashes while Playwright runs several SwiftShader Chromium instances, so the
 measurements below were cut short. This page lists what was measured, what was fixed without measuring again, and the
@@ -114,8 +114,8 @@ objects per frame. Done when a 3D physics scenario and a fractional-size 2D scen
 per preset (`benchmarks/README.md`), and CI keeps the results. Numbers on a GPU still need a desktop run with
 `--gpu`.
 
-No frame-time numbers exist yet for the TCC text (S13 asks for frame time per machine and bundle size per preset).
-Measure on the presentation machine, with the browser's own GPU (not SwiftShader), for example by stepping
+Frame time per machine still needs a desktop measurement.
+Measure with the browser's own GPU (not SwiftShader), for example by stepping
 `game.step(1 / 60)` 1000 times per scenario and recording `performance.now()` per step, plus `game.renderStats`.
 
 ### P-3: golden screenshots after visual changes

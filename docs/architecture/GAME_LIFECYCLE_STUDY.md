@@ -28,7 +28,7 @@ Evidence used:
 
 ## 2. The engine today
 
-State of `develop` at `995234a`, checked in the code. "Sprint" refers to [`TCC_FINAL_SPRINT.md`](../plans/TCC_FINAL_SPRINT.md); its open items are still open and are absorbed by the plan.
+State of `develop` at `995234a`, checked in the code. "Sprint" refers to `TCC_FINAL_SPRINT.md`, now kept on the `tcc` branch; its open items are still open and are absorbed by the plan.
 
 | Area | Exists | Missing | Evidence |
 | --- | --- | --- | --- |
@@ -227,15 +227,15 @@ A package that depends on an open decision says so in its header. **Do not start
 | --- | --- | --- | --- | --- |
 | DL-01 | Add WebGPU as a second GPU backend, after the shared layer exists | Yes, in the order of the plan's track G | Confirmed 2026-11-16 (requested in the maintainer's brief); ADR 0001, update of 2026-11-16 | G-01 to G-05 |
 | DL-02 | How custom shaders reach WebGPU | GLSL and WGSL are different languages and stay separate, named variants of a shader; nothing translates one into the other in core. Built-in shaders are written by hand in both. A custom shader may carry a `wgsl` variant; a GLSL-only shader keeps its game on WebGL2 under `"auto"` | Confirmed 2026-11-16; ADR 0001, update of 2026-11-16 | G-04, R-04 |
-| DL-03 | WebGL1 in the cascade | Not planned; say so in ADR 0001 | Open | None |
+| DL-03 | WebGL1 in the cascade | Not planned; say so in ADR 0001 | Confirmed 2026-12-15: WebGL1 leaves the cascade, and the `"webgl1"` backend type is deprecated until 1.0; ADR 0001, update of 2026-12-15 | None |
 | DL-04 | Interface in two tiers (canvas widgets and DOM roots) over one framework-neutral contract in core (state stores, requests, notices); React is the primary way to write a DOM root, as the separate package `@brio-js/react` (section 10) | Yes; supersedes plan decision 16 | Confirmed 2026-11-16; ADR 0008 | U-03, U-04 |
 | DL-05 | Amend ADR 0007: FSR 1 from the MIT repository may be ported with AMD's notice; FSR 2 only from the Expat-licensed copy bundled in Godot, never from the current SDK; NVIDIA Image Scaling stays concept-only although it is MIT, to keep one rule per vendor; `meshoptimizer` may be a tooling dependency | Yes | Confirmed 2026-11-16; ADR 0007, update of 2026-11-16 | Q-02, X-02 |
 | DL-06 | Zero-dependency rule applies to `@brio-js/core`; tooling packages may have dependencies | Yes; record in ADR 0006 | Confirmed 2026-11-16; ADR 0006, update of 2026-11-16 | M-01 |
 | DL-07 | Package layout: same repository, core stays at the root, `packages/mcp` is a self-contained package folder (own `package.json`, lockfile and CI job, like `showcase/`) that holds server and bridge; no separate devtools package; no root npm workspaces | Yes | Confirmed 2026-11-16; ADR 0006, update of 2026-11-16 | M-01 |
 | DL-08 | Adopt `GAME_LIFECYCLE_PLAN.md` as the current plan and repoint `CLAUDE.md` and `.keystone/identity.md`; work follows branch, `develop`, `main`, and the `tcc` branch is frozen after a last merge of `main` | Yes | Confirmed 2026-11-16; `CLAUDE.md` | None |
-| DL-09 | Default ECS capacity and whether dense 3D scenes use one entity per static prop or an instanced static batch | Keep 4096 as default, document the cost per slot, and add static instanced batches that do not consume one slot per prop | Open | R-08 |
-| DL-10 | Scene documents as an optional authoring format (code stays first-class) | Optional; required only by the MCP authoring tools | Open | C-06, M-05 |
-| DL-11 | Virtual and mixed reality through WebXR as a separate runtime package, `@brio-js/xr` in `packages/xr` (same layout as DL-07), with zero runtime dependencies and only general-purpose hooks in core (frame driver, external views, external presentation target, input sources, listener pose) | Decide after phases 0 to 3 of [`XR_STUDY_PLAN.md`](../plans/XR_STUDY_PLAN.md), which measure the device and list the core changes; requested by the maintainer on 2026-12-08 | Open | V-01 onward |
+| DL-09 | Default ECS capacity and whether dense 3D scenes use one entity per static prop or an instanced static batch | Keep 4096 as default, document the cost per slot, and add static instanced batches that do not consume one slot per prop | Confirmed 2026-12-15 | R-08 |
+| DL-10 | Scene documents as an optional authoring format (code stays first-class) | Optional; required only by the MCP authoring tools | Confirmed 2026-12-15 | C-06, M-05 |
+| DL-11 | Virtual and mixed reality through WebXR as a separate runtime package, `@brio-js/xr` in `packages/xr` (same layout as DL-07), with zero runtime dependencies and only general-purpose hooks in core (frame driver, external views, external presentation target, input sources, listener pose) | Decide after phases 0 to 3 of [`XR_STUDY_PLAN.md`](../plans/XR_STUDY_PLAN.md), which measure the device and list the core changes; requested by the maintainer on 2026-12-08 | Confirmed 2026-12-15: a separate package, `@brio-js/xr`. The core hooks and the go-ahead for V-01 come from the report after phase 3 | V-01 onward |
 
 ## 9. Third-party sources for the new areas
 
@@ -322,7 +322,7 @@ A React renderer that targets canvas widgets, so one component tree could drive 
 
 ## 11. Sources
 
-Engine documents: [`ENGINE_COMPLETION_STUDY.md`](./ENGINE_COMPLETION_STUDY.md), [`ENGINE_COMPLETION_PLAN.md`](../plans/ENGINE_COMPLETION_PLAN.md), [`TCC_FINAL_SPRINT.md`](../plans/TCC_FINAL_SPRINT.md), [`PERFORMANCE_FOLLOWUPS.md`](../plans/PERFORMANCE_FOLLOWUPS.md), [`MCP_GAME_AUTHORING.md`](./MCP_GAME_AUTHORING.md), ADRs 0001 to 0008.
+Engine documents: [`ENGINE_COMPLETION_STUDY.md`](./ENGINE_COMPLETION_STUDY.md), [`ENGINE_COMPLETION_PLAN.md`](../plans/ENGINE_COMPLETION_PLAN.md), `TCC_FINAL_SPRINT.md` (on the `tcc` branch), [`PERFORMANCE_FOLLOWUPS.md`](../plans/PERFORMANCE_FOLLOWUPS.md), [`MCP_GAME_AUTHORING.md`](./MCP_GAME_AUTHORING.md), ADRs 0001 to 0008.
 
 Web pages read on 2026-11-15:
 

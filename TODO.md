@@ -2,7 +2,8 @@
 
 This file consolidates every feature, bug fix, architectural refactor and performance improvement mapped during the project's technical audit.
 
-`docs/ROADMAP.md` is the user-facing summary; this file is the detailed engineering checklist.
+`docs/ROADMAP.md` is the user-facing summary. This file is kept as history: open items are tracked by the work packages of
+`docs/plans/GAME_LIFECYCLE_PLAN.md`, and an unchecked box here is not a commitment.
 
 > Legend: `[ ]` Pending | `[x]` Done
 
@@ -86,7 +87,7 @@ This file consolidates every feature, bug fix, architectural refactor and perfor
 - [x] Implement an automatic backend selector following the priority cascade: `WebGPU -> WebGL2 -> WebGL1 -> Canvas2D`
 - [ ] Implement `WebGPURenderer` (2D sprite batching pipeline and 3D mesh and basic lighting pipeline) _(today the cascade falls to `webgl2` because only implemented backends are selected; see `docs/architecture/RENDERING_STUDY_THREEJS.md` section 1 and item 8.1)_
 - [ ] Implement `WebGL2Renderer` (instanced drawing via VAOs and Uniform Buffer Objects for 2D and 3D) _(partial as of 2026-10-20: `WebGL2Backend` covers 3D meshes with VAOs and textures; instancing, UBOs and the 2D pipeline are missing)_
-- [ ] Implement `WebGL1Renderer` (dynamic quad/mesh batching for legacy GPUs)
+- [-] Implement `WebGL1Renderer`: not planned (decision DL-03, ADR 0001 update of 2026-12-15)
 - [x] Refactor `Canvas2DRenderer` (support for `OffscreenCanvasRenderingContext2D`, multi-layer caching and a lightweight **software 3D projector/rasterizer** with the _Painter's Algorithm_ as a fallback for 3D scenes on machines without WebGL)
 
 ---
@@ -206,7 +207,7 @@ This file consolidates every feature, bug fix, architectural refactor and perfor
 - [ ] `WebGPUBackend` (hand-written WGSL with per-feature variants, pipeline cache with `createRenderPipelineAsync`, bind groups by update frequency: frame/material/object, mipmaps via render passes, timestamp queries); register it in the cascade
 - [x] Cascade with a real fallback: if `init()` of the chosen backend fails (e.g. `requestAdapter()` returns `null`), try the **next** one in the cascade (`webgpu -> webgl2 -> webgl1 -> canvas2d`), not `canvas2d` directly
 - [ ] Common `GpuResourceCache` layer / render list shared between `WebGL2Backend` and `WebGPUBackend` (equivalent to three.js `src/renderers/common`): sorting, culling and feature keys written once
-- [ ] `WebGL1Backend` (no native VAO: `OES_vertex_array_object`; Uint32 indices via `OES_element_index_uint`; no native sRGB: `EXT_sRGB` or conversion in the shader)
+- [-] `WebGL1Backend`, not planned (DL-03) (no native VAO: `OES_vertex_array_object`; Uint32 indices via `OES_element_index_uint`; no native sRGB: `EXT_sRGB` or conversion in the shader)
 - [x] Per-object frustum culling in the 3D passes (`BrioCamera3D` already has sphere culling; a bounding sphere in `BrioMesh` and its use in `BrioCompositor.#render3DPasses` are missing) _(done in v0.2: bounding spheres cached per mesh in `BrioCompositor`)_
 - [ ] 2D pipeline on the GPU: sprite batching (atlas + dynamic quad buffer), so the 2D layers also move off Canvas2D; keep `Canvas2D` as the fallback
 - [ ] Instancing (`BrioObject3D`s with the same mesh/material in one draw) and static mesh batching

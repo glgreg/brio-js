@@ -9,8 +9,7 @@ particles, interface in two tiers with a React package, positional audio, physic
 [`MCP_PACKAGE_PLAN.md`](./plans/MCP_PACKAGE_PLAN.md) plans the `@brio-js/mcp` package, and
 [`XR_STUDY_PLAN.md`](./plans/XR_STUDY_PLAN.md) plans the study of WebXR as a separate `@brio-js/xr` package. The design of the earlier work
 packages it cites is in [`docs/plans/ENGINE_COMPLETION_PLAN.md`](./plans/ENGINE_COMPLETION_PLAN.md), with its evidence in
-[`ENGINE_COMPLETION_STUDY.md`](./architecture/ENGINE_COMPLETION_STUDY.md). The TCC sprint
-([`TCC_FINAL_SPRINT.md`](./plans/TCC_FINAL_SPRINT.md)) is closed. The older
+[`ENGINE_COMPLETION_STUDY.md`](./architecture/ENGINE_COMPLETION_STUDY.md). The older
 engineering checklist lives in [`TODO.md`](../TODO.md); architecture decisions are in
 [`docs/adr/`](./adr/).
 

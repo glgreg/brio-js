@@ -133,13 +133,13 @@ Each phase lists its questions, method and output. Spike code lives on throwaway
 ### Phase 10: write-up
 
 - `docs/architecture/XR_STUDY.md`: findings of phases 0 to 9, with sources.
-- ADR 0009 for the module shape and the core hooks, recording DL-11.
+- ADR 0009 for the module shape and the core hooks. DL-11 confirmed the separate package on 2026-12-15.
 - Track V in `GAME_LIFECYCLE_PLAN.md` with confirmed packages, replacing the draft of section 6.
 - A stone `xr` in `packages/xr` when code exists; glossary terms (XR Session, View, Reference Space, Input Source, Locomotion).
 
 ## 6. Draft work packages (replaced by the study)
 
-Listed to show the expected size and dependencies. None of them starts before DL-11 is Confirmed.
+Listed to show the expected size and dependencies. None of them starts before the phase 3 report sets the core hooks.
 
 | Package | Content | Depends on |
 | --- | --- | --- |
