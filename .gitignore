@@ -26,9 +26,6 @@ test-results/
 benchmarks/results/
 benchmarks/.bundle-out/
 
-# local academic notes
-docs/tcc/
-
 # local visual validation screenshots
 proofs/
 

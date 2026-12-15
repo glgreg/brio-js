@@ -46,7 +46,11 @@ export interface RenderPassParameters {
 }
 
 /**
- * Supported rendering backend identifiers in priority order (`webgpu -> webgl2 -> webgl1 -> canvas2d`).
+ * Rendering backend identifiers. The automatic cascade is `webgpu -> webgl2 -> canvas2d` (ADR-0001).
+ *
+ * `"webgl1"` is deprecated and will be removed in 1.0: BrioJS has no WebGL1 backend and does not plan one (decision
+ * DL-03). It is never chosen by `"auto"`; a backend registered for it with `BrioRenderer.registerBackend()` is used
+ * only when asked for explicitly.
  */
 export type RenderBackendType = "webgpu" | "webgl2" | "webgl1" | "canvas2d";
 

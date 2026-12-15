@@ -5,7 +5,7 @@ import { Quat } from "./quat";
 
 /**
  * Column-major 4x4 transformation matrix stored as a contiguous 16-element `Float32Array`.
- * The memory layout uploads as-is to WebGL2, WebGL1 and WebGPU uniform buffers and feeds the
+ * The memory layout uploads as-is to WebGL2 and WebGPU uniform buffers and feeds the
  * Software 3D Projector.
  *
  * Projection helpers follow two depth conventions: `perspective` and `orthographic` map view depth

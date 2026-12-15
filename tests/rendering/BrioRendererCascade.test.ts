@@ -90,8 +90,19 @@ describe("BrioRenderer cascade fallback", () => {
             errors.push(e),
         );
 
-        expect(backend?.backendType).toBe("webgl1");
+        expect(backend?.backendType).toBe("canvas2d");
         expect(errors).toEqual([boom, undefined]);
+        expect(log).not.toContain("init:webgl1");
+    });
+
+    it("uses a registered webgl1 backend only when it is asked for explicitly", async () => {
+        vi.spyOn(PlatformAdapter, "detectCapabilities").mockReturnValue(GPU_CAPS);
+        const log: string[] = [];
+        BrioRenderer.registerBackend("webgl1", () => fakeBackend("webgl1", true, log));
+
+        expect(BrioRenderer.backendCandidates("auto")).not.toContain("webgl1");
+        const backend = await BrioRenderer.initBackend(surface2D(), "webgl1");
+        expect(backend?.backendType).toBe("webgl1");
     });
 
     it("ends on the real Canvas2DBackend when every GPU backend fails", async () => {
