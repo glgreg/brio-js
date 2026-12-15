@@ -31,6 +31,25 @@ Follow-ups for files this branch did not touch: `BrioGame.end()` still calls the
 (`src/game/BrioGame.ts:3125-3127`) and the `game.translate()` example uses `camera.pos`
 (`src/game/BrioGame.ts:3396`); both should switch to the new names.
 
+## 1a. Decided and applied on 2026-12-15
+
+The maintainer decided these items; the branch `refactor/api-consistency` applies them.
+
+| Item | Outcome |
+| --- | --- |
+| N1 | `createCheckpoint` / `restoreCheckpoint` on `BrioGame`; the `CheckPoint` spelling stays as `@deprecated` aliases until 1.0. |
+| N9 | `BrioTextReveal.isFinished` (renamed, unreleased). |
+| N11 | `BrioVirtualStickOptions.deadzone` (renamed, unreleased). |
+| N13 | Kept as two ideas: `maxVoices` is a per-sound cap, the voice budget is mixer-wide (glossary term); the TSDoc says so. |
+| U1 | `saveDelay` is in seconds (unreleased). The released millisecond APIs stay; `timedAnimation` / `wait` are deprecated. |
+| U2 | **Not applied.** The cone angles keep the Web Audio `PannerNode` convention (full angles in degrees), because users who know that API expect it. Rule: follow an established platform API or engine convention, and convert inside the engine when needed, unless that convention is itself the odd one out among engines. |
+| L3 | The typed events of `BrioDialogue` stay, as an exception recorded in ADR 0008: the game owns the runner and the events drive game code; interfaces use the published store and requests. |
+| E1 | `BrioModelLimitError`; `ModelLimitError` is a `@deprecated` alias of the same class. |
+| X2 | Prefix rule written into `.keystone/standards.md`. |
+| X3 | The default object reaches every value export, keyed without the prefix, and is `@deprecated` (removed in 1.0); `tests/base/DefaultExport.test.ts` keeps it in step. |
+| X6 | `typedoc.json` excludes internals and names `VisualSlotOwner` and `TransformNode3D` as intentionally not exported; TypeDoc runs without warnings. |
+| X7 | `BrioVirtualControl` exported as a type. |
+
 ## 2. Naming
 
 | # | Inconsistency | Where | Proposed standard | Breaking? |

@@ -104,12 +104,12 @@ describe("BrioScene lifecycle unified with BrioGame", () => {
         game.addScene(level);
         await game.ready();
 
-        game.createCheckPoint();
+        game.createCheckpoint();
         hero.transform.position = { x: 50, y: 50 };
         enemy.transform.position = { x: 70, y: 70 };
         level.addObject2D(new BrioObject2D("obj_late", "", 1));
 
-        expect(game.restoreCheckPoint()).toBe(true);
+        expect(game.restoreCheckpoint()).toBe(true);
         expect(hero.transform.position.x).toBe(1);
         expect(enemy.transform.position.x).toBe(5);
         expect(level.objects2D.has("obj_late")).toBe(false);
@@ -127,12 +127,12 @@ describe("BrioScene lifecycle unified with BrioGame", () => {
         marker.transform.position = { x: 3, y: 3 };
         game.addScene(a).addScene(b);
 
-        game.createCheckPoint();
+        game.createCheckpoint();
         marker.transform.position = { x: 9, y: 9 };
         game.setScene("b");
         expect(game.activeScene).toBe(b);
 
-        game.restoreCheckPoint();
+        game.restoreCheckpoint();
         expect(game.activeScene).toBe(a);
         expect(a.isPaused).toBe(false);
         expect(b.isPaused).toBe(true);

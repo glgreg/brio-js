@@ -234,12 +234,12 @@ describe("Positional sounds in checkpoints", () => {
         const engine = game.audio.playOn(car, "aud_engine", { loop: true, volume: 0.7 });
 
         ctx().currentTime = 4;
-        game.createCheckPoint();
+        game.createCheckpoint();
         ctx().currentTime = 6;
         engine.stop();
         const horn = game.audio.playAt("aud_horn", { x: 10, y: 10 });
 
-        game.restoreCheckPoint();
+        game.restoreCheckpoint();
         expect(horn.isPlaying).toBe(false);
         expect(game.audio.emitters).toHaveLength(1);
         const restored = game.audio.emitters[0];

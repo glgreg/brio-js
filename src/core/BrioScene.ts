@@ -77,7 +77,7 @@ export interface BrioSceneState {
  * A scene follows the same lifecycle as `BrioGame`: `preload()` declares its assets and `load()` its initial
  * content. Both run when `BrioGame` first activates the scene (`addScene` / `setScene`); the state right after
  * `load()` is what `restart()` returns to. While active, the scene also takes part in
- * `game.createCheckPoint()`, `game.restoreCheckPoint()`, and `game.restart()`.
+ * `game.createCheckpoint()`, `game.restoreCheckpoint()`, and `game.restart()`.
  *
  * @example
  * ```ts

@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { OBJLoader } from "../../src/assets/loaders/OBJLoader";
-import { configureModelLoaderLimits, ModelLimitError } from "../../src/assets/loaders/limits";
+import { configureModelLoaderLimits, BrioModelLimitError } from "../../src/assets/loaders/limits";
 import { GLBLoader } from "../../src/assets/loaders/GLBLoader";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { packBuffers } from "../helpers/glb";
@@ -129,7 +129,7 @@ describe("Model loader correctness", () => {
         configureModelLoaderLimits({ maxAccessorComponents: 30 });
         const faces = new Array(20).fill("f 1 2 3").join("\n");
         const obj = `v 0 0 0\nv 1 0 0\nv 0 1 0\n${faces}`;
-        expect(() => BrioMesh.fromOBJ("m", obj)).toThrow(ModelLimitError);
+        expect(() => BrioMesh.fromOBJ("m", obj)).toThrow(BrioModelLimitError);
         expect(() => OBJLoader.parse(obj, undefined, "m")).toThrow(/indices/);
 
         // Within the limit the same file loads

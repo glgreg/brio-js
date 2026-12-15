@@ -161,7 +161,7 @@ describe("BrioStateStore persistence", () => {
         const settings = state.define("settings", {
             tier: "local",
             defaults: { music: 0.8, sfx: 1, lang: "en" },
-            saveDelay: 100,
+            saveDelay: 0.1,
         });
         const write = vi.spyOn(BrioStorage.local, "set");
         settings.set("music", 0.5);
@@ -268,7 +268,7 @@ describe("BrioStateStore persistence", () => {
         const settings = state.define("settings", {
             tier: "local",
             defaults: { music: 1 },
-            saveDelay: 60_000,
+            saveDelay: 60,
         });
         settings.set("music", 0.3);
         expect(BrioStorage.local.get("state:settings")).toBeUndefined();

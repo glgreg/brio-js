@@ -4,7 +4,7 @@ import { GLTFLoader } from "../../src/assets/loaders/GLTFLoader";
 import { OBJLoader } from "../../src/assets/loaders/OBJLoader";
 import {
     configureModelLoaderLimits,
-    ModelLimitError,
+    BrioModelLimitError,
     readImageDimensions,
 } from "../../src/assets/loaders/limits";
 import { buildGLB, packBuffers } from "../helpers/glb";
@@ -57,7 +57,7 @@ describe("Model loader resource limits", () => {
         const { json, bin } = triangleDoc();
         json.accessors[0].count = 2 ** 30;
         expect(() => extractGLTFAccessor(json, bin.buffer as ArrayBuffer, 0)).toThrow(
-            ModelLimitError,
+            BrioModelLimitError,
         );
     });
 
@@ -121,7 +121,7 @@ describe("Model loader resource limits", () => {
     it("enforces the file size limit on GLB, glTF JSON and OBJ text", () => {
         const { json, bin } = triangleDoc();
         configureModelLoaderLimits({ maxFileBytes: 64, maxJsonBytes: 16 });
-        expect(() => GLBLoader.parse(buildGLB(json, bin), "m")).toThrow(ModelLimitError);
+        expect(() => GLBLoader.parse(buildGLB(json, bin), "m")).toThrow(BrioModelLimitError);
         expect(() => GLTFLoader.parse(JSON.stringify(json), [], "m")).toThrow(/glTF JSON/);
         expect(() => OBJLoader.parse("v 0 0 0\n".repeat(20), undefined, "m")).toThrow(/OBJ text/);
     });

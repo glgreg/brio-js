@@ -4,7 +4,7 @@ import {
     extractGLTFAccessor,
     extractGLTFAccessorAsFloat,
 } from "../../src/assets/loaders/GLBLoader";
-import { ModelLimitError } from "../../src/assets/loaders/limits";
+import { BrioModelLimitError } from "../../src/assets/loaders/limits";
 import { buildGLB, packBuffers } from "../helpers/glb";
 
 /** One-accessor document over `data`, with optional accessor fields. */
@@ -132,11 +132,11 @@ describe("glTF accessor decoding (A-01, D-02)", () => {
         const outOfRange = structuredClone(json);
         (outOfRange.accessors[0] as any).count = 2;
         (outOfRange.accessors[0] as any).sparse.count = 2;
-        expect(() => extractGLTFAccessor(outOfRange, buffer, 0)).toThrow(ModelLimitError);
+        expect(() => extractGLTFAccessor(outOfRange, buffer, 0)).toThrow(BrioModelLimitError);
 
         const tooMany = structuredClone(json);
         (tooMany.accessors[0] as any).sparse.count = 4;
-        expect(() => extractGLTFAccessor(tooMany, buffer, 0)).toThrow(ModelLimitError);
+        expect(() => extractGLTFAccessor(tooMany, buffer, 0)).toThrow(BrioModelLimitError);
     });
 });
 

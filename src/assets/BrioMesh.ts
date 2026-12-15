@@ -433,7 +433,7 @@ export class BrioMesh {
      * @param name Unique mesh identifier
      * @param objSource Raw `.obj` file text content
      * @returns Parsed `BrioMesh`
-     * @throws {ModelLimitError} When the text or the decoded geometry exceeds `ModelLoaderLimits`
+     * @throws {BrioModelLimitError} When the text or the decoded geometry exceeds `ModelLoaderLimits`
      * @example
      * ```ts
      * const mesh = BrioMesh.fromOBJ("mesh_pyramid", objFileContent);

@@ -10,7 +10,7 @@ import {
     assertByteLimit,
     fetchLimited,
     getModelLoaderLimits,
-    ModelLimitError,
+    BrioModelLimitError,
     readImageDimensions,
 } from "./limits";
 
@@ -172,7 +172,7 @@ function decodeBase64(base64: string): Uint8Array {
  * @param uri Buffer or image URI
  * @param label Description used in limit errors
  * @returns Decoded bytes, or `undefined` when `uri` is not a base64 `data:` URI
- * @throws {ModelLimitError} When the payload exceeds `maxFileBytes`
+ * @throws {BrioModelLimitError} When the payload exceeds `maxFileBytes`
  * @example
  * ```ts
  * const bytes = decodeGLTFDataUri("data:application/octet-stream;base64,AAAA");
@@ -256,7 +256,7 @@ export async function fetchGLTFExternalBuffers(
 /**
  * Returns the buffer a glTF `bufferView` points at (`bufferView.buffer`, defaulting to 0).
  *
- * @throws {ModelLimitError} When the index is invalid or that buffer was not provided
+ * @throws {BrioModelLimitError} When the index is invalid or that buffer was not provided
  */
 function bufferForView(
     buffers: GLTFBinaryBuffers,
@@ -268,7 +268,7 @@ function bufferForView(
     if (Array.isArray(buffers)) buffer = (buffers as readonly ArrayBuffer[])[index];
     else if (index === 0) buffer = buffers as ArrayBuffer;
     if (!Number.isInteger(index) || index < 0 || !buffer) {
-        throw new ModelLimitError(
+        throw new BrioModelLimitError(
             `glTF bufferView ${viewIndex} references buffer ${index}, which is not available.`,
         );
     }
@@ -295,7 +295,7 @@ function elementLayout(accessorIndex: number, type: unknown, componentType: numb
     const numComponents = TYPE_COMPONENTS[type as string];
     const componentSize = COMPONENT_SIZES[componentType];
     if (numComponents === undefined || componentSize === undefined) {
-        throw new ModelLimitError(
+        throw new BrioModelLimitError(
             `glTF accessor ${accessorIndex} has an unsupported type '${String(type)}' / componentType ${componentType}.`,
         );
     }
@@ -397,7 +397,7 @@ function viewRange(
 ): { buffer: ArrayBuffer; offset: number; length: number; byteStride: number | undefined } {
     const bufferView = json.bufferViews?.[viewIndex as number];
     if (!bufferView) {
-        throw new ModelLimitError(
+        throw new BrioModelLimitError(
             `glTF accessor ${accessorIndex} references a missing bufferView.`,
         );
     }
@@ -411,7 +411,7 @@ function viewRange(
         length < 0 ||
         offset + length > buffer.byteLength
     ) {
-        throw new ModelLimitError(
+        throw new BrioModelLimitError(
             `glTF bufferView ${String(viewIndex)} lies outside its ${buffer.byteLength}-byte buffer.`,
         );
     }
@@ -433,7 +433,7 @@ function decodeAccessor(
 
     const count = accessor.count;
     if (!Number.isInteger(count) || count < 0) {
-        throw new ModelLimitError(
+        throw new BrioModelLimitError(
             `glTF accessor ${accessorIndex} has an invalid count (${count}).`,
         );
     }
@@ -442,7 +442,7 @@ function decodeAccessor(
     const totalElements = count * layout.numComponents;
     const maxComponents = getModelLoaderLimits().maxAccessorComponents;
     if (totalElements > maxComponents) {
-        throw new ModelLimitError(
+        throw new BrioModelLimitError(
             `glTF accessor ${accessorIndex} declares ${totalElements} components, above the limit of ${maxComponents}.`,
         );
     }
@@ -476,7 +476,7 @@ function decodeAccessor(
             !Number.isInteger(accessorOffset) ||
             accessorOffset < 0
         ) {
-            throw new ModelLimitError(
+            throw new BrioModelLimitError(
                 `glTF accessor ${accessorIndex} has an invalid byteStride or byteOffset.`,
             );
         }
@@ -484,7 +484,7 @@ function decodeAccessor(
             count > 0 &&
             accessorOffset + (count - 1) * stride + layout.elementSize > range.length
         ) {
-            throw new ModelLimitError(
+            throw new BrioModelLimitError(
                 `glTF accessor ${accessorIndex} reads past the end of its bufferView.`,
             );
         }
@@ -547,14 +547,14 @@ function applySparse(
 ): void {
     const sparseCount = sparse?.count;
     if (!Number.isInteger(sparseCount) || sparseCount < 1 || sparseCount > accessor.count) {
-        throw new ModelLimitError(
+        throw new BrioModelLimitError(
             `glTF accessor ${accessorIndex} has an invalid sparse count (${String(sparseCount)}).`,
         );
     }
     const indexType = sparse.indices?.componentType;
     const indexSize = indexType === 5121 ? 1 : indexType === 5123 ? 2 : indexType === 5125 ? 4 : 0;
     if (indexSize === 0) {
-        throw new ModelLimitError(
+        throw new BrioModelLimitError(
             `glTF accessor ${accessorIndex} has sparse indices of unsupported componentType ${String(indexType)}.`,
         );
     }
@@ -570,7 +570,7 @@ function applySparse(
         indexOffset + sparseCount * indexSize > indices.length ||
         valueOffset + sparseCount * layout.elementSize > values.length
     ) {
-        throw new ModelLimitError(
+        throw new BrioModelLimitError(
             `glTF accessor ${accessorIndex} has sparse data outside its bufferViews.`,
         );
     }
@@ -585,7 +585,7 @@ function applySparse(
                   ? indexView.getUint16(i * 2, true)
                   : indexView.getUint32(i * 4, true);
         if (target >= accessor.count) {
-            throw new ModelLimitError(
+            throw new BrioModelLimitError(
                 `glTF accessor ${accessorIndex} has a sparse index (${target}) past its ${accessor.count} elements.`,
             );
         }
@@ -863,19 +863,19 @@ function isIndex(value: unknown, length: number): value is number {
  * also defeats cyclic files); a skinned mesh node's transform is ignored, so it becomes a root with an identity
  * transform and its children keep their place under its source parent, carrying its local transform.
  *
- * @throws {ModelLimitError} When nodes, skins, joints or the tree depth exceed `ModelLoaderLimits`
+ * @throws {BrioModelLimitError} When nodes, skins, joints or the tree depth exceed `ModelLoaderLimits`
  */
 function collectSceneNodes(doc: GLTFDocument, warnings: string[]): SceneNodeRecord[] {
     const nodes: GLTFNode[] = Array.isArray(doc.nodes) ? doc.nodes : [];
     const limits = getModelLoaderLimits();
     if (nodes.length > limits.maxNodes) {
-        throw new ModelLimitError(
+        throw new BrioModelLimitError(
             `glTF document has ${nodes.length} nodes, above the limit of ${limits.maxNodes}.`,
         );
     }
     const skins = Array.isArray(doc.skins) ? doc.skins : [];
     if (skins.length > limits.maxSkins) {
-        throw new ModelLimitError(
+        throw new BrioModelLimitError(
             `glTF document has ${skins.length} skins, above the limit of ${limits.maxSkins}.`,
         );
     }
@@ -883,7 +883,7 @@ function collectSceneNodes(doc: GLTFDocument, warnings: string[]): SceneNodeReco
     for (let i = 0; i < skins.length; i++) {
         const list = Array.isArray(skins[i]?.joints) ? skins[i].joints! : [];
         if (list.length > limits.maxJoints) {
-            throw new ModelLimitError(
+            throw new BrioModelLimitError(
                 `glTF skin ${i} has ${list.length} joints, above the limit of ${limits.maxJoints}.`,
             );
         }
@@ -922,7 +922,7 @@ function collectSceneNodes(doc: GLTFDocument, warnings: string[]): SceneNodeReco
             return;
         }
         if (depth > limits.maxNodeDepth) {
-            throw new ModelLimitError(
+            throw new BrioModelLimitError(
                 `glTF node hierarchy is deeper than the limit of ${limits.maxNodeDepth}.`,
             );
         }
@@ -1063,7 +1063,7 @@ export class GLBLoader {
         const limits = getModelLoaderLimits();
         assertByteLimit("GLB file", buffer.byteLength, limits.maxFileBytes);
         if (buffer.byteLength < 12) {
-            throw new ModelLimitError(
+            throw new BrioModelLimitError(
                 `GLB file is only ${buffer.byteLength} bytes; the header needs 12.`,
             );
         }
@@ -1101,7 +1101,7 @@ export class GLBLoader {
             const chunkType = view.getUint32(byteOffset + 4, true);
             const chunkDataStart = byteOffset + 8;
             if (chunkDataStart + chunkLength > totalLength) {
-                throw new ModelLimitError(
+                throw new BrioModelLimitError(
                     `GLB chunk at byte ${byteOffset} declares ${chunkLength} bytes, past the end of the container.`,
                 );
             }
@@ -1152,7 +1152,7 @@ export class GLBLoader {
      * @param modelName Model identifier, prefixed to every mesh and material name (`"<model>/<name>"`)
      * @param options Loading options (`bake`)
      * @returns Decoded `ParsedModelData`, with the scene tree in `nodes` unless `bake` is set
-     * @throws {ModelLimitError} When the document exceeds `ModelLoaderLimits`
+     * @throws {BrioModelLimitError} When the document exceeds `ModelLoaderLimits`
      */
     public static extractModelData(
         json: unknown,
@@ -1464,7 +1464,7 @@ export class GLBLoader {
                 const size = readImageDimensions(bytes);
                 const maxSize = getModelLoaderLimits().maxImageDimension;
                 if (size && (size.width > maxSize || size.height > maxSize)) {
-                    throw new ModelLimitError(
+                    throw new BrioModelLimitError(
                         `image is ${size.width}x${size.height}, above the ${maxSize}px limit`,
                     );
                 }

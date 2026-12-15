@@ -8,6 +8,10 @@ export class BrioUtils {
     /**
      * Repeatedly invokes `callbackFn` on every animation frame until `animationDuration` (in milliseconds) elapses.
      *
+     * @deprecated Runs on `requestAnimationFrame` and `setTimeout`, so it ignores `game.pause()`, `game.step()` and
+     * replays, and takes milliseconds. Use `game.timer.every(seconds, callback)` or `game.timer.tween(...)`, which
+     * follow game time. Removed in 1.0.
+     *
      * @param callbackFn Callback executed on each frame while the animation is active
      * @param animationDuration Duration in milliseconds before the loop automatically stops
      * @returns A function that can be called to cancel the animation loop early
@@ -45,6 +49,9 @@ export class BrioUtils {
 
     /**
      * Executes `callbackFn` once after `timeInMilliseconds` has elapsed.
+     *
+     * @deprecated Runs on `setTimeout`, so it ignores `game.pause()`, `game.step()` and replays, and takes
+     * milliseconds. Use `game.timer.after(seconds, callback)`, which follows game time. Removed in 1.0.
      *
      * @param callbackFn Callback invoked after the delay
      * @param timeInMilliseconds Delay duration in milliseconds

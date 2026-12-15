@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { GLBLoader } from "../../src/assets/loaders/GLBLoader";
-import { configureModelLoaderLimits, ModelLimitError } from "../../src/assets/loaders/limits";
+import { configureModelLoaderLimits, BrioModelLimitError } from "../../src/assets/loaders/limits";
 import { BrioModel } from "../../src/assets/BrioModel";
 import { BrioMaterial } from "../../src/assets/BrioMaterial";
 import { BrioCamera3D } from "../../src/cameras/BrioCamera3D";
@@ -293,7 +293,7 @@ describe("glTF scene tree (A-02)", () => {
 
     it("enforces the node, skin and joint limits", () => {
         configureModelLoaderLimits({ maxNodes: 1 });
-        expect(() => parse([{ mesh: 0 }, {}])).toThrow(ModelLimitError);
+        expect(() => parse([{ mesh: 0 }, {}])).toThrow(BrioModelLimitError);
         configureModelLoaderLimits();
         configureModelLoaderLimits({ maxSkins: 1 });
         expect(() => parse([{ mesh: 0 }], { skins: [{ joints: [] }, { joints: [] }] })).toThrow(

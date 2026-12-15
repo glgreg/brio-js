@@ -1,3 +1,4 @@
+import { BrioConsole } from "../debugging/BrioConsole";
 import { BrioMaterial } from "../assets/BrioMaterial";
 import { packStateKey, RenderList, type RenderItem } from "./gpu/RenderList";
 import { BrioMesh } from "../assets/BrioMesh";
@@ -1512,7 +1513,8 @@ export class WebGL2Backend implements RenderBackend {
             program = this.#linkProgram(gl, features, shader);
         } catch (err) {
             this.#failedPrograms.add(key);
-            console.error(
+            BrioConsole.report(
+                "error",
                 shader
                     ? `BrioJS WebGL2Backend: BrioShader '${shader.name}' failed to compile; its materials use the built-in shader. In the driver message, line numbers of source 1 are lines of the hook.`
                     : `BrioJS WebGL2Backend: shader program (features ${features}) failed; its meshes are drawn with the magenta error material.`,
@@ -1548,7 +1550,8 @@ export class WebGL2Backend implements RenderBackend {
             return this.#errorProgram;
         } catch (err) {
             this.#errorProgram = false;
-            console.error(
+            BrioConsole.report(
+                "error",
                 "BrioJS WebGL2Backend: the error material failed too; meshes of failed programs are not drawn.",
                 err,
             );
@@ -1732,7 +1735,8 @@ export class WebGL2Backend implements RenderBackend {
                     uWorld: gl.getUniformLocation(program, "uWorld"),
                 };
             } catch (err) {
-                console.error(
+                BrioConsole.report(
+                    "error",
                     "BrioJS WebGL2Backend: shadow depth program failed; shadows are off.",
                     err,
                 );
@@ -1765,7 +1769,8 @@ export class WebGL2Backend implements RenderBackend {
         this.#shadowFramebuffer = framebuffer;
         this.#shadowResolution = resolution;
         if (!complete) {
-            console.error(
+            BrioConsole.report(
+                "error",
                 "BrioJS WebGL2Backend: the shadow framebuffer is incomplete; shadows are off.",
             );
             this.#shadowLight = -1;

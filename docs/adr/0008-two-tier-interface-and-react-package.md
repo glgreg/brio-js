@@ -15,7 +15,7 @@ BrioJS offers two ways to build a game interface, and both read and write the ga
 Rules that keep the contract small:
 
 - The interface never holds a reference to an engine object, a transform or an ECS buffer. It sees store snapshots and notices, and it speaks through requests.
-- There is no general event emitter on engine objects for interfaces to subscribe to. Collision listeners, `onError` and `onLoadProgress` keep their existing roles.
+- There is no general event emitter on engine objects for interfaces to subscribe to. Collision listeners, `onError` and `onLoadProgress` keep their existing roles, and so do the typed events of `BrioDialogue` (`on("node" | "line" | "choices" | "end")`): the runner is a plain object the game creates and owns, and its events drive game code such as a canvas text box. Interfaces read a dialogue through its published store and choose through requests (decision of 2026-12-15, review item L3).
 - Requests are recorded and replayed with input (package X-05 of the lifecycle plan), so a run driven through menus stays reproducible.
 - Interface controls that are gameplay input (a virtual stick, a jump button) feed `BrioInputMap` actions, not requests.
 

@@ -62,10 +62,12 @@ import { BrioRandom as Random } from "./math/BrioRandom";
 import {
     configureModelLoaderLimits,
     getModelLoaderLimits,
+    BrioModelLimitError,
     ModelLimitError,
 } from "./assets/loaders/limits";
 import { BrioCollision as Collision } from "./math/BrioCollision";
 import { BrioSaveFileError } from "./storage/BrioSaveFile";
+import { BrioProfiler } from "./debugging/BrioProfiler";
 import { BrioRigidBody as RigidBody } from "./physics/BrioRigidBody";
 import { BrioCharacterBody2D, BrioCharacterBody3D } from "./physics/BrioCharacterBody";
 import { SpatialHash2D } from "./physics/SpatialHash2D";
@@ -160,6 +162,7 @@ export type {
 } from "./ui/BrioUI";
 export type { BrioDOMRootOptions } from "./ui/BrioDOMRoot";
 export type {
+    BrioVirtualControl,
     BrioVirtualControlOptions,
     BrioVirtualControlVisibility,
     BrioVirtualStickOptions,
@@ -348,7 +351,6 @@ export type {
     DebugRenderProperties,
     DebugStatsProperties,
 } from "./debugging/BrioDebugger";
-export { BrioProfiler } from "./debugging/BrioProfiler";
 export type { BrioProfileSection, BrioSystemTiming } from "./debugging/BrioProfiler";
 export type {
     AnyCSSString,
@@ -434,6 +436,7 @@ export {
     Random as BrioRandom,
     configureModelLoaderLimits,
     getModelLoaderLimits,
+    BrioModelLimitError,
     ModelLimitError,
     Collision as BrioCollision,
     RigidBody as BrioRigidBody,
@@ -458,6 +461,7 @@ export {
     WebGL2Backend,
     Console as BrioConsole,
     Debugger as BrioDebugger,
+    BrioProfiler,
     BrioVec2,
     Vector2,
     BrioVec3,
@@ -469,9 +473,12 @@ export {
 };
 
 /**
- * Default namespace object bundling all core BrioJS classes and math utilities.
- * Individual named imports (`import { BrioGame, BrioObject2D } from "@brio-js/core"`) are recommended for optimal
- * tree-shaking.
+ * Default namespace object bundling every value export of BrioJS, keyed by its name without the `Brio` prefix
+ * (`Brio.Game` is `BrioGame`). `tests/base/DefaultExport.test.ts` keeps it in step with the named exports.
+ *
+ * @deprecated Use named imports (`import { BrioGame, BrioObject2D } from "@brio-js/core"`), which tree-shake. The
+ * default object keeps every export in the bundle and is removed in 1.0. The prefixed keys `BrioAssetIdTable`,
+ * `BrioVec2`, `BrioVec3` and `BrioQuat` are deprecated as well: use `AssetIdTable`, `Vec2`, `Vec3` and `Quat`.
  */
 const Brio = {
     Game,
@@ -539,6 +546,7 @@ const Brio = {
     DirtyFlag,
     StorageLayoutFlag,
     VisualFlag,
+    AssetIdTable: BrioAssetIdTable,
     BrioAssetIdTable,
     Serializer,
     Storage,
@@ -548,14 +556,31 @@ const Brio = {
     WebGL2Backend,
     Console,
     Debugger,
+    Profiler: BrioProfiler,
+    Vec2: BrioVec2,
     BrioVec2,
     Vector2,
+    Vec3: BrioVec3,
     BrioVec3,
     Vector3,
+    Quat: BrioQuat,
     BrioQuat,
     Quaternion,
     Matrix4,
     Math,
+    DEFAULT_LAYER_NAME,
+    TILE_MAP_LIMITS,
+    GAMEPAD_BUTTON_NAMES,
+    MOUSE_BUTTON_NAMES,
+    OrbitControls: BrioOrbitControls,
+    FirstPersonControls: BrioFirstPersonControls,
+    ThirdPersonControls: BrioThirdPersonControls,
+    configureModelLoaderLimits,
+    getModelLoaderLimits,
+    ModelLimitError: BrioModelLimitError,
+    CharacterBody2D: BrioCharacterBody2D,
+    CharacterBody3D: BrioCharacterBody3D,
+    SaveFileError: BrioSaveFileError,
 };
 
 export default Brio;

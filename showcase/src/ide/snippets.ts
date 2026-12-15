@@ -26,7 +26,10 @@ ball.transform.position = { x: 0, y: 1, z: 0 };
     },
     {
         id: "input",
-        label: { en: "Keyboard, gamepad and touch input", pt: "Entrada por teclado, gamepad e toque" },
+        label: {
+            en: "Keyboard, gamepad and touch input",
+            pt: "Entrada por teclado, gamepad e toque",
+        },
         code: `game.useKeyboard();
 game.useGamepad();
 game.input
@@ -89,11 +92,14 @@ tree.transform.position = { x: 2, y: 0, z: -1 };
     },
     {
         id: "checkpoint",
-        label: { en: "Checkpoint and restore the whole game", pt: "Checkpoint e restauração do jogo inteiro" },
+        label: {
+            en: "Checkpoint and restore the whole game",
+            pt: "Checkpoint e restauração do jogo inteiro",
+        },
         code: `// Saves every object, the active scene and the random seed in memory
-game.createCheckPoint();
+game.createCheckpoint();
 // ...later (for example when the player falls), go back to that moment:
-// game.restoreCheckPoint();
+// game.restoreCheckpoint();
 `,
     },
 ];

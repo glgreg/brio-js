@@ -35,7 +35,10 @@ export interface BrioAudioOptions {
     bus?: Exclude<AudioBusName, "master">;
     /** Per-audio volume in `[0, 1]` (defaults to `1`), multiplied by the bus and master volumes. */
     volume?: number;
-    /** Maximum overlapping `play()` voices; the oldest is stopped when exceeded (defaults to `16`). */
+    /**
+     * Cap on this sound's own overlapping `play()` voices; the oldest is stopped when exceeded (defaults to `16`). The
+     * mixer-wide limit on voices with a source node is a different idea, the voice budget (`BrioAudioMixer.voiceBudget`).
+     */
     maxVoices?: number;
     /**
      * Rank of the audio's voices under the mixer's real-voice budget (`BrioAudioMixer.voiceBudget`): a voice of a

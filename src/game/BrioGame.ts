@@ -606,7 +606,7 @@ export class BrioGame {
     // #region - STORAGE-LOGIC
     /** Initial state captured after `load()` for `useSnapshot()` and `restart()`. */
     #initialState?: GameStateCapture;
-    /** State captured via `createCheckPoint()`. */
+    /** State captured via `createCheckpoint()`. */
     #checkpointState?: GameStateCapture;
     /** Save slots (`game.saves`), created on first use. */
     #saves?: BrioSaves;
@@ -1888,7 +1888,8 @@ export class BrioGame {
         this.#lifecycleError = error;
         cancelAnimationFrame(this.#updateFrameId);
         // Always visible, even with game.debugging.console disabled: this is the student's only clue
-        console.error(
+        BrioConsole.report(
+            "error",
             "BrioJS: the game stopped because a frame callback threw an exception.",
             error,
         );
@@ -1919,7 +1920,7 @@ export class BrioGame {
             try {
                 listener(error);
             } catch (listenerError) {
-                console.error("BrioJS: an onError listener threw.", listenerError);
+                BrioConsole.report("error", "BrioJS: an onError listener threw.", listenerError);
             }
         }
     }
@@ -3303,29 +3304,48 @@ export class BrioGame {
      *
      * @example
      * ```ts
-     * game.createCheckPoint();
+     * game.createCheckpoint();
      * ```
      */
-    public createCheckPoint(): void {
+    public createCheckpoint(): void {
         this.#checkpointState = this.#captureState();
     }
 
     /**
-     * Restores all entities and `ECSWorld` state from the most recent checkpoint created via `createCheckPoint()`.
+     * Restores all entities and `ECSWorld` state from the most recent checkpoint created via `createCheckpoint()`.
      * Objects spawned after the checkpoint are unregistered; objects destroyed after it are registered again.
      *
      * @returns `true` if a checkpoint existed and was restored, or `false` otherwise
      * @example
      * ```ts
-     * game.restoreCheckPoint();
+     * game.restoreCheckpoint();
      * ```
      */
-    public restoreCheckPoint(): boolean {
+    public restoreCheckpoint(): boolean {
         if (!this.#checkpointState) {
             return false;
         }
         this.#restoreState(this.#checkpointState);
         return true;
+    }
+
+    /**
+     * Former spelling of `createCheckpoint()`.
+     *
+     * @deprecated Use `createCheckpoint()`. This alias is removed in 1.0.
+     */
+    public createCheckPoint(): void {
+        this.createCheckpoint();
+    }
+
+    /**
+     * Former spelling of `restoreCheckpoint()`.
+     *
+     * @returns `true` if a checkpoint existed and was restored, or `false` otherwise
+     * @deprecated Use `restoreCheckpoint()`. This alias is removed in 1.0.
+     */
+    public restoreCheckPoint(): boolean {
+        return this.restoreCheckpoint();
     }
 
     /**

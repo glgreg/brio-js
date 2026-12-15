@@ -24,17 +24,26 @@ export interface ModelLoaderLimits {
 }
 
 /** Error thrown when a model exceeds a `ModelLoaderLimits` value or references data outside its buffers. */
-export class ModelLimitError extends Error {
+export class BrioModelLimitError extends Error {
     /**
-     * Creates the error with `name` set to `"ModelLimitError"`.
+     * Creates the error with `name` set to `"BrioModelLimitError"`.
      *
      * @param message Description of the exceeded limit
      */
     constructor(message: string) {
         super(message);
-        this.name = "ModelLimitError";
+        this.name = "BrioModelLimitError";
     }
 }
+
+/**
+ * Former name of `BrioModelLimitError`, the same class, so `instanceof` checks keep working.
+ *
+ * @deprecated Use `BrioModelLimitError`. This alias is removed in 1.0.
+ */
+export const ModelLimitError = BrioModelLimitError;
+/** @deprecated Use `BrioModelLimitError`. This alias is removed in 1.0. */
+export type ModelLimitError = BrioModelLimitError;
 
 const DEFAULT_LIMITS: ModelLoaderLimits = {
     maxFileBytes: 256 * 1024 * 1024,
@@ -74,7 +83,7 @@ export function configureModelLoaderLimits(limits?: Partial<ModelLoaderLimits>):
 }
 
 /**
- * Throws a `ModelLimitError` when `byteLength` exceeds `limit`.
+ * Throws a `BrioModelLimitError` when `byteLength` exceeds `limit`.
  *
  * @param what Description used in the error message
  * @param byteLength Size to check
@@ -82,7 +91,9 @@ export function configureModelLoaderLimits(limits?: Partial<ModelLoaderLimits>):
  */
 export function assertByteLimit(what: string, byteLength: number, limit: number): void {
     if (!(byteLength <= limit)) {
-        throw new ModelLimitError(`${what} is ${byteLength} bytes, above the ${limit}-byte limit.`);
+        throw new BrioModelLimitError(
+            `${what} is ${byteLength} bytes, above the ${limit}-byte limit.`,
+        );
     }
 }
 

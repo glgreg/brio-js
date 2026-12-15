@@ -34,6 +34,17 @@
 
 ## 2. Code Conventions
 
+- **Prefix rule** (2026-12-15): every new public class, error class and options or state type of a public class
+  (`BrioGame`, `BrioModelLimitError`, `BrioRigidBodyOptions`) carries the `Brio` prefix, so user code does not
+  collide with engine names (`Game`, `Sprite`, `Timer` are common in games) and the API keeps one voice. Plain data
+  shapes and unions that are not tied to one class (`Vec2`, `CSSColor`, `KeyboardKey`) and engine internals that the
+  "Before 1.0" review of `docs/ROADMAP.md` may stop exporting (`ECSWorld`, `WebGL2Backend`) may stay unprefixed. A
+  rename of a released name keeps the old one as a `@deprecated` alias until 1.0.
+- **Diagnostics**: engine code never calls `console` directly. A message a game's console controls goes through
+  `game.debugging.console` (`out()`, `error()`); a diagnostic that must show even with that console disabled (a frame
+  or listener that threw, a failed shader, an unknown bus, a request without a handler) goes through
+  `BrioConsole.report()`, which `BrioConsole.diagnostics = false` silences. `tests/base/ConsoleRule.test.ts` fails on a
+  direct call.
 - **Naming**: public classes are prefixed `Brio` and use PascalCase; methods and properties use camelCase; asset and
   object identifiers follow `spr_`, `obj_`, `mesh_`, `mat_` style prefixes in examples. Canonical names come from
   `GLOSSARY.md` (`trigger`, never `sensor`; `BrioAtlas`, never `BrioSpriteAtlas`; `BrioConsole`, never `BrioLogger`).

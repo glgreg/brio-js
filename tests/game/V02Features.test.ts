@@ -105,7 +105,7 @@ describe("checkpoints keep the state outside the ECS", () => {
             size: { x: 4, y: 4 },
         });
         hero.tag = "player";
-        game.createCheckPoint();
+        game.createCheckpoint();
 
         hero.sprite = "spr_run";
         hero.transform.flip = { x: true, y: false };
@@ -113,7 +113,7 @@ describe("checkpoints keep the state outside the ECS", () => {
         hero.tag = "ghost";
         hero.collision!.size.x = 99;
         label.text = "Go!";
-        game.restoreCheckPoint();
+        game.restoreCheckpoint();
 
         expect(hero.sprite).toBe("spr_idle");
         expect(hero.transform.flip.x).toBe(false);
@@ -134,11 +134,11 @@ describe("checkpoints keep the state outside the ECS", () => {
         const wing = new BrioObject3D("ship/wing", "mesh_w");
         ship.addChild(wing);
         game.addObject(ship);
-        game.createCheckPoint();
+        game.createCheckpoint();
         ship.mesh = "mesh_b";
         ship.material = "mat_b";
         ship.removeChild(wing);
-        game.restoreCheckPoint();
+        game.restoreCheckpoint();
         expect(ship.mesh).toBe("mesh_a");
         expect(ship.material).toBe("mat_a");
         expect(wing.parent).toBe(ship);
@@ -340,5 +340,14 @@ describe("scene cameras", () => {
         game.addScene(new BrioScene("level").load(() => [camera]));
         await game.ready();
         expect(camera.random).toBe(game.random);
+    });
+});
+
+describe("deprecated checkpoint spelling", () => {
+    it("createCheckPoint and restoreCheckPoint forward to createCheckpoint and restoreCheckpoint", () => {
+        const game = new BrioGame({ width: 10, height: 10, container: container() });
+        expect(game.restoreCheckPoint()).toBe(false);
+        game.createCheckPoint();
+        expect(game.restoreCheckPoint()).toBe(true);
     });
 });

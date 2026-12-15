@@ -158,9 +158,9 @@ describe("BrioGame fixed timestep", () => {
         g1.addCamera(cam);
         expect(cam.random).toBe(g1.random);
 
-        g1.createCheckPoint();
+        g1.createCheckpoint();
         const after = [g1.random.next(), g1.random.next()];
-        g1.restoreCheckPoint();
+        g1.restoreCheckpoint();
         expect([g1.random.next(), g1.random.next()]).toEqual(after);
         expect(BrioSpriteRenderer).toBeDefined();
     });

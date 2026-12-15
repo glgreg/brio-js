@@ -8,6 +8,13 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Added
 
+- `BrioConsole.report(level, message, detail?)` and `BrioConsole.diagnostics`: engine diagnostics that show even with
+  a game's console disabled (a frame or listener that threw, a failed shader, an unknown bus, a request without a
+  handler) now go through one place and can be silenced. No engine file calls `console` directly any more.
+- `BrioModelLimitError`, the prefixed name of the model limit error, and the `BrioVirtualControl` type, the common
+  base of `BrioVirtualStick` and `BrioVirtualButton`.
+- `game.createCheckpoint()` and `game.restoreCheckpoint()`, spelled like `BrioScene` and the glossary.
+- `typedoc.json`: `npm run doc` hides `@internal` members and builds without warnings.
 - Physics in the ECS (P-01, first slice): `object.body = new BrioRigidBody(...)` on a `BrioObject2D` or
   `BrioObject3D` makes the game simulate it in the fixed phase, after `fixedUpdate()`: it integrates gravity, forces
   and friction, pushes the body out of solid colliders with its `restitution`, and shares the push and an impulse
@@ -76,7 +83,7 @@ While the major version is `0`, minor releases may include breaking changes.
   saves and loads its position. With `publish: { game }` it keeps a state store of the current line and options and
   takes `"dialogue.advance"` and `"dialogue.choose"` requests, so the interface does not hold the runner.
   `BrioTextReveal` shows a line over game time (characters per second, pauses after punctuation, `skip()`,
-  `seek()`) into a `BrioText` or a DOM element, and `parseTextMarkup()` reads `[color]`, `[b]`, `[i]` and `[pause]`.
+  `seek()`, `isFinished`) into a `BrioText` or a DOM element, and `parseTextMarkup()` reads `[color]`, `[b]`, `[i]` and `[pause]`.
   New example `examples/2d-visual-novel`.
 - Voice budget and custom buses (S-02): at most `BrioAudioMixer.voiceBudget` (32 by default) sounds play through
   source nodes at once. Over it, the sounds of lowest `priority` (`BrioAudio` option and property, or the emitter
@@ -92,12 +99,13 @@ While the major version is `0`, minor releases may include breaking changes.
 - Interface contract (U-01, ADR 0008): `game.state.define(name, { defaults, tier, version, migrate })` creates a
   state store whose immutable snapshot keeps its identity until a value changes and whose listeners run at most once
   per frame, after `update()` (`subscribe`, `subscribe(key)`, and `subscribeFrame(key)` with the value for per-frame
-  style writes). Stores can persist in `session`, `local`, `db` or `opfs`, with versioned migrations. `game.ui.send()`
+  style writes). Stores can persist in `session`, `local`, `db` or `opfs`, with versioned migrations, writing
+  `saveDelay` seconds after a change. `game.ui.send()`
   queues a request that the game's `onRequest()` handler runs at the start of the next frame (a scene can own a
   handler); `game.ui.notify()` sends a notice to `onNotice()` listeners after the frame. While the game is paused,
   messages are handled at once, so pause menus work. Requests are part of input recordings and replays.
 - `BrioScene.onDestroy(callback)`: runs when the scene is destroyed.
-- Touch controls (U-06): `BrioVirtualStick` and `BrioVirtualButton` put an analog stick (dead zone, optional
+- Touch controls (U-06): `BrioVirtualStick` and `BrioVirtualButton` put an analog stick (`deadzone`, optional
   dynamic origin in a zone) and buttons in a DOM root, multi-touch through pointer capture, shown on touch devices
   by default. They report to `game.input.virtual`, read by `{ device: "virtual", control }` bindings (with `axis` and
   `direction` for stick directions), so they drive the same actions as keys and gamepads and are recorded and
@@ -241,6 +249,16 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Deprecated
 
+- `game.createCheckPoint()` / `restoreCheckPoint()`: use `createCheckpoint()` / `restoreCheckpoint()`.
+- `ModelLimitError`: use `BrioModelLimitError`, the same class, so `instanceof` checks keep working.
+- The default export (`import Brio from "@brio-js/core"`): use named imports, which tree-shake. The default object now
+  reaches every value export, keyed by its name without the `Brio` prefix (`Brio.CharacterBody2D`, `Brio.Profiler`
+  and the other members it lacked are added), and its prefixed keys `BrioAssetIdTable`, `BrioVec2`, `BrioVec3` and
+  `BrioQuat` are deprecated in favor of `AssetIdTable`, `Vec2`, `Vec3` and `Quat`.
+- `BrioUtils.timedAnimation()` and `BrioUtils.wait()`: they run on `requestAnimationFrame` and `setTimeout`, so
+  they ignore `game.pause()`, `game.step()` and replays, and take milliseconds. Use `game.timer.after()`,
+  `game.timer.every()` and `game.timer.tween()`, in seconds of game time.
+- These deprecated names are removed in 1.0.
 - The `"webgl1"` backend type: BrioJS has no WebGL1 backend and does not plan one (ADR 0001, decision DL-03). The
   automatic cascade is now `webgpu -> webgl2 -> canvas2d`; a backend registered for `"webgl1"` is used only when
   asked for explicitly. The type member is removed in 1.0.

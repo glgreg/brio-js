@@ -231,7 +231,7 @@ node e2e/serve.mjs 8080   # zero-dependency static server; then open http://loca
 
 | Concept | What it does |
 | --- | --- |
-| **Save states** | `game.createCheckPoint()` / `restoreCheckPoint()` / `restart()` restore every object (transforms, sprites, colliders, text, hierarchy, tile maps), the active scene, and `game.random`; binary snapshots (`BrioSerializer`, format v3) stay readable across versions. |
+| **Save states** | `game.createCheckpoint()` / `restoreCheckpoint()` / `restart()` restore every object (transforms, sprites, colliders, text, hierarchy, tile maps), the active scene, and `game.random`; binary snapshots (`BrioSerializer`, format v3) stay readable across versions. |
 | **Determinism** | `game.random` is a seeded `BrioRandom` (`seed` option); `game.step(dt)` advances frames manually for tests and tools. |
 
 </details>

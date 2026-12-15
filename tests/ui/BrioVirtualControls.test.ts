@@ -194,7 +194,7 @@ describe("DOM virtual controls", () => {
             x: 60,
             y: 180,
             radius: 40,
-            deadZone: 0.2,
+            deadzone: 0.2,
             show: "always",
         });
         const area = root.element.querySelector<HTMLElement>("[data-brio-control=move]")!;

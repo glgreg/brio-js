@@ -294,10 +294,10 @@ describe("BrioTextReveal", () => {
         expect(label.text).toBe("Hi. ");
         reveal.update(0.2);
         expect(label.text).toBe("Hi. Yo");
-        expect(reveal.done).toBe(false);
+        expect(reveal.isFinished).toBe(false);
         reveal.update(1.1);
         expect(label.text).toBe("Hi. You");
-        expect(reveal.done).toBe(true);
+        expect(reveal.isFinished).toBe(true);
         expect(completed).toBe(1);
         reveal.update(1);
         expect(completed).toBe(1);

@@ -1,4 +1,4 @@
-import { assertByteLimit, getModelLoaderLimits, ModelLimitError } from "./limits";
+import { assertByteLimit, getModelLoaderLimits, BrioModelLimitError } from "./limits";
 
 /**
  * Geometry of one OBJ mesh (an `o`/`g` group, or a run of faces sharing one `usemtl` material), already
@@ -107,7 +107,7 @@ export function computeOBJFlatNormals(
  * @param objText Raw `.obj` text
  * @param options Grouping behavior
  * @returns Non-empty groups in file order (a single empty group when the file has no faces)
- * @throws {ModelLimitError} When a limit is exceeded
+ * @throws {BrioModelLimitError} When a limit is exceeded
  * @example
  * ```ts
  * const groups = parseOBJGeometry(objText, { split: true });
@@ -155,7 +155,7 @@ export function parseOBJGeometry(objText: string, options: OBJGeometryOptions): 
 
         const newIndex = current.positions.length / 3;
         if (current.positions.length + 3 > maxComponents) {
-            throw new ModelLimitError(
+            throw new BrioModelLimitError(
                 `OBJ group '${current.group}' decodes more than ${maxComponents} components.`,
             );
         }
@@ -231,7 +231,7 @@ export function parseOBJGeometry(objText: string, options: OBJGeometryOptions): 
         for (let t = 3; t < tokens.length; t++) {
             // Reused vertices add indices without adding vertices, so indices are capped on their own
             if (current.indices.length + 3 > maxComponents) {
-                throw new ModelLimitError(
+                throw new BrioModelLimitError(
                     `OBJ group '${current.group}' decodes more than ${maxComponents} indices.`,
                 );
             }

@@ -1,3 +1,5 @@
+import { BrioConsole } from "../debugging/BrioConsole";
+
 /**
  * Mixing bus a `BrioAudio` is routed through. `"bgm"` and `"sfx"` feed `"master"`, which feeds the speakers; buses
  * added with `BrioAudioMixer.addBus()` feed the parent given there.
@@ -743,7 +745,10 @@ export class BrioAudioMixer {
         if (state !== undefined) return state;
         if (!BrioAudioMixer.#warnedBuses.has(bus)) {
             BrioAudioMixer.#warnedBuses.add(bus);
-            console.warn(`BrioAudioMixer: unknown bus '${bus}', using "master" (see addBus)`);
+            BrioConsole.report(
+                "warn",
+                `BrioAudioMixer: unknown bus '${bus}', using "master" (see addBus)`,
+            );
         }
         return BrioAudioMixer.#buses.get("master")!;
     }
