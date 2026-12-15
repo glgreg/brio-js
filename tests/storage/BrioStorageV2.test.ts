@@ -133,6 +133,15 @@ describe("AsyncDatabaseStorage over IndexedDB", () => {
         expect(await db.keys()).toEqual(["x"]);
         expect(db.persistent).toBe(false);
     });
+
+    it("deletes the key when undefined is stored", async () => {
+        vi.stubGlobal("indexedDB", undefined);
+        const db = new AsyncDatabaseStorage("undefined_test");
+        await db.set("x", 1);
+        expect(await db.set("x", undefined)).toEqual({ ok: true });
+        expect(await db.get("x")).toBeUndefined();
+        expect(await db.keys()).toEqual([]);
+    });
 });
 
 describe("Web Storage tiers", () => {

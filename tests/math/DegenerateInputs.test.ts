@@ -254,6 +254,12 @@ describe("BrioMath with empty or reversed ranges", () => {
         expect(BrioMath.smoothstep(10, 10, 0)).toBe(0);
     });
 
+    it("smoothstep with equal edges is a step at the edge", () => {
+        expect(BrioMath.smoothstep(4.9, 5, 5)).toBe(0);
+        expect(BrioMath.smoothstep(5, 5, 5)).toBe(1);
+        expect(BrioMath.smoothstep(7, 5, 5)).toBe(1);
+    });
+
     it("randomInt with equal bounds always returns that bound", () => {
         for (const r of [0, 0.5, 0.999999]) expect(BrioMath.randomInt(4, 4, () => r)).toBe(4);
         // Fractional bounds shrink to the integers inside them

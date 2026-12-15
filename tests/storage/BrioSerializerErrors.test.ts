@@ -117,6 +117,11 @@ describe("BrioSerializer.restoreSnapshot rejects malformed input before clearing
         expectRejected(withHeaderWord(valid, 4, 4), /exceeds the high-water mark/);
     });
 
+    it("rejects an activeCount that does not match the alive flags", () => {
+        expectRejected(withHeaderWord(valid, 3, 2), /activeCount \(2\) does not match the 1 alive/);
+        expectRejected(withHeaderWord(valid, 3, 0), /activeCount \(0\) does not match the 1 alive/);
+    });
+
     it("rejects a stride so large that the body would be past the end of the buffer", () => {
         expectRejected(withHeaderWord(valid, 7, 0xffffffff), /truncated/);
     });
@@ -210,5 +215,17 @@ describe("BrioSerializer.toJSON on malformed input", () => {
             /truncated/,
         );
         expect(() => BrioSerializer.toJSON(new Uint8Array(8))).toThrow(/too small/);
+    });
+});
+
+describe("BrioSerializer.fromJSON on malformed input", () => {
+    it("rejects an activeCount that does not match the alive flags", () => {
+        const json = JSON.parse(
+            BrioSerializer.toJSON(BrioSerializer.captureSnapshot(worldWithTwoFreeSlots())),
+        );
+        json.activeCount = 3;
+        expect(() => BrioSerializer.fromJSON(JSON.stringify(json))).toThrow(
+            /activeCount \(3\) does not match the 1 alive/,
+        );
     });
 });

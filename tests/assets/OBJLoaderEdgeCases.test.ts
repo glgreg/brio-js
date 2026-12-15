@@ -169,6 +169,26 @@ describe("OBJLoader.parseMTL", () => {
         expect(second.color).toBe("#ffffff");
     });
 
+    it("uses the default for a value that is not a number and reports it", () => {
+        const warnings: string[] = [];
+        const [bad] = OBJLoader.parseMTL("newmtl bad\nKd x 0.5 abc\nd oops", "", warnings);
+        expect(bad.color).toBe("#ff80ff");
+        expect(bad.opacity).toBe(1);
+        expect(warnings).toHaveLength(3);
+        expect(warnings[0]).toMatch(/line 2 has 'x'/);
+
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const [glass] = OBJLoader.parseMTL("newmtl glass\nTr NaN\nKd 1 1 nope");
+        expect(glass.opacity).toBe(1);
+        expect(glass.color).toBe("#ffffff");
+        expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it("passes MTL problems to the warnings of OBJLoader.parse", () => {
+        const data = OBJLoader.parse("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3", "newmtl a\nd half", "m");
+        expect(data.warnings?.some((w) => w.includes("'half'"))).toBe(true);
+    });
+
     it("ignores statements before the first newmtl and keywords it does not know", () => {
         const materials = OBJLoader.parseMTL("Kd 1 0 0\nNs 10\nnewmtl a\nmap_Kd tex.png\nillum 2");
         expect(materials).toHaveLength(1);

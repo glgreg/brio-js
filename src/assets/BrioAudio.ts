@@ -1,3 +1,4 @@
+import { BrioConsole } from "../debugging/BrioConsole";
 import { AudioBusName, BrioAudioMixer, type BrioBudgetVoice } from "../audio/BrioAudioMixer";
 
 /**
@@ -328,6 +329,11 @@ export class BrioAudio {
     #output?: GainNode;
     /** Overlapping voices started by `play()`. */
     readonly #voices: Voice[] = [];
+    /** Element clones started by `play()` in fallback mode, with the function that stops their mixer tracking. */
+    readonly #clones: Map<HTMLAudioElement, () => void> = new Map();
+    /** Set by `dispose()`: every play method is ignored until `load()` runs again. */
+    #disposed: boolean = false;
+    #warnedDisposed: boolean = false;
     /** Single-instance voice used by `playOnce`, `playLoop`, `playFromTime`, `playMany`, `pause`, `resume`. */
     #primary?: Voice;
     /** Offset and loop mode of the primary voice when it was paused. */
@@ -519,6 +525,7 @@ export class BrioAudio {
      * @throws {Error} When the file cannot be fetched or decoded
      */
     public async load(): Promise<void> {
+        this.#disposed = false;
         if (this.#loaded) return;
         if (BrioAudioMixer.context && typeof fetch === "function") {
             const response = await fetch(this.#src);
@@ -568,6 +575,7 @@ export class BrioAudio {
      * ```
      */
     public play(): void {
+        if (this.#refuseDisposed()) return;
         if (this.#buffer) {
             if (this.#voices.length >= this.#maxVoices) {
                 this.#stopVoice(this.#voices.shift()!);
@@ -583,7 +591,15 @@ export class BrioAudio {
         sound.loop = false;
         sound.volume = this.element.volume;
         const untrack = BrioAudioMixer.trackElement(sound);
-        sound.addEventListener("ended", untrack, { once: true });
+        this.#clones.set(sound, untrack);
+        sound.addEventListener(
+            "ended",
+            () => {
+                this.#clones.delete(sound);
+                untrack();
+            },
+            { once: true },
+        );
         safePlay(sound);
     }
 
@@ -601,6 +617,7 @@ export class BrioAudio {
      * ```
      */
     public playOnce(): void {
+        if (this.#refuseDisposed()) return;
         if (this.#buffer) {
             if (!this.#primary) this.#startPrimary(0, false);
             return;
@@ -625,6 +642,7 @@ export class BrioAudio {
      * ```
      */
     public playFromTime(timeInSeconds: number): void {
+        if (this.#refuseDisposed()) return;
         if (this.#buffer) {
             if (!this.#primary) this.#startPrimary(Math.max(0, timeInSeconds), false);
             return;
@@ -651,6 +669,7 @@ export class BrioAudio {
      * ```
      */
     public playMany(iterations: number, delay?: number): void {
+        if (this.#refuseDisposed()) return;
         if (iterations <= 0) return;
 
         if (this.#buffer) {
@@ -718,6 +737,7 @@ export class BrioAudio {
      * ```
      */
     public playLoop(fromTime: number = 0): void {
+        if (this.#refuseDisposed()) return;
         if (this.#buffer) {
             if (!this.#primary) this.#startPrimary(Math.max(0, fromTime), true);
             return;
@@ -763,6 +783,7 @@ export class BrioAudio {
      * ```
      */
     public resume(): void {
+        if (this.#refuseDisposed()) return;
         if (this.#buffer) {
             if (this.#primary) return;
             const paused = this.#paused ?? { offset: 0, loop: false };
@@ -793,6 +814,11 @@ export class BrioAudio {
             this.#element.pause();
             this.#element.currentTime = 0;
         }
+        for (const [clone, untrack] of this.#clones) {
+            clone.pause();
+            untrack();
+        }
+        this.#clones.clear();
     }
 
     /**
@@ -816,6 +842,7 @@ export class BrioAudio {
      */
     public dispose(): void {
         this.stop();
+        this.#disposed = true;
         this.#output?.disconnect();
         this.#output = undefined;
         this.#buffer = undefined;
@@ -824,6 +851,19 @@ export class BrioAudio {
         this.#unsubscribeVolume = undefined;
         this.#untrackElement?.();
         this.#untrackElement = undefined;
+    }
+
+    /** Whether the audio was disposed; warns once per audio, because playing it then is a mistake in the game. */
+    #refuseDisposed(): boolean {
+        if (!this.#disposed) return false;
+        if (!this.#warnedDisposed) {
+            this.#warnedDisposed = true;
+            BrioConsole.report(
+                "warn",
+                `BrioAudio '${this.#name}': play after dispose() is ignored (call load() to use it again).`,
+            );
+        }
+        return true;
     }
 
     /** Starts the single-instance voice; `onEnded` runs when it finishes naturally (not on pause/stop). */
