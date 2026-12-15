@@ -108,14 +108,15 @@ export function remap(
  * @param value Input value to evaluate
  * @param edge0 Lower edge of the transition
  * @param edge1 Upper edge of the transition
- * @returns Smoothly interpolated factor in `[0, 1]`
+ * @returns Smoothly interpolated factor in `[0, 1]`; with equal edges, `0` below the edge and `1` at or above it
  * @example
  * ```ts
  * const eased = BrioMath.smoothstep(5, 0, 10); // 0.5
  * ```
  */
 export function smoothstep(value: number, edge0: number, edge1: number): number {
-    if (edge0 === edge1) return 0;
+    // Equal edges are a step: 0 below the edge, 1 at or above it
+    if (edge0 === edge1) return value < edge0 ? 0 : 1;
     const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
     return t * t * (3 - 2 * t);
 }

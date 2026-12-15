@@ -195,6 +195,36 @@ describe("HTMLAudioElement fallback", () => {
         BrioAudioMixer.reset();
     });
 
+    it("stops the clones of play() on stop() and dispose(), and ignores play() after dispose()", async () => {
+        const shot = await loadedElementAudio("aud_shot");
+        const clones: HTMLAudioElement[] = [];
+        const clone = HTMLAudioElement.prototype.cloneNode;
+        vi.spyOn(HTMLAudioElement.prototype, "cloneNode").mockImplementation(function (
+            this: HTMLAudioElement,
+        ) {
+            const copy = clone.call(this) as HTMLAudioElement;
+            clones.push(copy);
+            return copy;
+        });
+        shot.play();
+        shot.play();
+        expect(clones.map((c) => c.paused)).toEqual([false, false]);
+        shot.stop();
+        expect(clones.map((c) => c.paused)).toEqual([true, true]);
+
+        shot.play();
+        shot.dispose();
+        expect(clones[2].paused).toBe(true);
+
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        shot.play();
+        shot.playLoop();
+        shot.resume();
+        expect(clones).toHaveLength(3);
+        expect(shot.element.paused).toBe(true);
+        expect(warn).toHaveBeenCalledTimes(1);
+    });
+
     it("pauses playing elements on suspend() and restarts only those on resume()", async () => {
         const theme = await loadedElementAudio("aud_theme", { bus: "bgm" });
         const idle = await loadedElementAudio("aud_idle");

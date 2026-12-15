@@ -487,6 +487,14 @@ export class BrioSerializer {
             }
         }
 
+        let alive = 0;
+        for (let i = 0; i < count; i++) if (aliveView[i] !== 0) alive++;
+        if (alive !== activeCount) {
+            throw new Error(
+                `Invalid BrioSnapshot: activeCount (${activeCount}) does not match the ${alive} alive entities.`,
+            );
+        }
+
         if (!apply) return;
         world.clear();
 
@@ -640,6 +648,13 @@ export class BrioSerializer {
         }
         if (!Array.isArray(parsed.freeList)) {
             throw new Error("Invalid BrioSnapshot JSON: freeList is not an array.");
+        }
+        let alive = 0;
+        for (let i = 0; i < count; i++) if (parsed.aliveFlags[i] !== 0) alive++;
+        if (parsed.activeCount !== alive) {
+            throw new Error(
+                `Invalid BrioSnapshot JSON: activeCount (${parsed.activeCount}) does not match the ${alive} alive entities.`,
+            );
         }
         const sections: [keyof SerializedSnapshotJSON, number, boolean][] = [
             ["componentMasks", 1, true],

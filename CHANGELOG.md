@@ -267,6 +267,19 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Fixed
 
+- `BrioMath.smoothstep(value, edge, edge)` with equal edges returned `0` for every value; it is now a step, `0` below
+  the edge and `1` at or above it.
+- `set(key, undefined)` on the `local` and `session` tiers stored the text `"undefined"`, read back as that string.
+  Storing `undefined` now deletes the key on every tier (`state`, `session`, `local`, `db`).
+- An `.mtl` value that is not a number (`Kd x 0 0`, `d half`) gave colors like `#NaN00ff` and a `NaN` opacity. It
+  now takes its default (`1` for a color channel and `d`, `0` for `Tr`) and is reported in the `warnings` of
+  `OBJLoader.parse` (or once through `BrioConsole.report()` when `parseMTL` is called alone); opacity is clamped to
+  `[0, 1]`.
+- `BrioSerializer.restoreSnapshot()` and `fromJSON()` accepted an `activeCount` that did not match the alive flags,
+  leaving the world with a wrong entity count; they now reject it without changing the world.
+- `BrioAudio.play()` after `dispose()` still played through a new element clone, and in `HTMLAudioElement` fallback
+  mode the clones of `play()` kept playing after `stop()` and `dispose()`. A disposed audio now ignores every play
+  method until `load()` runs again (warning once), and `stop()` stops the clones.
 - A glTF mesh drawn by several nodes renders at every node, not only at the first (D-03), and glTF meshes that share
   a name no longer replace each other in the mesh registry (the later ones get a `_<n>` suffix).
 - The Canvas2D backend culls the front faces of mirrored objects (negative scale) no longer: like WebGL2, it flips

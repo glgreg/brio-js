@@ -10,6 +10,23 @@ describe("Web Storage tiers with unusual stored data", () => {
         BrioStorage.namespace("edge_ns").local.clear();
     });
 
+    it("deletes the key when undefined is stored, on every synchronous tier", () => {
+        for (const tier of [BrioStorage.local, BrioStorage.session, BrioStorage.state]) {
+            tier.set("gone", 1);
+            expect(tier.set("gone", undefined)).toEqual({ ok: true });
+            expect(tier.has("gone")).toBe(false);
+            expect(tier.get("gone")).toBeUndefined();
+        }
+        expect(window.localStorage.getItem(BrioStorage.webStoragePrefix + "gone")).toBeNull();
+    });
+
+    it("deletes the key when undefined is stored through a destructured set", () => {
+        const { set, has } = BrioStorage.local;
+        set("loose", 1);
+        set("loose", undefined);
+        expect(has("loose")).toBe(false);
+    });
+
     it("returns a stored value that is not JSON as the raw string", () => {
         window.localStorage.setItem(BrioStorage.webStoragePrefix + "raw", "not json{");
         expect(BrioStorage.local.get("raw")).toBe("not json{");

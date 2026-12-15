@@ -1,4 +1,5 @@
 import { BrioMesh } from "../BrioMesh";
+import { BrioConsole } from "../../debugging/BrioConsole";
 import { BrioMaterial } from "../BrioMaterial";
 import { CSSColor } from "../../tools/base_types";
 import type { Quat, Vec3 } from "../../math/index";
@@ -100,9 +101,16 @@ export class OBJLoader {
      *
      * @param mtlText Raw `.mtl` file content
      * @param namePrefix Optional prefix added to every material name (`OBJLoader.parse` passes `"<model>/"`)
+     * @param warnings Optional list that receives one message per value that is not a number; such a value takes its
+     * default (`1` for a `Kd` channel and for `d`, `0` for `Tr`). Without the list, the first one is reported through
+     * `BrioConsole.report()`.
      * @returns Array of parsed `BrioMaterial` instances
      */
-    public static parseMTL(mtlText: string, namePrefix: string = ""): BrioMaterial[] {
+    public static parseMTL(
+        mtlText: string,
+        namePrefix: string = "",
+        warnings?: string[],
+    ): BrioMaterial[] {
         const materials: BrioMaterial[] = [];
         let currentName = "";
         let currentColor: CSSColor = "#ffffff";
@@ -120,6 +128,25 @@ export class OBJLoader {
             }
         };
 
+        let reported = false;
+        // A token that is absent takes the default silently; one that is present and not a number is reported
+        const read = (token: string | undefined, fallback: number, line: number): number => {
+            if (token === undefined) return fallback;
+            const value = parseFloat(token);
+            if (Number.isFinite(value)) return value;
+            const message = `OBJLoader: MTL line ${line} has '${token}' where a number belongs; using ${fallback}.`;
+            if (warnings) warnings.push(message);
+            else if (!reported) {
+                reported = true;
+                BrioConsole.report("warn", message);
+            }
+            return fallback;
+        };
+        const channel = (token: string | undefined, line: number): number =>
+            Math.min(255, Math.max(0, Math.round(read(token, 1, line) * 255)));
+        const unit = (token: string | undefined, fallback: number, line: number): number =>
+            Math.min(1, Math.max(0, read(token, fallback, line)));
+
         const lines = mtlText.split(/\r?\n/);
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i].trim();
@@ -134,23 +161,14 @@ export class OBJLoader {
                 currentColor = "#ffffff";
                 currentOpacity = 1;
             } else if (keyword === "kd") {
-                const r = Math.min(
-                    255,
-                    Math.max(0, Math.round(parseFloat(tokens[1] || "1") * 255)),
-                );
-                const g = Math.min(
-                    255,
-                    Math.max(0, Math.round(parseFloat(tokens[2] || "1") * 255)),
-                );
-                const b = Math.min(
-                    255,
-                    Math.max(0, Math.round(parseFloat(tokens[3] || "1") * 255)),
-                );
+                const r = channel(tokens[1], i + 1);
+                const g = channel(tokens[2], i + 1);
+                const b = channel(tokens[3], i + 1);
                 currentColor = `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
             } else if (keyword === "d") {
-                currentOpacity = parseFloat(tokens[1] || "1");
+                currentOpacity = unit(tokens[1], 1, i + 1);
             } else if (keyword === "tr") {
-                currentOpacity = 1 - parseFloat(tokens[1] || "0");
+                currentOpacity = 1 - unit(tokens[1], 0, i + 1);
             }
         }
 
@@ -177,8 +195,9 @@ export class OBJLoader {
         const maxBytes = getModelLoaderLimits().maxFileBytes;
         assertByteLimit("OBJ text", objText.length, maxBytes);
         if (mtlText) assertByteLimit("MTL text", mtlText.length, maxBytes);
+        const warnings: string[] = [];
         const materials: BrioMaterial[] = mtlText
-            ? OBJLoader.parseMTL(mtlText, `${modelName}/`)
+            ? OBJLoader.parseMTL(mtlText, `${modelName}/`, warnings)
             : [];
         const materialNames = new Set(materials.map((m) => m.name));
 
@@ -186,7 +205,6 @@ export class OBJLoader {
         const usedNames = new Set<string>();
         const meshes: BrioMesh[] = [];
         const meshMaterials: string[] = [];
-        const warnings: string[] = [];
         const missing = new Set<string>();
 
         for (let i = 0; i < groups.length; i++) {

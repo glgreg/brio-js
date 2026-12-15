@@ -25,7 +25,8 @@ export interface SyncStorageAdapter {
     get<T = unknown>(key: string): T | undefined;
 
     /**
-     * Stores `value` under `key`.
+     * Stores `value` under `key`. Storing `undefined` deletes the key, as on every tier, so `has(key)` is `false`
+     * afterwards and `get(key)` returns `undefined`.
      *
      * @param key Storage key
      * @param value Value to store
@@ -251,6 +252,10 @@ export class AsyncDatabaseStorage {
      * ```
      */
     public async set<T = unknown>(key: string, value: T): Promise<BrioStorageWriteResult> {
+        if (value === undefined) {
+            await this.delete(key);
+            return WRITE_OK;
+        }
         const db = await this.#getDB();
         if (!db) {
             this.#fallbackMap.set(key, copyBinary(value));
@@ -492,7 +497,7 @@ function createWebStorageAdapter(
         return owned;
     };
 
-    return {
+    const adapter: SyncStorageAdapter = {
         get<T = unknown>(key: string): T | undefined {
             const storage = resolveStorage();
             const raw = storage ? readRaw(storage, key) : (fallback.get(key) ?? null);
@@ -504,6 +509,11 @@ function createWebStorageAdapter(
             }
         },
         set<T = unknown>(key: string, value: T): BrioStorageWriteResult {
+            // JSON has no undefined: it would be stored as the text "undefined"
+            if (value === undefined) {
+                adapter.delete(key);
+                return WRITE_OK;
+            }
             const serialized = JSON.stringify(value);
             const storage = resolveStorage();
             if (!storage) {
@@ -546,6 +556,7 @@ function createWebStorageAdapter(
             }
         },
     };
+    return adapter;
 }
 
 /** Allowed characters of a namespace name. */
@@ -621,7 +632,8 @@ export class BrioStorage {
             return memoryStateMap.get(key) as T | undefined;
         },
         set<T = unknown>(key: string, value: T): BrioStorageWriteResult {
-            memoryStateMap.set(key, value);
+            if (value === undefined) memoryStateMap.delete(key);
+            else memoryStateMap.set(key, value);
             return WRITE_OK;
         },
         has(key: string): boolean {
