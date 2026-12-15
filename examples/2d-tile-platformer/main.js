@@ -207,7 +207,7 @@ game.ready().then(() => {
         coin.transform.position = { x: col * TILE + 3, y: row * TILE + 3 };
     }
     // The state right after the level is built: falling restores it until a flag is reached
-    game.createCheckPoint();
+    game.createCheckpoint();
 });
 
 function onTouch(other) {
@@ -218,13 +218,13 @@ function onTouch(other) {
         // Coins collected so far stay collected after a fall; the ones after the flag come back
         checkpointScore = score;
         other.transform.visibility = false;
-        game.createCheckPoint();
+        game.createCheckpoint();
     }
 }
 
 function respawn() {
     // Restores positions, destroyed coins, the hidden flag sprite and game.random, then the plain JS state
-    game.restoreCheckPoint();
+    game.restoreCheckpoint();
     score = checkpointScore;
     body.velocity.x = 0;
     body.velocity.y = 0;

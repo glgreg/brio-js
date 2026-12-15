@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { GLBLoader } from "../../src/assets/loaders/GLBLoader";
 import { GLTFLoader } from "../../src/assets/loaders/GLTFLoader";
 import { BrioModel } from "../../src/assets/BrioModel";
-import { configureModelLoaderLimits, ModelLimitError } from "../../src/assets/loaders/limits";
+import { configureModelLoaderLimits, BrioModelLimitError } from "../../src/assets/loaders/limits";
 import { buildGLB, packBuffers } from "../helpers/glb";
 
 /** One triangle; the position accessor is given by the caller (quantized or not). */
@@ -126,7 +126,7 @@ describe("glTF extensions (R-11)", () => {
             document.json.bufferViews[0].byteLength = 4096;
         });
         const bad = scrambled();
-        expect(() => GLBLoader.parse(buildGLB(bad.json, bad.bin))).toThrow(ModelLimitError);
+        expect(() => GLBLoader.parse(buildGLB(bad.json, bad.bin))).toThrow(BrioModelLimitError);
 
         // maxDecodedBytes caps the bytes handlers may add for one model
         BrioModel.registerExtension("EXT_test_xor", decodeXorViews);

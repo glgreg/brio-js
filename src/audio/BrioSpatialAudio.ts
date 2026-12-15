@@ -97,7 +97,7 @@ export interface BrioAudioListenerPose {
 }
 
 /**
- * A positional sound saved by a checkpoint (`game.createCheckPoint()`): what played, where, and how far in.
+ * A positional sound saved by a checkpoint (`game.createCheckpoint()`): what played, where, and how far in.
  *
  * @internal
  */

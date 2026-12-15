@@ -226,7 +226,7 @@ describe("Physics in the ECS (P-01)", () => {
         const body = ball.body;
         for (let i = 0; i < 5; i++) game.step(0.01);
 
-        game.createCheckPoint();
+        game.createCheckpoint();
         const run = () => {
             const trace: number[] = [];
             for (let i = 0; i < 60; i++) {
@@ -240,7 +240,7 @@ describe("Physics in the ECS (P-01)", () => {
         body.restitution = 0;
         body.gravity.y = 10;
         ball.body = undefined;
-        game.restoreCheckPoint();
+        game.restoreCheckpoint();
         expect(ball.body).toBe(body);
         expect(body.restitution).toBe(0.5);
         expect(body.gravity.y).toBe(980);

@@ -150,19 +150,19 @@ describe("BrioGame destroy/instantiate handle lifecycle", () => {
         );
     });
 
-    it("restoreCheckPoint re-registers objects destroyed after it and unregisters objects spawned after it", () => {
+    it("restoreCheckpoint re-registers objects destroyed after it and unregisters objects spawned after it", () => {
         const game = new BrioGame(640, 480, container);
         const prefab = game.addObject(new BrioObject2D("obj_rock"));
         const kept = game.instantiate(prefab);
         kept.transform.position = { x: 5, y: 6 };
 
-        game.createCheckPoint();
+        game.createCheckpoint();
 
         game.destroy(kept);
         const late = game.instantiate(prefab);
         late.transform.position = { x: 300, y: 300 };
 
-        expect(game.restoreCheckPoint()).toBe(true);
+        expect(game.restoreCheckpoint()).toBe(true);
         expect(game.gameObjects.get(kept.name)).toBe(kept);
         expect(game.gameObjects.has(late.name)).toBe(false);
         expect(kept.transform.isBoundToECS).toBe(true);

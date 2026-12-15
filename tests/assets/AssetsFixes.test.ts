@@ -6,7 +6,7 @@ import {
 } from "../../src/assets/loaders/GLBLoader";
 import { GLTFLoader } from "../../src/assets/loaders/GLTFLoader";
 import { OBJLoader } from "../../src/assets/loaders/OBJLoader";
-import { configureModelLoaderLimits, ModelLimitError } from "../../src/assets/loaders/limits";
+import { configureModelLoaderLimits, BrioModelLimitError } from "../../src/assets/loaders/limits";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioSprite } from "../../src/assets/BrioSprite";
 import { BrioAssetMap } from "../../src/game/BrioAssetMap";
@@ -122,7 +122,7 @@ describe("glTF multi-buffer support", () => {
     it("reports a bufferView that references a buffer that is not available", () => {
         const json = twoBufferJson({ byteLength: 36 }, { byteLength: 8 });
         expect(() => extractGLTFAccessor(json, POSITIONS.buffer as ArrayBuffer, 1)).toThrow(
-            ModelLimitError,
+            BrioModelLimitError,
         );
         expect(() => extractGLTFAccessor(json, [POSITIONS.buffer as ArrayBuffer], 1)).toThrow(
             /buffer 1/,
@@ -132,7 +132,7 @@ describe("glTF multi-buffer support", () => {
     it("applies maxFileBytes to every data: URI buffer", () => {
         configureModelLoaderLimits({ maxFileBytes: 8 });
         const json = { buffers: [{}, { uri: `data:;base64,${toBase64(POSITIONS)}` }] };
-        expect(() => resolveGLTFBuffers(json, [new ArrayBuffer(4)])).toThrow(ModelLimitError);
+        expect(() => resolveGLTFBuffers(json, [new ArrayBuffer(4)])).toThrow(BrioModelLimitError);
     });
 });
 
@@ -187,11 +187,11 @@ describe("OBJ usemtl and the shared OBJ parser", () => {
     it("BrioMesh.fromOBJ enforces ModelLoaderLimits", () => {
         configureModelLoaderLimits({ maxFileBytes: 10 });
         expect(() => BrioMesh.fromOBJ("big", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3")).toThrow(
-            ModelLimitError,
+            BrioModelLimitError,
         );
         configureModelLoaderLimits({ maxAccessorComponents: 6 });
         expect(() => BrioMesh.fromOBJ("big", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3")).toThrow(
-            ModelLimitError,
+            BrioModelLimitError,
         );
     });
 

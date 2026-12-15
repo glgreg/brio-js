@@ -51,7 +51,7 @@ const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdf
  * game.update((updater, dt) => {
  *     reveal.update(dt);
  *     if (!game.input.isPressed("confirm")) return;
- *     if (reveal.done) talk.advance();
+ *     if (reveal.isFinished) talk.advance();
  *     else reveal.skip();
  * });
  * ```
@@ -109,7 +109,7 @@ export class BrioTextReveal {
     }
 
     /** Whether the whole line is visible. */
-    public get done(): boolean {
+    public get isFinished(): boolean {
         return this.#done;
     }
 

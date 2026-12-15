@@ -167,7 +167,7 @@ export class OBJLoader {
      * @param mtlText Optional raw `.mtl` text content
      * @param modelName Optional model identifier prefix
      * @returns Decoded `ParsedModelData`
-     * @throws {ModelLimitError} When the text or a group exceeds `ModelLoaderLimits`
+     * @throws {BrioModelLimitError} When the text or a group exceeds `ModelLoaderLimits`
      */
     public static parse(
         objText: string,

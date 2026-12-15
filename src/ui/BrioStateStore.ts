@@ -31,7 +31,7 @@ export interface BrioStateStoreOptions<T extends BrioStateValues> {
     readonly migrate?: BrioStateMigrations;
     /** Storage tiers to use (default: the shared `BrioStorage` tiers). Pass `BrioStorage.namespace(name)` to isolate a game. */
     readonly storage?: BrioStorageNamespace;
-    /** Milliseconds a change waits before it is written, so frequent changes write once (default `250`). */
+    /** Seconds a change waits before it is written, so frequent changes write once (default `0.25`). */
     readonly saveDelay?: number;
 }
 
@@ -68,7 +68,7 @@ const EMPTY: readonly never[] = [];
  *   `useSyncExternalStore` requires.
  * - Listeners run at most once per frame, after `update()`, through `BrioGame`; a value that changes several times
  *   in a frame notifies once.
- * - With a `tier` other than `"memory"`, values are written `saveDelay` milliseconds after a change, when the page
+ * - With a `tier` other than `"memory"`, values are written `saveDelay` seconds after a change, when the page
  *   is hidden or closed, and on `flush()`. Stored values are migrated to `version`, and keys missing from them keep
  *   their defaults.
  *
@@ -88,7 +88,7 @@ export class BrioStateStore<T extends BrioStateValues = BrioStateValues> {
     readonly #version: number;
     readonly #migrate: BrioStateMigrations | undefined;
     readonly #storage: BrioStorageNamespace | undefined;
-    readonly #saveDelay: number;
+    readonly #saveDelayMs: number;
     readonly #host: BrioStateStoreHost;
     readonly #values: T;
     readonly #keys: readonly (keyof T & string)[];
@@ -124,7 +124,7 @@ export class BrioStateStore<T extends BrioStateValues = BrioStateValues> {
         this.#version = version;
         this.#migrate = options.migrate;
         this.#storage = options.storage;
-        this.#saveDelay = Math.max(0, options.saveDelay ?? 250);
+        this.#saveDelayMs = Math.max(0, options.saveDelay ?? 0.25) * 1000;
         this.#host = host;
         this.#values = { ...defaults };
         this.#keys = Object.keys(defaults) as (keyof T & string)[];
@@ -378,7 +378,7 @@ export class BrioStateStore<T extends BrioStateValues = BrioStateValues> {
                 this.#saveTimer = setTimeout(() => {
                     this.#saveTimer = undefined;
                     void this.flush();
-                }, this.#saveDelay);
+                }, this.#saveDelayMs);
             }
         }
         if (this.#anyChanged) return;

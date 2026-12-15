@@ -26,7 +26,7 @@ export interface BrioVirtualControlOptions {
 /** Options of `BrioVirtualStick`. */
 export interface BrioVirtualStickOptions extends BrioVirtualControlOptions {
     /** Fraction of the radius ignored around the center (default `0.15`); the rest is rescaled to `[0, 1]`. */
-    readonly deadZone?: number;
+    readonly deadzone?: number;
     /**
      * A rectangle of the root, in logical pixels, where a touch places the stick under the finger (a dynamic origin),
      * such as the left half of the screen. Without it the stick stays at `x`, `y`.
@@ -70,8 +70,12 @@ function circle(doc: Document, radius: number, className: string): HTMLDivElemen
     return el;
 }
 
-/** Base for the DOM controls: element ownership, pointer capture and visibility. */
-abstract class VirtualControl {
+/**
+ * Base of the virtual controls (`BrioVirtualStick`, `BrioVirtualButton`): element ownership, pointer capture and
+ * visibility. Exported as a type, so code can hold "any virtual control"; create controls with `new BrioVirtualStick`
+ * and `new BrioVirtualButton`.
+ */
+export abstract class BrioVirtualControl {
     /** Device the control reports to (`game.input.virtual`). */
     protected readonly input: BrioVirtualInput;
     /** Control name reported to `input`. */
@@ -194,7 +198,7 @@ abstract class VirtualControl {
  * game.input.bind("jump", " ", { device: "virtual", control: "jump" });
  * ```
  */
-export class BrioVirtualButton extends VirtualControl {
+export class BrioVirtualButton extends BrioVirtualControl {
     /**
      * Creates the button and appends its element to `root`.
      *
@@ -254,9 +258,9 @@ export class BrioVirtualButton extends VirtualControl {
  * game.input.bind("right", "ArrowRight", { device: "virtual", control: "move", axis: 0, direction: 1 });
  * ```
  */
-export class BrioVirtualStick extends VirtualControl {
+export class BrioVirtualStick extends BrioVirtualControl {
     readonly #radius: number;
-    readonly #deadZone: number;
+    readonly #deadzone: number;
     readonly #home: { x: number; y: number };
     readonly #base: HTMLDivElement;
     readonly #knob: HTMLDivElement;
@@ -303,7 +307,7 @@ export class BrioVirtualStick extends VirtualControl {
         area.appendChild(base);
         super(input, root, options, area);
         this.#radius = radius;
-        this.#deadZone = Math.min(0.95, Math.max(0, options.deadZone ?? 0.15));
+        this.#deadzone = Math.min(0.95, Math.max(0, options.deadzone ?? 0.15));
         this.#home = { x: options.x, y: options.y };
         this.#base = base;
         this.#knob = knob;
@@ -371,7 +375,7 @@ export class BrioVirtualStick extends VirtualControl {
         this.#moveKnob(dx, dy);
         // Dead zone on the length, then rescaled so the output still reaches 1
         const clamped = Math.min(1, length);
-        const dead = this.#deadZone;
+        const dead = this.#deadzone;
         const strength = clamped <= dead ? 0 : (clamped - dead) / (1 - dead);
         const k = clamped > 0 ? strength / clamped : 0;
         this.#value = { x: dx * k, y: dy * k };

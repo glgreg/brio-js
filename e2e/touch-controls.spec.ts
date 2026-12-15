@@ -38,7 +38,7 @@ test("two simultaneous touches drive a stick and a button", async ({ page }) => 
             x: 80,
             y: 220,
             radius: 50,
-            deadZone: 0,
+            deadzone: 0,
         });
         new B.BrioVirtualButton(game.input.virtual, root, {
             control: "jump",

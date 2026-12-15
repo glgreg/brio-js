@@ -1,3 +1,4 @@
+import { BrioConsole } from "../debugging/BrioConsole";
 import { BrioStateRegistry } from "./BrioStateRegistry";
 import { BrioDOMRoot, type BrioDOMRootOptions, type BrioDOMRootView } from "./BrioDOMRoot";
 
@@ -98,7 +99,7 @@ function copyPayload(payload: unknown): unknown {
 
 function report(error: unknown, where: string): void {
     // Always visible: the game keeps running, so this is the only sign of a broken interface listener
-    console.error(`BrioJS: an error in ${where}.`, error);
+    BrioConsole.report("error", `BrioJS: an error in ${where}.`, error);
 }
 
 /**
@@ -501,7 +502,10 @@ export class BrioUI {
             if (handler === undefined) {
                 if (!this.#warned.has(name)) {
                     this.#warned.add(name);
-                    console.warn(`BrioJS: request '${name}' has no handler (game.ui.onRequest).`);
+                    BrioConsole.report(
+                        "warn",
+                        `BrioJS: request '${name}' has no handler (game.ui.onRequest).`,
+                    );
                 }
                 continue;
             }

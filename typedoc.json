@@ -1,0 +1,7 @@
+{
+    "$schema": "https://typedoc.org/schema.json",
+    "entryPoints": ["src/index.ts"],
+    "excludeInternal": true,
+    "intentionallyNotExported": ["VisualSlotOwner", "TransformNode3D"],
+    "highlightLanguages": ["ts", "typescript", "js", "javascript", "json", "bash", "html", "css", "glsl"]
+}

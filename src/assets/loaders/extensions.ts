@@ -16,7 +16,7 @@ export interface BrioModelDocument {
      *
      * @param bytes Decoded data
      * @returns The index of the new buffer, for `bufferView.buffer`
-     * @throws {ModelLimitError} When the bytes decoded for this model exceed `maxDecodedBytes`
+     * @throws {BrioModelLimitError} When the bytes decoded for this model exceed `maxDecodedBytes`
      */
     addBuffer(bytes: ArrayBuffer | Uint8Array): number;
 }

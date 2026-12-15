@@ -210,7 +210,7 @@ store.subscribe(() => {
 });
 
 function next() {
-    if (!reveal.done) reveal.skip();
+    if (!reveal.isFinished) reveal.skip();
     else game.ui.send("dialogue.advance");
 }
 
@@ -275,7 +275,7 @@ game.update((updater, dt) => {
     const onButton = document.activeElement instanceof HTMLButtonElement;
     if (input.isPressed("next") && store.getSnapshot().status === "line" && !onButton) next();
     reveal.update(dt);
-    if (auto && reveal.done && store.getSnapshot().status === "line") {
+    if (auto && reveal.isFinished && store.getSnapshot().status === "line") {
         waited += dt;
         if (waited >= AUTO_DELAY) {
             waited = 0;

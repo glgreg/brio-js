@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { decodeGLTFDataUri, GLBLoader } from "../../src/assets/loaders/GLBLoader";
-import { configureModelLoaderLimits, ModelLimitError } from "../../src/assets/loaders/limits";
+import { configureModelLoaderLimits, BrioModelLimitError } from "../../src/assets/loaders/limits";
 import { buildGLB, packBuffers } from "../helpers/glb";
 
 const JSON_CHUNK = 0x4e4f534a;
@@ -55,7 +55,7 @@ describe("GLB container validation", () => {
 
     it("rejects every buffer shorter than the 12-byte header", () => {
         for (let size = 0; size < 12; size++) {
-            expect(() => GLBLoader.parse(new ArrayBuffer(size), "m")).toThrow(ModelLimitError);
+            expect(() => GLBLoader.parse(new ArrayBuffer(size), "m")).toThrow(BrioModelLimitError);
         }
     });
 
@@ -116,7 +116,7 @@ describe("GLB container validation", () => {
     it("fails with a range error when the document reads a BIN chunk that is missing", () => {
         const { json } = triangle();
         const glb = container([{ type: JSON_CHUNK, data: jsonBytes(json) }]);
-        expect(() => GLBLoader.parse(glb, "m")).toThrow(ModelLimitError);
+        expect(() => GLBLoader.parse(glb, "m")).toThrow(BrioModelLimitError);
     });
 });
 

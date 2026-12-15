@@ -132,15 +132,17 @@ abstract class CharacterCore<T, V> {
     readonly #cosMaxSlope: number;
     readonly #stepHeight: number;
     readonly #floorSnap: number;
+    /** @internal */
     protected readonly margin: number;
     readonly #maxSlides: number;
-    /** Bit flags of the groups the character collides with. */
+    /** Bit flags of the groups the character collides with. @internal */
     protected readonly groups: number;
 
-    /** The cast in progress: the core sets its unit direction and `maxT`, `castQuery` its shape. */
+    /** The cast in progress: the core sets its unit direction and `maxT`, `castQuery` its shape. @internal */
     protected readonly query = new Caster();
-    /** The motion `applyShift` adds to the position. */
+    /** The motion `applyShift` adds to the position. @internal */
     protected readonly shift = new ScratchVec3();
+    /** @internal */
     protected readonly hit = new CastHit<T>();
     /** The hit that blocked the move, kept while a step is tried. */
     readonly #blocked = new CastHit<T>();
@@ -150,9 +152,13 @@ abstract class CharacterCore<T, V> {
     #onFloor = false;
     #onWall = false;
     #onCeiling = false;
+    /** @internal */
     protected readonly floorNormalVector: V = this.createVector();
+    /** @internal */
     protected readonly wallNormalVector: V = this.createVector();
+    /** @internal */
     protected readonly ceilingNormalVector: V = this.createVector();
+    /** @internal */
     protected readonly platformVelocityVector: V = this.createVector();
     #floorObject: T | undefined;
     /** World position of `#floorObject` after the last move, to carry the character when it moves. */
@@ -168,6 +174,7 @@ abstract class CharacterCore<T, V> {
     #my = 0;
     #mz = 0;
 
+    /** @internal */
     protected constructor(
         options: BrioCharacterBodyOptions,
         up: { x: number; y: number; z: number },
@@ -208,41 +215,42 @@ abstract class CharacterCore<T, V> {
         return this.#floorObject;
     }
 
-    /** Number of contacts of the last move. */
+    /** Number of contacts of the last move. @internal */
     protected get contactCount(): number {
         return this.#contactCount;
     }
 
-    /** The contact records of the last move (only the first `contactCount` are current). */
+    /** The contact records of the last move (only the first `contactCount` are current). @internal */
     protected get contactRecords(): readonly Contact<T, V>[] {
         return this.#contacts;
     }
 
-    /** Unit up direction. */
+    /** Unit up direction. @internal */
     protected get up(): Readonly<ScratchVec3> {
         return this.#up;
     }
 
-    /** A new vector of the body's dimension. */
+    /** A new vector of the body's dimension. @internal */
     protected abstract createVector(): V;
-    /** Copies `from` into a vector of the body's dimension. */
+    /** Copies `from` into a vector of the body's dimension. @internal */
     protected abstract setVector(out: V, from: ScratchVec3): void;
-    /** Reads the public velocity into `out`. */
+    /** Reads the public velocity into `out`. @internal */
     protected abstract readVelocity(out: ScratchVec3): void;
-    /** Writes the move's velocity back to the public velocity. */
+    /** Writes the move's velocity back to the public velocity. @internal */
     protected abstract writeVelocity(from: ScratchVec3): void;
     /**
      * Casts the character's collider along `query`'s unit direction for `query.maxT`, after setting `query`'s shape
      * from the collider; fills `hit` on a hit.
+     * @internal
      */
     protected abstract castQuery(): boolean;
-    /** Moves the character's transform by `shift`. */
+    /** Moves the character's transform by `shift`. @internal */
     protected abstract applyShift(): void;
-    /** Pushes the character out of every solid collider it overlaps, then keeps `margin` from them. */
+    /** Pushes the character out of every solid collider it overlaps, then keeps `margin` from them. @internal */
     protected abstract depenetrate(): void;
-    /** World position of an object, for platform tracking. */
+    /** World position of an object, for platform tracking. @internal */
     protected abstract positionOf(object: T, out: ScratchVec3): void;
-    /** Whether `object` is still registered, so its platform motion is meaningful. */
+    /** Whether `object` is still registered, so its platform motion is meaningful. @internal */
     protected abstract isLive(object: T): boolean;
 
     /** Floor, wall or ceiling, by the normal of `hit`. */
@@ -615,21 +623,25 @@ export class BrioCharacterBody2D extends CharacterCore<BrioObject2D, ScratchVec2
         return this.contactRecords[index];
     }
 
+    /** @internal */
     protected createVector(): ScratchVec2 {
         return new ScratchVec2();
     }
 
+    /** @internal */
     protected setVector(out: ScratchVec2, from: ScratchVec3): void {
         out.x = from.x;
         out.y = from.y;
     }
 
+    /** @internal */
     protected readVelocity(out: ScratchVec3): void {
         out.x = this.velocity.x;
         out.y = this.velocity.y;
         out.z = 0;
     }
 
+    /** @internal */
     protected writeVelocity(from: ScratchVec3): void {
         this.velocity.x = from.x;
         this.velocity.y = from.y;
@@ -666,6 +678,7 @@ export class BrioCharacterBody2D extends CharacterCore<BrioObject2D, ScratchVec2
         return true;
     }
 
+    /** @internal */
     protected castQuery(): boolean {
         if (!this.#shape()) return false;
         const out = this.#physics.castShape2D(this.query, this.#options, this.#castHit);
@@ -682,6 +695,7 @@ export class BrioCharacterBody2D extends CharacterCore<BrioObject2D, ScratchVec2
         return true;
     }
 
+    /** @internal */
     protected applyShift(): void {
         const transform = this.object.transform;
         const buffer = transform.ecsBuffer;
@@ -698,6 +712,7 @@ export class BrioCharacterBody2D extends CharacterCore<BrioObject2D, ScratchVec2
         }
     }
 
+    /** @internal */
     protected depenetrate(): void {
         if (!this.#shape()) return;
         const overlaps = this.#overlaps;
@@ -747,6 +762,7 @@ export class BrioCharacterBody2D extends CharacterCore<BrioObject2D, ScratchVec2
         return feet >= top - 2 * this.margin;
     };
 
+    /** @internal */
     protected positionOf(object: BrioObject2D, out: ScratchVec3): void {
         const world = object.transform.getWorldPosition(this.#other);
         out.x = world.x;
@@ -754,6 +770,7 @@ export class BrioCharacterBody2D extends CharacterCore<BrioObject2D, ScratchVec2
         out.z = 0;
     }
 
+    /** @internal */
     protected isLive(object: BrioObject2D): boolean {
         return object.entityId >= 0;
     }
@@ -858,22 +875,26 @@ export class BrioCharacterBody3D extends CharacterCore<BrioObject3D, ScratchVec3
         return this.contactRecords[index];
     }
 
+    /** @internal */
     protected createVector(): ScratchVec3 {
         return new ScratchVec3();
     }
 
+    /** @internal */
     protected setVector(out: ScratchVec3, from: ScratchVec3): void {
         out.x = from.x;
         out.y = from.y;
         out.z = from.z;
     }
 
+    /** @internal */
     protected readVelocity(out: ScratchVec3): void {
         out.x = this.velocity.x;
         out.y = this.velocity.y;
         out.z = this.velocity.z;
     }
 
+    /** @internal */
     protected writeVelocity(from: ScratchVec3): void {
         this.velocity.x = from.x;
         this.velocity.y = from.y;
@@ -907,6 +928,7 @@ export class BrioCharacterBody3D extends CharacterCore<BrioObject3D, ScratchVec3
         return true;
     }
 
+    /** @internal */
     protected castQuery(): boolean {
         if (!this.#shape()) return false;
         const out = this.#physics.castShape3D(this.query, this.#options, this.#castHit);
@@ -923,6 +945,7 @@ export class BrioCharacterBody3D extends CharacterCore<BrioObject3D, ScratchVec3
         return true;
     }
 
+    /** @internal */
     protected applyShift(): void {
         const transform = this.object.transform;
         const buffer = transform.ecsBuffer;
@@ -940,6 +963,7 @@ export class BrioCharacterBody3D extends CharacterCore<BrioObject3D, ScratchVec3
         }
     }
 
+    /** @internal */
     protected depenetrate(): void {
         if (!this.#shape()) return;
         const overlaps = this.#overlaps;
@@ -958,10 +982,12 @@ export class BrioCharacterBody3D extends CharacterCore<BrioObject3D, ScratchVec3
         }
     }
 
+    /** @internal */
     protected positionOf(object: BrioObject3D, out: ScratchVec3): void {
         object.transform.copyPosition(out);
     }
 
+    /** @internal */
     protected isLive(object: BrioObject3D): boolean {
         return object.entityId >= 0;
     }

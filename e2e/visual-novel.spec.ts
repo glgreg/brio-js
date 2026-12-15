@@ -17,7 +17,9 @@ test("plays a branch, saves in the middle of a line and restores it after a relo
 
     const revealDone = () =>
         page.waitForFunction(
-            () => (window as unknown as { brioReveal: { done: boolean } }).brioReveal.done,
+            () =>
+                (window as unknown as { brioReveal: { isFinished: boolean } }).brioReveal
+                    .isFinished,
         );
     /** Waits for the line to be shown whole, then moves on. */
     const next = async () => {
@@ -31,7 +33,7 @@ test("plays a branch, saves in the middle of a line and restores it after a relo
         const reveal = (
             window as unknown as { brioReveal: { visibleCount: number; done: boolean } }
         ).brioReveal;
-        return reveal.visibleCount > 0 && !reveal.done;
+        return reveal.visibleCount > 0 && !reveal.isFinished;
     });
     await page.keyboard.press(" ");
     await expect(text).toHaveText(

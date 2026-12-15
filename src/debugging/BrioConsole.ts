@@ -11,6 +11,31 @@ import { errors, exceptions, ConsoleLogEntry } from "./game_logs";
  * ```
  */
 export class BrioConsole {
+    /**
+     * Whether engine diagnostics reported through `BrioConsole.report()` reach the native console (default `true`).
+     * Set it to `false` to silence them, for example in a test run that checks failures on purpose.
+     */
+    public static diagnostics: boolean = true;
+
+    /**
+     * Reports an engine diagnostic that must be visible even when a game's console is disabled: a frame that threw, a
+     * listener that threw, a shader that failed, an unknown audio bus, a request without a handler. Every warning and
+     * error of the engine goes through this method or through a game's `out()`, never straight to `console`.
+     *
+     * @param level `"warn"` for a recoverable misuse, `"error"` for a failure
+     * @param message Message, starting with the reporting module (`"BrioJS: ..."`)
+     * @param detail Optional error or value printed after the message
+     * @example
+     * ```ts
+     * BrioConsole.report("warn", "BrioAudioMixer: unknown bus 'voice', using \"master\".");
+     * ```
+     */
+    public static report(level: "warn" | "error", message: string, detail?: unknown): void {
+        if (!BrioConsole.diagnostics) return;
+        if (detail === undefined) console[level](message);
+        else console[level](message, detail);
+    }
+
     /** Enables or disables console log output for this `BrioGame` instance. */
     enabled: boolean = false;
     /** Appends user-code stack traces to log messages when `true`. */

@@ -51,7 +51,7 @@ export interface CollisionType {
 /**
  * Properties of a `BrioObject2D` that live outside the ECS buffers (sprite, flip, hierarchy, tag, collider, plus
  * subclass settings such as the text of a `BrioText`). Captured by checkpoints next to the ECS bytes, so
- * `restoreCheckPoint()` / `restart()` bring them back too.
+ * `restoreCheckpoint()` / `restart()` bring them back too.
  */
 export interface BrioObject2DState {
     /** Name of the attached `BrioSprite` asset. */

@@ -364,11 +364,11 @@ describe("3D Model Asset Pipeline (OBJLoader, GLBLoader, GLTFLoader, BrioModel)"
             expect(game.ecsWorld.isAlive(loadedShipObj!.entityId)).toBe(true);
 
             // Test checkpoint persistence with 3D models and objects
-            game.createCheckPoint();
+            game.createCheckpoint();
 
             // Mutate and restore checkpoint: the handle re-adopts the restored slot values
             loadedShipObj!.transform.position.y = 999;
-            const restored = game.restoreCheckPoint();
+            const restored = game.restoreCheckpoint();
             expect(restored).toBe(true);
             expect(game.gameObjects3D.has("obj_player_ship")).toBe(true);
             expect(loadedShipObj!.transform.position.y).toBe(5);

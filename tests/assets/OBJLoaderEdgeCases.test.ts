@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OBJLoader } from "../../src/assets/loaders/OBJLoader";
-import { configureModelLoaderLimits, ModelLimitError } from "../../src/assets/loaders/limits";
+import { configureModelLoaderLimits, BrioModelLimitError } from "../../src/assets/loaders/limits";
 
 /** Answers each fetched URL with the text in `files`, or HTTP 404 when absent; records the URLs asked. */
 function stubFiles(files: Record<string, string>): string[] {
@@ -123,7 +123,7 @@ describe("OBJLoader.parse on malformed or unusual geometry", () => {
         expect(OBJLoader.parse(twoGroups, undefined, "m").meshes).toHaveLength(2);
 
         const oneGroup = [...TRIANGLE, "v 1 1 0", "g a", "f 1 2 3", "f 2 4 3"].join("\n");
-        expect(() => OBJLoader.parse(oneGroup, undefined, "m")).toThrow(ModelLimitError);
+        expect(() => OBJLoader.parse(oneGroup, undefined, "m")).toThrow(BrioModelLimitError);
         expect(() => OBJLoader.parse(oneGroup, undefined, "m")).toThrow(/group 'a'/);
     });
 
@@ -222,6 +222,6 @@ describe("OBJLoader.load", () => {
         stubFiles({ "./big.obj": "v 0 0 0\n".repeat(100) });
         await expect(OBJLoader.load("./missing.obj")).rejects.toThrow(/HTTP 404/);
         configureModelLoaderLimits({ maxFileBytes: 100 });
-        await expect(OBJLoader.load("./big.obj")).rejects.toThrow(ModelLimitError);
+        await expect(OBJLoader.load("./big.obj")).rejects.toThrow(BrioModelLimitError);
     });
 });
