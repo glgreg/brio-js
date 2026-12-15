@@ -47,8 +47,10 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                     ? [B.BrioMesh.createBox("box"), new B.BrioMaterial("mat", { color: "#f80" })]
                     : [new B.BrioSprite("spr", svg(16, 16)), sheet],
             );
-            const moving3D: InstanceType<typeof B.BrioObject3D>[] = [];
-            const moving2D: InstanceType<typeof B.BrioObject2D>[] = [];
+            const moving: (
+                | InstanceType<typeof B.BrioObject2D>
+                | InstanceType<typeof B.BrioObject3D>
+            )[] = [];
             // A character that walks back and forth over the floor and a one-way ledge (P-03)
             const hero = new B.BrioObject2D("hero");
             game.load(() => {
@@ -67,7 +69,7 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                         cube.transform.position.x = (i % 20) - 10;
                         cube.transform.position.z = -Math.floor(i / 20) * 2;
                         out.push(cube);
-                        moving3D.push(cube);
+                        moving.push(cube);
                     } else if (scenario === "tilemap") {
                         const map = new B.BrioTileMap(
                             `map${i}`,
@@ -111,7 +113,7 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                         }
                         ui.addObject(object);
                         out.push(object);
-                        moving2D.push(object);
+                        moving.push(object);
                     }
                 }
                 if (scenario === "physics") {
@@ -169,12 +171,13 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                 physics.rectCast2D(origin, { x: 16, y: 16 }, right, 640);
             };
             const move = () => {
-                for (let i = 0; i < moving3D.length; i++) moving3D[i].transform.rotation.y += 0.01;
-                if (scenario !== "physics") {
-                    for (let i = 0; i < moving2D.length; i++) {
-                        const p = moving2D[i].transform.position;
-                        p.x = (p.x + 1) % 600;
-                    }
+                for (let i = 0; i < moving.length; i++) {
+                    const t = moving[i].transform;
+                    // Keep one loop over both kinds: with a loop per kind, V8 stopped inlining the 3D rotation getter
+                    // into this test code and its boxed return values counted as engine garbage (about 400 B per frame)
+                    if (scenario === "boxes3d") {
+                        if (typeof t.rotation !== "number") t.rotation.y += 0.01;
+                    } else if (scenario !== "physics") t.position.x = (t.position.x + 1) % 600;
                 }
                 if (scenario === "physics") {
                     query();
