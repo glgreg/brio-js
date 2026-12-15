@@ -324,8 +324,9 @@ export class BrioTileMap {
         }
 
         let firstGid = 1;
-        if (Array.isArray(json.tilesets) && json.tilesets.length > 0) {
-            const first = json.tilesets[0];
+        const tilesets: unknown = json.tilesets;
+        if (Array.isArray(tilesets) && tilesets.length > 0) {
+            const first: unknown = tilesets[0];
             if (isRecord(first) && first.firstgid !== undefined) {
                 const gid = first.firstgid;
                 if (typeof gid !== "number" || !Number.isInteger(gid) || gid < 1) {
@@ -340,7 +341,7 @@ export class BrioTileMap {
 
         const tiles = new Uint32Array(width * height);
         for (let i = 0; i < data.length; i++) {
-            const gid = data[i];
+            const gid: unknown = data[i];
             if (typeof gid !== "number" || !Number.isInteger(gid) || gid < 0 || gid > 0xffffffff) {
                 throw new Error(
                     `Tiled map: layer '${layerName}' has an invalid gid at index ${i} (${String(gid)}).`,

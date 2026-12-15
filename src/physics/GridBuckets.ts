@@ -176,12 +176,15 @@ export function collectPairs<T>(
         if (len < 2) continue;
         const items = bucket.items;
         for (let i = 0; i < len; i++) {
-            const a = items[i] as T;
+            const a = items[i];
+            if (a === undefined) continue;
+            const ia = indices.get(a);
+            if (ia === undefined) continue;
             for (let j = i + 1; j < len; j++) {
-                const b = items[j] as T;
-                if (a === b) continue;
-                const ia = indices.get(a)!;
-                const ib = indices.get(b)!;
+                const b = items[j];
+                if (b === undefined || a === b) continue;
+                const ib = indices.get(b);
+                if (ib === undefined) continue;
                 const key = ia < ib ? ia * count + ib : ib * count + ia;
                 if (seen.has(key)) continue;
                 seen.add(key);

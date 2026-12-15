@@ -4,10 +4,11 @@ import { BrioGamepad } from "../../src/input/BrioGamepad";
 import { BrioMouse } from "../../src/input/BrioMouse";
 import { BrioTouch } from "../../src/input/BrioTouch";
 import { createFakePad, installFakeGamepads, setButton } from "./inputTestUtils";
+import { fake, must } from "../helpers/fake";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
-    while (cleanups.length > 0) cleanups.pop()!();
+    while (cleanups.length > 0) must(cleanups.pop())();
 });
 
 /** Fakes `document.pointerLockElement` and fires `pointerlockchange`. */
@@ -90,7 +91,7 @@ describe("BrioMouse: pointer lock", () => {
             setLockElement(canvas);
             return Promise.resolve();
         });
-        canvas.requestPointerLock = request as unknown as typeof canvas.requestPointerLock;
+        canvas.requestPointerLock = fake<typeof canvas.requestPointerLock>(request);
         await expect(mouse.requestPointerLock({ unadjustedMovement: true })).resolves.toBe(
             undefined,
         );
@@ -103,8 +104,7 @@ describe("BrioMouse: pointer lock", () => {
     it("settles through events when requestPointerLock returns undefined", async () => {
         const canvas = document.createElement("canvas");
         const mouse = makeMouse(canvas);
-        canvas.requestPointerLock = (() =>
-            undefined) as unknown as typeof canvas.requestPointerLock;
+        canvas.requestPointerLock = fake<typeof canvas.requestPointerLock>(() => undefined);
 
         const granted = mouse.requestPointerLock();
         setLockElement(canvas);
@@ -123,8 +123,7 @@ describe("BrioMouse: pointer lock", () => {
 
         const canvas = document.createElement("canvas");
         const mouse = makeMouse(canvas);
-        canvas.requestPointerLock = (() =>
-            undefined) as unknown as typeof canvas.requestPointerLock;
+        canvas.requestPointerLock = fake<typeof canvas.requestPointerLock>(() => undefined);
         const pending = mouse.requestPointerLock();
         mouse.removeListener();
         await expect(pending).rejects.toThrow(/detached/);

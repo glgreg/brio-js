@@ -3,14 +3,15 @@ import { OBJLoader } from "../../src/assets/loaders/OBJLoader";
 import { configureModelLoaderLimits, BrioModelLimitError } from "../../src/assets/loaders/limits";
 import { GLBLoader } from "../../src/assets/loaders/GLBLoader";
 import { BrioMesh } from "../../src/assets/BrioMesh";
-import { packBuffers } from "../helpers/glb";
+import { packBuffers, type GLTFMeshFixture } from "../helpers/glb";
+import { must } from "../helpers/fake";
 
 /** A one-quad (two-triangle) glTF document whose JSON can be tampered with by each test. */
-function quadDoc() {
+function quadDoc(): { json: GLTFMeshFixture; bin: ArrayBuffer } {
     const positions = new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]);
     const indices = new Uint16Array([0, 1, 2, 0, 2, 3]);
     const { bin, views } = packBuffers([positions, indices]);
-    const json: any = {
+    const json: GLTFMeshFixture = {
         asset: { version: "2.0" },
         buffers: [{ byteLength: bin.byteLength }],
         bufferViews: views,
@@ -72,7 +73,7 @@ describe("Model loader correctness", () => {
         indexed.json.accessors[1].count = 3;
         const a = GLBLoader.extractModelData(indexed.json, indexed.bin, "m");
         expect(a.meshes).toHaveLength(0);
-        expect(a.warnings![0]).toMatch(/POSITION/);
+        expect(must(a.warnings)[0]).toMatch(/POSITION/);
 
         // Without indices the fractional vertex count used to throw a RangeError
         const plain = quadDoc();
@@ -80,7 +81,7 @@ describe("Model loader correctness", () => {
         delete plain.json.meshes[0].primitives[0].indices;
         const b = GLBLoader.extractModelData(plain.json, plain.bin, "m");
         expect(b.meshes).toHaveLength(0);
-        expect(b.warnings![0]).toMatch(/POSITION/);
+        expect(must(b.warnings)[0]).toMatch(/POSITION/);
 
         // A valid document still loads
         const valid = quadDoc();
@@ -93,7 +94,7 @@ describe("Model loader correctness", () => {
             json.meshes[0].primitives[0].mode = mode;
             const data = GLBLoader.extractModelData(json, bin, "m");
             expect(data.meshes).toHaveLength(0);
-            expect(data.warnings![0]).toMatch(/mode/);
+            expect(must(data.warnings)[0]).toMatch(/mode/);
         }
     });
 

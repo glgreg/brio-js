@@ -24,7 +24,7 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
     await page.goto("/e2e/pages/blank.html");
     await page.evaluate(
         async ({ scenario, count }) => {
-            const B = await import("/dist/index.js" as string);
+            const B = (await import("/dist/index.js" as string)) as typeof import("../src/index");
             const svg = (w: number, h: number) =>
                 "data:image/svg+xml," +
                 encodeURIComponent(
@@ -33,7 +33,10 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
             const game = new B.BrioGame({
                 width: 640,
                 height: 360,
-                container: document.getElementById("game")!,
+                container: window.__must(
+                    document.getElementById("game"),
+                    'document.getElementById("game")',
+                ),
                 dimension: scenario === "boxes3d" ? "3d" : "2d",
                 pixelRatio: 1,
                 pauseWhenHidden: false,
@@ -44,7 +47,8 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                     ? [B.BrioMesh.createBox("box"), new B.BrioMaterial("mat", { color: "#f80" })]
                     : [new B.BrioSprite("spr", svg(16, 16)), sheet],
             );
-            const moving: { transform: any }[] = [];
+            const moving3D: InstanceType<typeof B.BrioObject3D>[] = [];
+            const moving2D: InstanceType<typeof B.BrioObject2D>[] = [];
             // A character that walks back and forth over the floor and a one-way ledge (P-03)
             const hero = new B.BrioObject2D("hero");
             game.load(() => {
@@ -63,7 +67,7 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                         cube.transform.position.x = (i % 20) - 10;
                         cube.transform.position.z = -Math.floor(i / 20) * 2;
                         out.push(cube);
-                        moving.push(cube);
+                        moving3D.push(cube);
                     } else if (scenario === "tilemap") {
                         const map = new B.BrioTileMap(
                             `map${i}`,
@@ -107,7 +111,7 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                         }
                         ui.addObject(object);
                         out.push(object);
-                        moving.push(object);
+                        moving2D.push(object);
                     }
                 }
                 if (scenario === "physics") {
@@ -128,7 +132,7 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                         pos: { x: 0, y: 0 },
                         size: { x: 40, y: 6 },
                     });
-                    ledge.collision!.oneWay = true;
+                    window.__must(ledge.collision, "ledge.collision").oneWay = true;
                     ledge.transform.position = { x: 300, y: 320 };
                     B.BrioCollision.addRectangle({
                         object: hero,
@@ -165,17 +169,19 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                 physics.rectCast2D(origin, { x: 16, y: 16 }, right, 640);
             };
             const move = () => {
-                for (let i = 0; i < moving.length; i++) {
-                    const t = moving[i].transform;
-                    if (scenario === "boxes3d") t.rotation.y += 0.01;
-                    else if (scenario !== "physics") t.position.x = (t.position.x + 1) % 600;
+                for (let i = 0; i < moving3D.length; i++) moving3D[i].transform.rotation.y += 0.01;
+                if (scenario !== "physics") {
+                    for (let i = 0; i < moving2D.length; i++) {
+                        const p = moving2D[i].transform.position;
+                        p.x = (p.x + 1) % 600;
+                    }
                 }
                 if (scenario === "physics") {
                     query();
                     walk();
                 }
             };
-            (window as unknown as { __run: (n: number) => void }).__run = (n) => {
+            window.__run = (n) => {
                 for (let i = 0; i < n; i++) {
                     move();
                     game.step(1 / 60);
@@ -183,9 +189,7 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
             };
             // The character body runs once per frame, not once per object, so the JIT reaches its optimizing tier
             // (where its fractional numbers stop being boxed) later than the per-object paths: warm it up longer
-            (window as unknown as { __run: (n: number) => void }).__run(
-                scenario === "physics" ? 2400 : 300,
-            );
+            window.__must(window.__run, "window.__run")(scenario === "physics" ? 2400 : 300);
         },
         { scenario, count },
     );
@@ -198,10 +202,7 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
         includeObjectsCollectedByMajorGC: true,
         includeObjectsCollectedByMinorGC: true,
     });
-    await page.evaluate(
-        (frames) => (window as unknown as { __run: (n: number) => void }).__run(frames),
-        FRAMES,
-    );
+    await page.evaluate((frames) => window.__must(window.__run, "window.__run")(frames), FRAMES);
     const { profile } = await cdp.send("HeapProfiler.stopSampling");
 
     interface Node {
@@ -214,7 +215,7 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
         if (node.callFrame.url.includes("/dist/")) bytes += node.selfSize;
         for (const child of node.children) visit(child);
     };
-    visit(profile.head as unknown as Node);
+    visit(profile.head);
     return bytes / FRAMES;
 }
 

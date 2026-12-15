@@ -6,13 +6,13 @@ import { expect, test } from "./fixtures";
 /** Builds the same small game on every page load and exposes it as `window.brioGame`. */
 async function buildGame(page: import("@playwright/test").Page): Promise<void> {
     await page.evaluate(async () => {
-        const { BrioGame, BrioObject2D, BrioSprite, BrioStorage } = await import(
+        const { BrioGame, BrioObject2D, BrioSprite, BrioStorage } = (await import(
             "/dist/index.js" as string
-        );
+        )) as typeof import("../src/index");
         const pixel = (color: string): string => {
             const canvas = document.createElement("canvas");
             canvas.width = canvas.height = 16;
-            const ctx = canvas.getContext("2d")!;
+            const ctx = window.__must(canvas.getContext("2d"), 'canvas.getContext("2d")');
             ctx.fillStyle = color;
             ctx.fillRect(0, 0, 16, 8);
             ctx.fillStyle = "#ffffff";
@@ -33,15 +33,13 @@ async function buildGame(page: import("@playwright/test").Page): Promise<void> {
         ]);
         await game.ready();
         game.pause();
-        (window as unknown as { brioGame: unknown }).brioGame = game;
+        window.brioGame = game;
     });
 }
 
 /** Renders one frame and returns the canvas pixels as a PNG. */
 async function frame(page: import("@playwright/test").Page): Promise<Buffer> {
-    await page.evaluate(() =>
-        (window as unknown as { brioGame: { renderFrame(): void } }).brioGame.renderFrame(),
-    );
+    await page.evaluate(() => window.brioGame?.renderFrame());
     return page.locator("canvas").screenshot();
 }
 
@@ -51,14 +49,22 @@ test("a save restores the same frame after a page reload", async ({ page }) => {
     const initial = await frame(page);
 
     await page.evaluate(async () => {
-        const { BrioObject2D } = await import("/dist/index.js" as string);
-        const game = (window as unknown as { brioGame: any }).brioGame;
-        const a = game.gameObjects.get("obj_a");
+        const { BrioObject2D } = (await import(
+            "/dist/index.js" as string
+        )) as typeof import("../src/index");
+        const game = window.brioGame;
+        if (!game) throw new Error("The page has no game.");
+        const object = (name: string) => {
+            const found = game.gameObjects.get(name);
+            if (!found) throw new Error(`The game has no '${name}'.`);
+            return found;
+        };
+        const a = object("obj_a");
         a.transform.position.x = 40;
         a.transform.position.y = 30;
         a.transform.flip = { x: true, y: false };
-        game.gameObjects.get("obj_b").transform.position.x = 100;
-        game.destroy(game.gameObjects.get("obj_c"));
+        object("obj_b").transform.position.x = 100;
+        game.destroy(object("obj_c"));
         const spawned = game.addObject(new BrioObject2D("obj_spawned", "spr_blue"));
         spawned.transform.position.y = 80;
         await game.saves.save("slot1", { label: "e2e" });
@@ -71,8 +77,10 @@ test("a save restores the same frame after a page reload", async ({ page }) => {
     expect((await frame(page)).equals(initial)).toBe(true);
 
     const warnings = await page.evaluate(async () => {
-        const game = (window as unknown as { brioGame: any }).brioGame;
+        const game = window.brioGame;
+        if (!game) throw new Error("The page has no game.");
         const loaded = await game.saves.load("slot1");
+        if (!loaded) throw new Error("slot1 did not load.");
         const slots = await game.saves.list();
         await game.saves.delete("slot1");
         return { warnings: loaded.warnings, slots: slots.map((s: { label: string }) => s.label) };

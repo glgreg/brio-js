@@ -4,14 +4,15 @@ import { BrioScene } from "../../src/core/BrioScene";
 import { BrioUI } from "../../src/ui/BrioUI";
 import type { BrioInputRecording } from "../../src/input/BrioInputEvents";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
+import { argsOf } from "../helpers/spies";
 
 let container: HTMLDivElement;
 
 beforeEach(() => {
     container = document.createElement("div");
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-        () => createRecordingContext().ctx as any,
-    );
+    stubCanvasContext(() => createRecordingContext().ctx);
 });
 
 afterEach(() => {
@@ -59,7 +60,7 @@ describe("game.ui requests", () => {
         game.step(1 / 60);
         game.ui.send("nothing");
         game.step(1 / 60);
-        expect(warn.mock.calls.filter(([m]) => String(m).includes("'nothing'"))).toHaveLength(1);
+        expect(argsOf(warn).filter((m) => String(m).includes("'nothing'"))).toHaveLength(1);
         expect(() => game.ui.send("bad", { callback: () => 1 })).toThrow();
         expect(() => game.ui.send("bad", () => 1)).toThrow(TypeError);
 
@@ -231,7 +232,7 @@ describe("requests in input recordings", () => {
     it("records requests in the frame that handled them, and a replay reproduces the run", async () => {
         const live = await run();
         expect(live.hits).toEqual([1, 202, 203]);
-        expect(live.recording!.events).toEqual([
+        expect(must(live.recording).events).toEqual([
             { frame: 0, event: { device: "request", name: "add", payload: { n: 1 } } },
             { frame: 2, event: { device: "request", name: "add", payload: { n: 2 } } },
             { frame: 2, event: { device: "request", name: "add", payload: { n: 3 } } },

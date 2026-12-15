@@ -5,6 +5,7 @@ import { BrioModel } from "../../src/assets/BrioModel";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { stubCanvasContext } from "../helpers/canvas";
 
 function twoPartModel(): BrioModel {
     return BrioModel.fromData("mod_robot", [
@@ -16,9 +17,7 @@ function twoPartModel(): BrioModel {
 describe("BrioModel parts are registered in the ECS", () => {
     beforeEach(() => {
         vi.restoreAllMocks();
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
     });
 
     it("binds every part to its own slot and restores part transforms from game checkpoints", () => {

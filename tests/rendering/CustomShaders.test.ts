@@ -7,6 +7,8 @@ import { WebGL2Backend } from "../../src/rendering/WebGL2Backend";
 import { Matrix4 } from "../../src/math/index";
 import { createFakeWebGL2 } from "../helpers/fakeWebGL2";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { stubCanvasContext } from "../helpers/canvas";
+import { argsOf } from "../helpers/spies";
 
 const SURFACE = `uniform float uGlow;
 uniform vec3 uTint;
@@ -46,9 +48,7 @@ describe("BrioShader", () => {
     });
 
     it("is preloaded and resolved by name on materials", async () => {
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
         const game = new BrioGame({
             width: 10,
             height: 10,
@@ -75,8 +75,7 @@ describe("WebGL2Backend custom shaders", () => {
     beforeEach(() => {
         fake = createFakeWebGL2();
         const rec = createRecordingContext();
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((type: string) =>
-            type === "webgl2" ? fake.gl : rec.ctx) as any);
+        stubCanvasContext((type) => (type === "webgl2" ? fake.gl : rec.ctx));
     });
 
     afterEach(() => {
@@ -134,11 +133,12 @@ describe("WebGL2Backend custom shaders", () => {
         const backend = await createBackend();
         const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
         const sources = new Map<unknown, string>();
-        (fake.gl.shaderSource as any).mockImplementation((shader: unknown, source: string) => {
-            sources.set(shader, source);
+        fake.stub("shaderSource", (shader, source) => {
+            sources.set(shader, String(source));
         });
-        (fake.gl.getShaderParameter as any).mockImplementation(
-            (shader: unknown) => !String(sources.get(shader)).includes("BROKEN"),
+        fake.stub(
+            "getShaderParameter",
+            (shader) => !String(sources.get(shader)).includes("BROKEN"),
         );
         const material = new BrioMaterial("m", {
             shader: new BrioShader("shd_broken", {
@@ -147,7 +147,7 @@ describe("WebGL2Backend custom shaders", () => {
         });
         await draw(backend, material);
         expect(consoleError).toHaveBeenCalledTimes(1);
-        expect(String(consoleError.mock.calls[0][0])).toContain("shd_broken");
+        expect(String(argsOf(consoleError)[0])).toContain("shd_broken");
         expect(fake.count("drawElements")).toBe(1);
 
         await draw(backend, material);
@@ -158,18 +158,18 @@ describe("WebGL2Backend custom shaders", () => {
         const backend = await createBackend();
         const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
         const sources = new Map<unknown, string>();
-        (fake.gl.shaderSource as any).mockImplementation((shader: unknown, source: string) => {
-            sources.set(shader, source);
+        fake.stub("shaderSource", (shader, source) => {
+            sources.set(shader, String(source));
         });
         // Every built-in fragment shader fails; the error material's own shaders compile
-        (fake.gl.getShaderParameter as any).mockImplementation((shader: unknown) => {
+        fake.stub("getShaderParameter", (shader) => {
             const source = String(sources.get(shader));
             return !source.includes("BrioSurface") || source.includes("vec4(1.0, 0.0, 1.0, 1.0)");
         });
         const material = new BrioMaterial("m", { color: "#3080ff" });
         await draw(backend, material);
         expect(consoleError).toHaveBeenCalledTimes(1);
-        expect(String(consoleError.mock.calls[0][0])).toContain("magenta error material");
+        expect(String(argsOf(consoleError)[0])).toContain("magenta error material");
         expect(fake.count("drawElements")).toBe(1);
         const linked = [...sources.values()].filter((source) =>
             source.includes("vec4(1.0, 0.0, 1.0, 1.0)"),
@@ -187,7 +187,7 @@ describe("WebGL2Backend custom shaders", () => {
     it("skips the draw, logging once more, when even the error material fails", async () => {
         const backend = await createBackend();
         const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-        (fake.gl.getShaderParameter as any).mockImplementation(() => false);
+        fake.stub("getShaderParameter", () => false);
         const material = new BrioMaterial("m", { color: "#3080ff" });
         await draw(backend, material);
         await draw(backend, material);

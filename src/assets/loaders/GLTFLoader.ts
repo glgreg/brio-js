@@ -37,7 +37,7 @@ export class GLTFLoader {
         options: GLTFLoadOptions = {},
     ): ParsedModelData {
         assertByteLimit("glTF JSON", gltfText.length, getModelLoaderLimits().maxJsonBytes);
-        const json = JSON.parse(gltfText);
+        const json: unknown = JSON.parse(gltfText);
         return GLBLoader.extractModelData(
             json,
             resolveGLTFBuffers(json, binBuffers),
@@ -75,7 +75,7 @@ export class GLTFLoader {
                 .pop()
                 ?.replace(/\.[^/.]+$/, "") ??
             "model";
-        const json = JSON.parse(gltfText);
+        const json: unknown = JSON.parse(gltfText);
         const buffers = resolveGLTFBuffers(json, binBuffers);
         await applyModelExtensions(json, buffers);
         const data = GLBLoader.extractModelData(json, buffers, resolvedName, options);

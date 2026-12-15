@@ -6,7 +6,9 @@ import { PlatformAdapter, PlatformCapabilities } from "../../src/tools/PlatformA
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioMaterial } from "../../src/assets/BrioMaterial";
 import { Matrix4 } from "../../src/math/index";
+import type { CSSColor } from "../../src/tools/base_types";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake, must } from "../helpers/fake";
 
 const GPU_CAPS: PlatformCapabilities = {
     platform: "browser",
@@ -49,26 +51,13 @@ describe("BrioRenderer backend selection", () => {
 
 describe("Canvas2DBackend software shading", () => {
     /** Renders a lit box and records the `fillStyle` / `strokeStyle` active at every fill / stroke call. */
-    async function renderBox(color: string, opacity = 1) {
+    async function renderBox(color: CSSColor, opacity = 1) {
         const rec = createRecordingContext();
-        const fillStyles: string[] = [];
-        const strokeStyles: string[] = [];
-        const ctx = rec.ctx as unknown as Record<string, any>;
-        const fill = ctx.fill;
-        const stroke = ctx.stroke;
-        ctx.fill = (...args: unknown[]) => {
-            fillStyles.push(ctx.fillStyle);
-            fill(...args);
-        };
-        ctx.stroke = (...args: unknown[]) => {
-            strokeStyles.push(ctx.strokeStyle);
-            stroke(...args);
-        };
-        const surface = {
+        const surface = fake<HTMLCanvasElement>({
             width: 200,
             height: 200,
             getContext: () => rec.ctx,
-        } as unknown as HTMLCanvasElement;
+        });
         const backend = new Canvas2DBackend();
         await backend.init(surface);
 
@@ -89,7 +78,12 @@ describe("Canvas2DBackend software shading", () => {
 
         const paths = rec.count("beginPath") - 1; // first beginPath belongs to the viewport clip
         const moveTos = rec.calls.filter((c) => c.name === "moveTo").map((c) => c.args as number[]);
-        return { paths, fillStyles, strokeStyles, moveTos };
+        return {
+            paths,
+            fillStyles: rec.styles("fill"),
+            strokeStyles: rec.styles("stroke"),
+            moveTos,
+        };
     }
 
     it("fills runs of equally shaded triangles with one pre-shaded tone of the material color", async () => {
@@ -103,7 +97,7 @@ describe("Canvas2DBackend software shading", () => {
         expect(paths).toBeLessThanOrEqual(6);
         expect(strokeStyles).toHaveLength(0);
         for (const style of fillStyles) {
-            const [r, g, b] = style.match(/\d+/g)!.map(Number);
+            const [r, g, b] = must(style.match(/\d+/g)).map(Number);
             // Every tone keeps the hue of #3366ff (51, 102, 255), only scaled by the shade
             expect(g / b).toBeCloseTo(102 / 255, 1);
             expect(r / b).toBeCloseTo(51 / 255, 1);
@@ -113,7 +107,7 @@ describe("Canvas2DBackend software shading", () => {
     it("culls back faces: only camera-facing faces are drawn, and none of them sits at the ambient floor", async () => {
         const { fillStyles } = await renderBox("#ffffff");
         // shade = 0.35 + 0.65 * max(0, N.L); a face turned away from the light would get the 0.35 floor (rgb 89)
-        const intensities = fillStyles.map((s) => Number(s.match(/\d+/)![0]));
+        const intensities = fillStyles.map((s) => Number(must(s.match(/\d+/))[0]));
         expect(Math.min(...intensities)).toBeGreaterThan(89);
         // The top face (+Y) faces the light the most and is the brightest
         expect(Math.max(...intensities)).toBeGreaterThan(200);
@@ -139,18 +133,11 @@ describe("Canvas2DBackend software shading", () => {
 
     it("depth-sorts across meshes: a far mesh submitted last is still painted behind a near one", async () => {
         const rec = createRecordingContext();
-        const fillStyles: string[] = [];
-        const ctx = rec.ctx as unknown as Record<string, any>;
-        const fill = ctx.fill;
-        ctx.fill = (...args: unknown[]) => {
-            fillStyles.push(ctx.fillStyle);
-            fill(...args);
-        };
-        const surface = {
+        const surface = fake<HTMLCanvasElement>({
             width: 200,
             height: 200,
             getContext: () => rec.ctx,
-        } as unknown as HTMLCanvasElement;
+        });
         const backend = new Canvas2DBackend();
         await backend.init(surface);
 
@@ -178,24 +165,24 @@ describe("Canvas2DBackend software shading", () => {
         );
         backend.endFrame();
 
-        expect(fillStyles).toEqual(["rgb(0, 0, 255)", "rgb(255, 0, 0)"]);
+        expect(rec.styles("fill")).toEqual(["rgb(0, 0, 255)", "rgb(255, 0, 0)"]);
         expect(backend.trianglesRendered).toBeGreaterThan(0);
     });
 
     it("splits wireframe strokes into bounded paths instead of one path for the whole pass", async () => {
         const rec = createRecordingContext();
-        const surface = {
+        const surface = fake<HTMLCanvasElement>({
             width: 200,
             height: 200,
             getContext: () => rec.ctx,
-        } as unknown as HTMLCanvasElement;
+        });
         const backend = new Canvas2DBackend();
         await backend.init(surface);
         const vp = Matrix4.create();
         Matrix4.perspective(vp, Math.PI / 3, 1, 0.1, 100);
         const world = Matrix4.create();
         Matrix4.translate(world, world, { x: 0, y: 0, z: -4 });
-        const sphere = BrioMesh.createSphere("sphere", 1, 16, 16);
+        const sphere = BrioMesh.createSphere("sphere", 1, 16);
 
         backend.beginFrame({ x: 0, y: 0, width: 1, height: 1 });
         backend.renderMesh3D(sphere, new BrioMaterial("wire", { wireframe: true }), world, vp);
@@ -209,14 +196,14 @@ describe("Canvas2DBackend software shading", () => {
 
     it("sorts triangles every frame without Array.prototype.sort (no per-frame closures or work buffers)", async () => {
         const rec = createRecordingContext();
-        const surface = {
+        const surface = fake<HTMLCanvasElement>({
             width: 100,
             height: 100,
             getContext: () => rec.ctx,
-        } as unknown as HTMLCanvasElement;
+        });
         const backend = new Canvas2DBackend();
         await backend.init(surface);
-        const mesh = BrioMesh.createSphere("sphere", 1, 8, 8);
+        const mesh = BrioMesh.createSphere("sphere", 1, 8);
         const mat = new BrioMaterial("mat");
         const vp = Matrix4.create();
         Matrix4.perspective(vp, Math.PI / 3, 1, 0.1, 100);

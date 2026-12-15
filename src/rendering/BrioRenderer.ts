@@ -128,7 +128,9 @@ export class BrioRenderer {
         preferred: RenderBackendType | "auto" = "auto",
     ): Promise<RenderBackend> {
         const type = this.selectBestBackendType(preferred);
-        return this.#factories.get(type)!();
+        const factory = this.#factories.get(type);
+        if (!factory) throw new Error(`BrioRenderer: no backend is registered for '${type}'.`);
+        return factory();
     }
 
     /**

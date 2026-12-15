@@ -11,14 +11,17 @@ import { BrioCollision } from "../../src/math/BrioCollision";
 import { BrioRenderer } from "../../src/rendering/BrioRenderer";
 import { RenderBackend } from "../../src/rendering/contracts/RenderBackend";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake, must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
+import { argsOf } from "../helpers/spies";
 
 let calls: ReturnType<typeof createRecordingContext>["calls"];
 
 beforeEach(() => {
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => {
+    stubCanvasContext(() => {
         const recording = createRecordingContext();
         calls = recording.calls;
-        return recording.ctx as any;
+        return recording.ctx;
     });
 });
 
@@ -32,14 +35,14 @@ function container(): HTMLDivElement {
 }
 
 function fakeBackend(): RenderBackend {
-    return {
+    return fake<RenderBackend>({
         backendType: "canvas2d",
         init: vi.fn(async () => true),
         beginFrame: vi.fn(),
         renderMesh3D: vi.fn(),
         endFrame: vi.fn(),
         dispose: vi.fn(),
-    } as unknown as RenderBackend;
+    });
 }
 
 function box(name: string, x: number, y: number, size = 10): BrioObject2D {
@@ -163,7 +166,7 @@ describe("3D passes", () => {
         child.transform.opacity = 0.5;
         game.addObject(parent);
         game.renderFrame();
-        const opacities = (backend.renderMesh3D as any).mock.calls.map((c: unknown[]) => c[4]);
+        const opacities = vi.mocked(backend.renderMesh3D).mock.calls.map((c) => c[4]);
         expect(opacities).toEqual([0.5, 0.25]);
     });
 });
@@ -176,7 +179,7 @@ describe("D-18 and D-19: fixed steps", () => {
         await game.ready();
         game.step(0.05);
         expect(fixed).toHaveBeenCalledTimes(3);
-        expect(fixed.mock.calls[0][1]).toBeCloseTo(1 / 60);
+        expect(argsOf(fixed, 1)[0]).toBeCloseTo(1 / 60);
     });
 
     it("interpolates 2D rotation and scale and restores the simulated values", () => {
@@ -242,11 +245,11 @@ describe("runtime robustness", () => {
         });
         await game.ready();
         calls.length = 0;
-        frames.shift()!(16);
+        must(frames.shift())(16);
         frames.shift()?.(32);
 
         expect(onError).toHaveBeenCalledTimes(1);
-        expect(onError.mock.calls[0][0].message).toBe("player is undefined");
+        expect(argsOf(onError)[0]).toMatchObject({ message: "player is undefined" });
         expect(game.lifecycleError?.message).toBe("player is undefined");
         expect(game.isRunning).toBe(false);
         expect(frames).toHaveLength(0);

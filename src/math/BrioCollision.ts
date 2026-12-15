@@ -97,14 +97,14 @@ function overlapAt(
             const circleObj = oneShape === "circle" ? one : two;
             const rectObj = oneShape === "circle" ? two : one;
 
-            const radius = Math.min(circleObj.collision!.size.x, circleObj.collision!.size.y) / 2;
-            const cx = (circleObj === one ? pa : pb).x + circleObj.collision!.pos.x + radius;
-            const cy = (circleObj === one ? pa : pb).y + circleObj.collision!.pos.y + radius;
+            const radius = Math.min(circleObj.collision.size.x, circleObj.collision.size.y) / 2;
+            const cx = (circleObj === one ? pa : pb).x + circleObj.collision.pos.x + radius;
+            const cy = (circleObj === one ? pa : pb).y + circleObj.collision.pos.y + radius;
 
-            const minX = (rectObj === one ? pa : pb).x + rectObj.collision!.pos.x;
-            const maxX = minX + rectObj.collision!.size.x;
-            const minY = (rectObj === one ? pa : pb).y + rectObj.collision!.pos.y;
-            const maxY = minY + rectObj.collision!.size.y;
+            const minX = (rectObj === one ? pa : pb).x + rectObj.collision.pos.x;
+            const maxX = minX + rectObj.collision.size.x;
+            const minY = (rectObj === one ? pa : pb).y + rectObj.collision.pos.y;
+            const maxY = minY + rectObj.collision.size.y;
 
             // Broadphase AABB check
             if (
@@ -256,8 +256,8 @@ export class BrioCollision {
             const circleIsOne = c1.shape === "circle";
             const circleObj = circleIsOne ? one : two;
             const rectObj = circleIsOne ? two : one;
-            const cc = circleObj.collision!;
-            const rc = rectObj.collision!;
+            const cc = circleIsOne ? c1 : c2;
+            const rc = circleIsOne ? c2 : c1;
 
             const r = Math.min(cc.size.x, cc.size.y) / 2;
             const cx = (circleObj === one ? pa : pb).x + cc.pos.x + r;
@@ -380,22 +380,24 @@ export class BrioCollision {
      * ```
      */
     public static isColliding3D(one: BrioObject3D, two: BrioObject3D): boolean {
-        if (!one.collision || !two.collision) return false;
-        if (!one.collision.enabled || !two.collision.enabled) return false;
+        const c1 = one.collision;
+        const c2 = two.collision;
+        if (!c1 || !c2) return false;
+        if (!c1.enabled || !c2.enabled) return false;
 
-        const s1 = one.collision.shape;
-        const s2 = two.collision.shape;
+        const s1 = c1.shape;
+        const s2 = c2.shape;
 
         if (s1 === "sphere" && s2 === "sphere") {
-            const r1 = one.collision.size.x * 0.5;
-            const r2 = two.collision.size.x * 0.5;
-            const c1x = one.transform.position.x + one.collision.pos.x + r1;
-            const c1y = one.transform.position.y + one.collision.pos.y + r1;
-            const c1z = one.transform.position.z + one.collision.pos.z + r1;
+            const r1 = c1.size.x * 0.5;
+            const r2 = c2.size.x * 0.5;
+            const c1x = one.transform.position.x + c1.pos.x + r1;
+            const c1y = one.transform.position.y + c1.pos.y + r1;
+            const c1z = one.transform.position.z + c1.pos.z + r1;
 
-            const c2x = two.transform.position.x + two.collision.pos.x + r2;
-            const c2y = two.transform.position.y + two.collision.pos.y + r2;
-            const c2z = two.transform.position.z + two.collision.pos.z + r2;
+            const c2x = two.transform.position.x + c2.pos.x + r2;
+            const c2y = two.transform.position.y + c2.pos.y + r2;
+            const c2z = two.transform.position.z + c2.pos.z + r2;
 
             const dx = c1x - c2x;
             const dy = c1y - c2y;
@@ -407,18 +409,20 @@ export class BrioCollision {
         if (s1 === "sphere" || s2 === "sphere") {
             const sphereObj = s1 === "sphere" ? one : two;
             const boxObj = s1 === "sphere" ? two : one;
+            const sphere = s1 === "sphere" ? c1 : c2;
+            const box = s1 === "sphere" ? c2 : c1;
 
-            const r = sphereObj.collision!.size.x * 0.5;
-            const cx = sphereObj.transform.position.x + sphereObj.collision!.pos.x + r;
-            const cy = sphereObj.transform.position.y + sphereObj.collision!.pos.y + r;
-            const cz = sphereObj.transform.position.z + sphereObj.collision!.pos.z + r;
+            const r = sphere.size.x * 0.5;
+            const cx = sphereObj.transform.position.x + sphere.pos.x + r;
+            const cy = sphereObj.transform.position.y + sphere.pos.y + r;
+            const cz = sphereObj.transform.position.z + sphere.pos.z + r;
 
-            const minX = boxObj.transform.position.x + boxObj.collision!.pos.x;
-            const maxX = minX + boxObj.collision!.size.x;
-            const minY = boxObj.transform.position.y + boxObj.collision!.pos.y;
-            const maxY = minY + boxObj.collision!.size.y;
-            const minZ = boxObj.transform.position.z + boxObj.collision!.pos.z;
-            const maxZ = minZ + boxObj.collision!.size.z;
+            const minX = boxObj.transform.position.x + box.pos.x;
+            const maxX = minX + box.size.x;
+            const minY = boxObj.transform.position.y + box.pos.y;
+            const maxY = minY + box.size.y;
+            const minZ = boxObj.transform.position.z + box.pos.z;
+            const maxZ = minZ + box.size.z;
 
             const closestX = Math.max(minX, Math.min(cx, maxX));
             const closestY = Math.max(minY, Math.min(cy, maxY));
@@ -431,19 +435,19 @@ export class BrioCollision {
         }
 
         // Box vs Box AABB 3D
-        const aMinX = one.transform.position.x + one.collision.pos.x;
-        const aMaxX = aMinX + one.collision.size.x;
-        const aMinY = one.transform.position.y + one.collision.pos.y;
-        const aMaxY = aMinY + one.collision.size.y;
-        const aMinZ = one.transform.position.z + one.collision.pos.z;
-        const aMaxZ = aMinZ + one.collision.size.z;
+        const aMinX = one.transform.position.x + c1.pos.x;
+        const aMaxX = aMinX + c1.size.x;
+        const aMinY = one.transform.position.y + c1.pos.y;
+        const aMaxY = aMinY + c1.size.y;
+        const aMinZ = one.transform.position.z + c1.pos.z;
+        const aMaxZ = aMinZ + c1.size.z;
 
-        const bMinX = two.transform.position.x + two.collision.pos.x;
-        const bMaxX = bMinX + two.collision.size.x;
-        const bMinY = two.transform.position.y + two.collision.pos.y;
-        const bMaxY = bMinY + two.collision.size.y;
-        const bMinZ = two.transform.position.z + two.collision.pos.z;
-        const bMaxZ = bMinZ + two.collision.size.z;
+        const bMinX = two.transform.position.x + c2.pos.x;
+        const bMaxX = bMinX + c2.size.x;
+        const bMinY = two.transform.position.y + c2.pos.y;
+        const bMaxY = bMinY + c2.size.y;
+        const bMinZ = two.transform.position.z + c2.pos.z;
+        const bMaxZ = bMinZ + c2.size.z;
 
         return !(
             aMaxX <= bMinX ||

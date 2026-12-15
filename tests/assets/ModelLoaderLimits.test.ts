@@ -7,14 +7,16 @@ import {
     BrioModelLimitError,
     readImageDimensions,
 } from "../../src/assets/loaders/limits";
-import { buildGLB, packBuffers } from "../helpers/glb";
+import { buildGLB, packBuffers, type GLTFMeshFixture } from "../helpers/glb";
+import { BrioMaterial } from "../../src/assets/BrioMaterial";
+import { must } from "../helpers/fake";
 
 /** A one-triangle glTF document whose JSON can be tampered with by each test. */
-function triangleDoc() {
+function triangleDoc(): { json: GLTFMeshFixture; bin: Uint8Array } {
     const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
     const indices = new Uint16Array([0, 1, 2]);
     const { bin, views } = packBuffers([positions, indices]);
-    const json: any = {
+    const json: GLTFMeshFixture = {
         asset: { version: "2.0" },
         buffers: [{ byteLength: bin.byteLength }],
         bufferViews: views,
@@ -107,7 +109,7 @@ describe("Model loader resource limits", () => {
         indices[2] = 500;
         const data = GLBLoader.extractModelData(json, bin.buffer as ArrayBuffer, "m");
         expect(data.meshes).toHaveLength(0);
-        expect(data.warnings![0]).toMatch(/skipped/);
+        expect(must(data.warnings)[0]).toMatch(/skipped/);
     });
 
     it("rejects GLB chunks that declare more bytes than the container holds", () => {
@@ -187,7 +189,7 @@ describe("Model loader resource limits", () => {
         const data = GLBLoader.extractModelData(json, bin.buffer as ArrayBuffer, "m");
         data.pendingTextures = [
             {
-                material: data.materials[0] ?? ({ name: "mat" } as any),
+                material: data.materials[0] ?? new BrioMaterial("mat"),
                 key: "image0",
                 bytes: pngHeader(40000, 40000),
                 mimeType: "image/png",

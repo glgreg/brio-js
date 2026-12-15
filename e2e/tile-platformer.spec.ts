@@ -13,7 +13,10 @@ const PAGE = "/examples/2d-tile-platformer/";
 
 function hero(page: Page) {
     return page.evaluate(() => {
-        const t = window.brioGame!.gameObjects.get("obj_hero")!.transform.position;
+        const t = window.__must(
+            window.__game().gameObjects.get("obj_hero"),
+            'window.__game().gameObjects.get("obj_hero")',
+        ).transform.position;
         return { x: t.x, y: t.y };
     });
 }
@@ -21,7 +24,10 @@ function hero(page: Page) {
 function teleport(page: Page, x: number, y: number) {
     return page.evaluate(
         ([px, py]) => {
-            window.brioGame!.gameObjects.get("obj_hero")!.transform.position = { x: px, y: py };
+            window.__must(
+                window.__game().gameObjects.get("obj_hero"),
+                'window.__game().gameObjects.get("obj_hero")',
+            ).transform.position = { x: px, y: py };
         },
         [x, y],
     );
@@ -32,7 +38,7 @@ test.describe("2d-tile-platformer", () => {
         await openExample(page, PAGE);
         await page.waitForTimeout(300);
         const info = await page.evaluate(() => {
-            const game = window.brioGame!;
+            const game = window.__game();
             return {
                 chunks: game.renderStats.tileChunksDrawn,
                 logical: [game.width, game.height],
@@ -91,7 +97,7 @@ test.describe("2d-tile-platformer", () => {
         expect((await hero(page)).x).toBeCloseTo(494, 0);
         const coins = await page.evaluate(
             () =>
-                [...window.brioGame!.gameObjects.keys()].filter((n) => n.startsWith("obj_coin"))
+                [...window.__game().gameObjects.keys()].filter((n) => n.startsWith("obj_coin"))
                     .length,
         );
         expect(coins).toBe(7);

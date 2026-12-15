@@ -4,6 +4,7 @@ import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioMaterial } from "../../src/assets/BrioMaterial";
 import { Matrix4 } from "../../src/math/index";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake } from "../helpers/fake";
 
 /** Camera at the origin looking down -Z with near = 0.5. */
 function viewProj(): Float32Array {
@@ -30,7 +31,9 @@ function triangle(a: number[], b: number[], c: number[]): BrioMesh {
 async function rasterize(mesh: BrioMesh) {
     const rec = createRecordingContext();
     const backend = new Canvas2DBackend();
-    await backend.init({ width: 200, height: 200, getContext: () => rec.ctx } as any);
+    await backend.init(
+        fake<HTMLCanvasElement>({ width: 200, height: 200, getContext: () => rec.ctx }),
+    );
     backend.beginFrame({ x: 0, y: 0, width: 1, height: 1 });
     backend.renderMesh3D(
         mesh,

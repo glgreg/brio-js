@@ -3,6 +3,7 @@ import { Matrix4, Vector3 } from "../../src/math/index";
 import { BrioCollision } from "../../src/math/BrioCollision";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
+import { must } from "../helpers/fake";
 
 describe("BrioObject2D, BrioObject3D, Hierarchies & 2D/3D Collision Resolution", () => {
     it("computes parent-child hierarchy world transforms for 2D and 3D objects", () => {
@@ -47,7 +48,7 @@ describe("BrioObject2D, BrioObject3D, Hierarchies & 2D/3D Collision Resolution",
 
         const mtv = BrioCollision.computeMTV(player, wall);
         expect(mtv).not.toBeNull();
-        expect(mtv!.x).toBeCloseTo(-5);
+        expect(must(mtv).x).toBeCloseTo(-5);
 
         const resolved = BrioCollision.resolveCollision(player, wall);
         expect(resolved).not.toBeNull();

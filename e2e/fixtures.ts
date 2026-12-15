@@ -7,7 +7,23 @@ declare global {
         brioGame?: BrioGame;
         /** WebGL2 contexts created by the page, recorded by `recordWebGL2Contexts()`. */
         __brioWebGL2Contexts?: WebGL2RenderingContext[];
+        /**
+         * Returns `value`, or throws naming `what` when it is `null` or `undefined`. Installed in every page by the
+         * `test` fixture: page functions run in the browser and cannot import the test helpers.
+         */
+        __must: <T>(value: T | null | undefined, what: string) => T;
+        /** `window.brioGame`, or throws when the page has not exposed a game. */
+        __game: () => BrioGame;
     }
+}
+
+/** Init script of every page: the `__must` and `__game` helpers of page functions. */
+function installPageHelpers(): void {
+    window.__must = (value, what) => {
+        if (value === null || value === undefined) throw new Error(`e2e: ${what} is missing`);
+        return value;
+    };
+    window.__game = () => window.__must(window.brioGame, "window.brioGame");
 }
 
 /** Fixed wall-clock start of frozen runs, so `Date.now()`-derived values never change between runs. */
@@ -22,6 +38,7 @@ export const FRAME_MS = 16;
 export const test = base.extend<{ pageErrors: string[] }>({
     pageErrors: [
         async ({ page }, use) => {
+            await page.addInitScript(installPageHelpers);
             const errors: string[] = [];
             page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
             page.on("console", (message) => {
@@ -62,7 +79,7 @@ export async function openExample(page: Page, path: string, options: OpenOptions
     // put it on a fractional offset and change the size of element screenshots between hosts
     await page.addStyleTag({ content: "#hud, #help { line-height: 20px; }" });
     await page.waitForFunction(() => window.brioGame !== undefined);
-    await page.evaluate(() => window.brioGame!.ready());
+    await page.evaluate(() => window.__game().ready());
 }
 
 /**
@@ -91,8 +108,10 @@ export async function recordWebGL2Contexts(page: Page) {
             type: string,
             ...rest: unknown[]
         ) {
-            const context = (getContext as Function).call(this, type, ...rest);
-            if (type === "webgl2" && context && !contexts.includes(context)) contexts.push(context);
+            const context: unknown = Reflect.apply(getContext, this, [type, ...rest]);
+            if (context instanceof WebGL2RenderingContext && !contexts.includes(context)) {
+                contexts.push(context);
+            }
             return context;
         } as typeof getContext;
     });
@@ -116,8 +135,11 @@ export interface CanvasStats {
  */
 export async function canvasStats(page: Page): Promise<CanvasStats> {
     return page.evaluate(() => {
-        const canvas = document.querySelector<HTMLCanvasElement>("#game canvas")!;
-        const ctx = canvas.getContext("2d")!;
+        const canvas = window.__must(
+            document.querySelector<HTMLCanvasElement>("#game canvas"),
+            'document.querySelector<HTMLCanvasElement>("#game canvas")',
+        );
+        const ctx = window.__must(canvas.getContext("2d"), 'canvas.getContext("2d")');
         const { width, height } = canvas;
         const data = ctx.getImageData(0, 0, width, height).data;
         const counts = new Map<number, number>();
@@ -165,7 +187,7 @@ function seedMathRandom() {
  */
 export async function hideTexts(page: Page) {
     await page.evaluate(() => {
-        const game = window.brioGame!;
+        const game = window.__game();
         const objects = [...game.gameObjects.values()];
         if (game.activeScene) objects.push(...game.activeScene.objects2D.values());
         for (const object of objects) {
@@ -183,9 +205,11 @@ export async function hideTexts(page: Page) {
  */
 export function textOf(page: Page, name: string): Promise<string> {
     return page.evaluate((objectName) => {
-        const game = window.brioGame!;
+        const game = window.__game();
         const object =
             game.gameObjects.get(objectName) ?? game.activeScene?.objects2D.get(objectName);
-        return (object as unknown as { text: string } | undefined)?.text ?? "";
+        return object !== undefined && "text" in object && typeof object.text === "string"
+            ? object.text
+            : "";
     }, name);
 }

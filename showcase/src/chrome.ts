@@ -1,6 +1,7 @@
 // Header and footer shared by the landing, player and credits pages.
 import { applyI18n, bindLangSwitch } from "./i18n";
 import { capySVG, logoMark } from "./mascot";
+import { within } from "./dom";
 
 export const GITHUB_URL = "https://github.com/glgreg/brio-js";
 export const NPM_URL = "https://www.npmjs.com/package/@brio-js/core";
@@ -28,8 +29,8 @@ export function mountHeader(page: Page): void {
           </span>
         </nav>
       </div>`;
-    const toggle = host.querySelector<HTMLButtonElement>(".nav-toggle")!;
-    const nav = host.querySelector<HTMLElement>(".nav")!;
+    const toggle = within<HTMLButtonElement>(host, ".nav-toggle");
+    const nav = within(host, ".nav");
     toggle.addEventListener("click", () => {
         const open = nav.classList.toggle("open");
         toggle.setAttribute("aria-expanded", String(open));

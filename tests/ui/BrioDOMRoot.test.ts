@@ -4,15 +4,15 @@ import { BrioScene } from "../../src/core/BrioScene";
 import { BrioUI } from "../../src/ui/BrioUI";
 import { isEditableTarget } from "../../src/input/BrioKeyboard";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 let container: HTMLDivElement;
 
 beforeEach(() => {
     container = document.createElement("div");
     document.body.appendChild(container);
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-        () => createRecordingContext().ctx as any,
-    );
+    stubCanvasContext(() => createRecordingContext().ctx);
 });
 
 afterEach(() => {
@@ -141,8 +141,8 @@ describe("input arbitration", () => {
         game.useKeyboard();
         const hud = game.ui.mount("hud");
         hud.element.innerHTML = `<input id="name"><input id="check" type="checkbox"><textarea></textarea>`;
-        const field = hud.element.querySelector<HTMLInputElement>("#name")!;
-        const check = hud.element.querySelector<HTMLInputElement>("#check")!;
+        const field = must(hud.element.querySelector<HTMLInputElement>("#name"));
+        const check = must(hud.element.querySelector<HTMLInputElement>("#check"));
         expect(isEditableTarget(field)).toBe(true);
         expect(isEditableTarget(hud.element.querySelector("textarea"))).toBe(true);
         expect(isEditableTarget(check)).toBe(false);
@@ -167,7 +167,7 @@ describe("input arbitration", () => {
         game.ui.focusNavigation = { down: "ui_down", accept: "ui_accept" };
         const menu = game.ui.mount("menu");
         menu.element.innerHTML = `<button id="a" disabled>A</button><button id="b">B</button>`;
-        const b = menu.element.querySelector<HTMLButtonElement>("#b")!;
+        const b = must(menu.element.querySelector<HTMLButtonElement>("#b"));
         const clicked = vi.fn();
         b.addEventListener("click", clicked);
 

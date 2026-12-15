@@ -15,6 +15,9 @@ import {
     makeKeyboard,
     setButton,
 } from "./inputTestUtils";
+import { fake } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
+import { jsonObject } from "../helpers/json";
 
 describe("controller inject()", () => {
     it("applies keyboard, mouse and touch events through the DOM path", () => {
@@ -167,7 +170,7 @@ describe("BrioInputMap injection and recording", () => {
         const recording = input.stopRecording();
         expect(recording.events.map((e) => summarize(e.event))).toEqual(["keyboard down w"]);
 
-        expect(() => input.replay({ version: 2 } as unknown as BrioInputRecording)).toThrow(
+        expect(() => input.replay(fake<BrioInputRecording>({ version: 2 }))).toThrow(
             /not a version 1 input recording/,
         );
         input.replay({ version: 1, deltas: [0.1], events: [] });
@@ -192,9 +195,7 @@ describe("replay() validation", () => {
         ];
         for (const entry of malformed) {
             const recording = { version: 1, deltas: [0.1, 0.1], events: [entry] };
-            expect(() => input.replay(recording as unknown as BrioInputRecording)).toThrow(
-                /event 0/,
-            );
+            expect(() => input.replay(fake<BrioInputRecording>(recording))).toThrow(/event 0/);
             expect(input.isReplaying).toBe(false);
             // No replay was started, so frames run normally
             expect(() => input.beginFrame(0.1)).not.toThrow();
@@ -218,9 +219,7 @@ describe("game input replay", () => {
 
     beforeEach(() => {
         container = document.createElement("div");
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
     });
 
     afterEach(() => {
@@ -254,7 +253,7 @@ describe("game input replay", () => {
         const pad = createFakePad(0);
         const restore = installFakeGamepads([pad]);
         const deltas = [1 / 60, 1 / 30, 0.02, 1 / 60, 0.25, 1 / 60, 1 / 60, 0.01];
-        let recording: BrioInputRecording;
+        let recording: unknown;
         let expected: { trace: number[]; snapshot: Uint8Array; random: number };
         try {
             const { game, trace } = await makeGame();
@@ -282,17 +281,17 @@ describe("game input replay", () => {
                 }
                 game.step(deltas[i]);
             }
-            recording = JSON.parse(JSON.stringify(game.input.stopRecording()));
+            recording = jsonObject(JSON.stringify(game.input.stopRecording()));
             expected = {
                 trace: trace.slice(),
                 snapshot: game.createSnapshot(),
                 random: game.random.next(),
             };
-            game.destroy();
+            game.end();
         } finally {
             restore();
         }
-        expect(recording.deltas).toEqual(deltas);
+        expect(recording).toMatchObject({ version: 1, deltas });
         expect(expected.trace.some((v) => v !== 0)).toBe(true);
 
         // No browser pad at all during the replay: the recorded states stand in for it
@@ -301,7 +300,7 @@ describe("game input replay", () => {
             const { game, trace } = await makeGame();
             game.input.replay(recording);
             expect(game.input.isReplaying).toBe(true);
-            for (const dt of recording.deltas) game.step(dt);
+            for (const dt of deltas) game.step(dt);
             expect(game.input.isReplaying).toBe(false);
             expect(trace).toEqual(expected.trace);
             expect(game.createSnapshot()).toEqual(expected.snapshot);
@@ -309,7 +308,7 @@ describe("game input replay", () => {
             // The replay released its injected pad
             game.step(1 / 60);
             expect(game.gamepad.isConnected(0)).toBe(false);
-            game.destroy();
+            game.end();
         } finally {
             restoreEmpty();
         }
@@ -327,6 +326,10 @@ function summarize(event: BrioInputEvent): string {
             const axes = event.axes.map((v, i) => (v !== 0 ? ` axis${i}=${v}` : "")).join("");
             return `gamepad ${event.index} ${names.filter(Boolean).join(" ")}${axes}`;
         }
+        case "virtual":
+            return `virtual ${event.control} ${event.down ? "down" : "up"}`;
+        case "request":
+            return `request ${event.name}`;
         default:
             return `${event.device} ${event.type}`;
     }

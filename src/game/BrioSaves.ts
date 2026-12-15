@@ -358,10 +358,9 @@ export class BrioSaves {
         const { state, references } = this.#host.capture(sections);
         const stores: Record<string, Record<string, unknown>> = {};
         for (const name of this.#host.state.names) {
-            stores[name] = plain(this.#host.state.get(name)!.getSnapshot()) as Record<
-                string,
-                unknown
-            >;
+            const store = this.#host.state.get(name);
+            if (!store) continue;
+            stores[name] = plain(store.getSnapshot()) as Record<string, unknown>;
         }
         const participants: Record<string, unknown> = {};
         for (const [key, participant] of this.#participants) {

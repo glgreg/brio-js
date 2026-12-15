@@ -5,12 +5,13 @@ import { BrioAssetManager } from "../../src/game/BrioAssetManager";
 import type { BrioSpriteRenderer } from "../../src/game/BrioSpriteRenderer";
 import { BrioUpdater } from "../../src/game/BrioUpdater";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
+import { fake } from "../helpers/fake";
 
 function setup() {
     const assets = new BrioAssetManager();
     const console = new BrioConsole();
     const out = vi.spyOn(console, "out").mockImplementation(() => {});
-    const updater = new BrioUpdater(assets, undefined as unknown as BrioSpriteRenderer, console);
+    const updater = new BrioUpdater(assets, fake<BrioSpriteRenderer>(undefined), console);
     return { assets, out, updater };
 }
 

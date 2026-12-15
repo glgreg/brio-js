@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, expectTypeOf, it } from "vitest";
 import { BrioGamepad } from "../../src/input/BrioGamepad";
 import { BrioInputMap, InputBinding } from "../../src/input/BrioInputMap";
 import { BrioKeyboard } from "../../src/input/BrioKeyboard";
@@ -12,10 +12,12 @@ import {
     makeKeyboard,
     setButton,
 } from "./inputTestUtils";
+import { fake, must } from "../helpers/fake";
+import { jsonObject } from "../helpers/json";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
-    while (cleanups.length > 0) cleanups.pop()!();
+    while (cleanups.length > 0) must(cleanups.pop())();
 });
 
 const setupKeyboard = (): { keyboard: BrioKeyboard; input: BrioInputMap } => {
@@ -49,7 +51,7 @@ describe("BrioInputMap: bindings", () => {
         const input = new BrioInputMap();
         input.bind("jump", " ");
         expect(() =>
-            input.bind("jump", "w", { device: "mouse", button: "huge" } as unknown as InputBinding),
+            input.bind("jump", "w", fake<InputBinding>({ device: "mouse", button: "huge" })),
         ).toThrow(/invalid binding #1/);
         expect(input.getBindings("jump")).toHaveLength(1);
         expect(() => input.bind("", " ")).toThrow(/non-empty/);
@@ -79,10 +81,10 @@ describe("BrioInputMap: bindings", () => {
     it("rejects unknown keys and actions at compile time when typed", () => {
         const input = new BrioInputMap<"jump" | "run">();
         input.bind("jump", " ");
-        // @ts-expect-error "NotAKey" is not a KeyboardKey
-        input.bind("run", "NotAKey");
-        // @ts-expect-error "fly" is not an action of this map
-        expect(input.isDown("fly")).toBe(false);
+        // Checked by the compiler: "NotAKey" is not a KeyboardKey, "fly" is not an action of this map
+        expectTypeOf<"NotAKey">().not.toExtend<Parameters<typeof input.bind>[1]>();
+        expectTypeOf<"fly">().not.toExtend<Parameters<typeof input.isDown>[0]>();
+        expectTypeOf<"run">().toExtend<Parameters<typeof input.isDown>[0]>();
     });
 });
 
@@ -255,7 +257,7 @@ describe("BrioInputMap: serialization", () => {
         const copy = BrioInputMap.fromJSON(text);
         expect(copy.toJSON()).toEqual(input.toJSON());
         expect(copy.getBindings("menu")).toEqual([]);
-        expect(JSON.parse(text).version).toBe(1);
+        expect(jsonObject(text).version).toBe(1);
     });
 
     it("returns copies from toJSON", () => {

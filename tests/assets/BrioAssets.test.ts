@@ -70,7 +70,11 @@ describe("BrioSprite, BrioAtlas & BrioAudio", () => {
         audio.element.dispatchEvent(new Event("ended"));
         vi.advanceTimersByTime(100);
 
-        expect(removeListenerSpy).toHaveBeenCalledWith("ended", expect.any(Function));
+        expect(
+            removeListenerSpy.mock.calls.some(
+                ([type, listener]) => type === "ended" && typeof listener === "function",
+            ),
+        ).toBe(true);
 
         // playManyAtTime clones node via play() for simultaneous overlapping playback
         const playSpy = vi.spyOn(audio, "play");

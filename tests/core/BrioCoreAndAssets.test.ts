@@ -117,7 +117,7 @@ describe("Core Subsystems, Cameras, Assets, 3D Renderer & Game Checkpoints", () 
         backend.beginFrame({ x: 0, y: 0, width: 1, height: 1 }, "#000000");
         backend.renderMesh3D(
             boxMesh,
-            new BrioMaterial({ color: "#4488ff", wireframe: true }),
+            new BrioMaterial("mat_wire", { color: "#4488ff", wireframe: true }),
             new BrioObject3D("cube_obj").transform.worldMatrix,
             cam3D.viewProjectionMatrix,
         );

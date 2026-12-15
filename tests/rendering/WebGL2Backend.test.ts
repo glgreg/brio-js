@@ -9,6 +9,8 @@ import { Matrix4 } from "../../src/math/index";
 import { PlatformAdapter } from "../../src/tools/PlatformAdapter";
 import { createFakeWebGL2, GL } from "../helpers/fakeWebGL2";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake as double, must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 const FULL = { x: 0, y: 0, width: 1, height: 1 };
 
@@ -35,8 +37,7 @@ describe("WebGL2Backend", () => {
     beforeEach(() => {
         fake = createFakeWebGL2();
         rec = createRecordingContext();
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((type: string) =>
-            type === "webgl2" ? fake.gl : rec.ctx) as any);
+        stubCanvasContext((type) => (type === "webgl2" ? fake.gl : rec.ctx));
     });
 
     afterEach(() => {
@@ -60,13 +61,11 @@ describe("WebGL2Backend", () => {
         const ext = { TIME_ELAPSED_EXT: 0x88bf, GPU_DISJOINT_EXT: 0x8fbb };
         let available = false;
         let disjoint = false;
-        (fake.gl.getExtension as any).mockImplementation((name: string) =>
+        fake.stub("getExtension", (name) =>
             name === "EXT_disjoint_timer_query_webgl2" ? ext : null,
         );
-        (fake.gl.getParameter as any).mockImplementation((p: number) =>
-            p === ext.GPU_DISJOINT_EXT ? disjoint : 16,
-        );
-        (fake.gl.getQueryParameter as any).mockImplementation((_q: unknown, p: number) =>
+        fake.stub("getParameter", (p) => (p === ext.GPU_DISJOINT_EXT ? disjoint : 16));
+        fake.stub("getQueryParameter", (_q, p) =>
             p === GL.QUERY_RESULT_AVAILABLE ? available : 2_500_000,
         );
         const frame = (): void => {
@@ -97,14 +96,14 @@ describe("WebGL2Backend", () => {
 
         available = false;
         disjoint = true;
-        (fake.gl.getQueryParameter as any).mockImplementation(() => 9_000_000);
+        fake.stub("getQueryParameter", () => 9_000_000);
         frame();
         expect(backend.gpuTime).toBe(2.5);
         expect(fake.count("deleteQuery")).toBe(5);
         // The extension is looked up once
-        const lookups = (fake.gl.getExtension as any).mock.calls.filter(
-            (c: unknown[]) => c[0] === "EXT_disjoint_timer_query_webgl2",
-        );
+        const lookups = fake
+            .callsOf("getExtension")
+            .filter((c) => c[0] === "EXT_disjoint_timer_query_webgl2");
         expect(lookups).toHaveLength(1);
     });
 
@@ -117,7 +116,7 @@ describe("WebGL2Backend", () => {
     });
 
     it("rejects contexts without WebGL2 VAO support", async () => {
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(rec.ctx as any);
+        stubCanvasContext(() => rec.ctx);
         expect(await new WebGL2Backend().init(document.createElement("canvas"))).toBe(false);
     });
 
@@ -307,7 +306,7 @@ describe("WebGL2Backend", () => {
 
     it("uploads decoded textures once as sRGB with mipmaps and samples them in a USE_MAP program", async () => {
         const backend = await createBackend();
-        const bitmap = { width: 64, height: 32, close() {} } as unknown as ImageBitmap;
+        const bitmap = double<ImageBitmap>({ width: 64, height: 32, close() {} });
         const mat = new BrioMaterial("mat_tex", { texture: new BrioTexture("tex#0", bitmap) });
         const mesh = BrioMesh.createBox("m", 1, 1, 1);
 
@@ -330,7 +329,7 @@ describe("WebGL2Backend", () => {
 
     it("skips uniform uploads and texture binds that would not change the program or unit state", async () => {
         const backend = await createBackend();
-        const bitmap = { width: 64, height: 32, close() {} } as unknown as ImageBitmap;
+        const bitmap = double<ImageBitmap>({ width: 64, height: 32, close() {} });
         const textured = new BrioMaterial("mat_tex", {
             color: "#ff0000",
             texture: new BrioTexture("tex#cache", bitmap),
@@ -423,13 +422,18 @@ describe("WebGL2Backend", () => {
 
     it("uploads nearest, clamped textures with a single level and no mipmaps (pixel art)", async () => {
         const backend = await createBackend();
-        const bitmap = { width: 64, height: 32, close() {} } as unknown as ImageBitmap;
+        const bitmap = double<ImageBitmap>({ width: 64, height: 32, close() {} });
         const texture = new BrioTexture("tex#pixel", bitmap);
         texture.filter = "nearest";
         texture.wrap = "clamp";
         const mat = new BrioMaterial("mat_pixel", { texture });
         backend.beginFrame(FULL);
-        backend.renderMesh3D(BrioMesh.createBox("m", 1, 1, 1), mat, translation(0, 0, -5), viewProj());
+        backend.renderMesh3D(
+            BrioMesh.createBox("m", 1, 1, 1),
+            mat,
+            translation(0, 0, -5),
+            viewProj(),
+        );
         backend.endFrame();
 
         expect(fake.callsOf("texStorage2D")).toEqual([[GL.TEXTURE_2D, 1, GL.SRGB8_ALPHA8, 64, 32]]);
@@ -478,7 +482,7 @@ describe("WebGL2Backend", () => {
         expect(fake.callsOf("scissor")).toEqual([[160, 120, 160, 120]]);
         // No clear color: the 2D content under the viewport is erased, like Canvas2DBackend
         expect(rec.count("clearRect")).toBe(1);
-        const draw = rec.calls.find((c) => c.name === "drawImage")!;
+        const draw = must(rec.calls.find((c) => c.name === "drawImage"));
         expect(draw.args.slice(1)).toEqual([160, 0, 160, 120, 160, 0, 160, 120]);
     });
 
@@ -504,7 +508,7 @@ describe("WebGL2Backend", () => {
         expect(gpuGame.renderBackend?.backendType).toBe("webgl2");
 
         // Same capabilities, but context creation fails (only 2D contexts exist)
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(rec.ctx as any);
+        stubCanvasContext(() => rec.ctx);
         const cpuGame = new BrioGame({
             width: 320,
             height: 240,

@@ -227,7 +227,8 @@ export class AsyncDatabaseStorage {
         mode: IDBTransactionMode,
         operation: (store: IDBObjectStore) => IDBRequest<R> | undefined,
     ): Promise<R> {
-        const db = (await this.#getDB())!;
+        const db = await this.#getDB();
+        if (!db) throw new Error("BrioStorage: IndexedDB is not available.");
         try {
             return await this.#transact(db, mode, operation);
         } catch (error) {
@@ -502,11 +503,15 @@ function createWebStorageAdapter(
             const storage = resolveStorage();
             const raw = storage ? readRaw(storage, key) : (fallback.get(key) ?? null);
             if (raw === null) return undefined;
+            let value: unknown;
             try {
-                return JSON.parse(raw) as T;
+                value = JSON.parse(raw);
             } catch {
-                return raw as unknown as T;
+                // A value written by other code, not as JSON: handed back as the stored string
+                value = raw;
             }
+            // `T` is the type the caller stored under this key, as with the other tiers
+            return value as T;
         },
         set<T = unknown>(key: string, value: T): BrioStorageWriteResult {
             // JSON has no undefined: it would be stored as the text "undefined"

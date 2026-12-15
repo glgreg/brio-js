@@ -1,6 +1,7 @@
 import {
     BrioStateStore,
     type BrioStateStoreHost,
+    type BrioStateStoreLifecycle,
     type BrioStateStoreOptions,
     type BrioStateValues,
 } from "./BrioStateStore";
@@ -23,13 +24,13 @@ import {
  * ```
  */
 export class BrioStateRegistry {
-    readonly #stores = new Map<string, BrioStateStore<BrioStateValues>>();
+    readonly #stores = new Map<string, BrioStateStoreLifecycle>();
     /**
      * Stores with changes to deliver after the current frame, in `#pending[0..#pendingCount)`. A count instead of the
      * array length, because delivery runs on every frame with changes and truncating an array to `0` drops its
      * backing store (and `splice` allocates the removed elements).
      */
-    readonly #pending: (BrioStateStore<BrioStateValues> | undefined)[] = [];
+    readonly #pending: (BrioStateStoreLifecycle | undefined)[] = [];
     #pendingCount = 0;
     readonly #onChange: () => void;
     readonly #host: BrioStateStoreHost;
@@ -69,7 +70,7 @@ export class BrioStateRegistry {
             );
         }
         const store = new BrioStateStore<T>(name, options, this.#host);
-        this.#stores.set(name, store as unknown as BrioStateStore<BrioStateValues>);
+        this.#stores.set(name, store);
         if (store.tier !== "memory") this.#listenToPage();
         return store;
     }
@@ -83,7 +84,9 @@ export class BrioStateRegistry {
     public get<T extends BrioStateValues = BrioStateValues>(
         name: string,
     ): BrioStateStore<T> | undefined {
-        return this.#stores.get(name) as unknown as BrioStateStore<T> | undefined;
+        const store = this.#stores.get(name);
+        // `T` is the caller's declaration of the values this store was defined with: they are not checked here
+        return store instanceof BrioStateStore ? (store as BrioStateStore<T>) : undefined;
     }
 
     /**
@@ -136,7 +139,7 @@ export class BrioStateRegistry {
         const pending = this.#pending;
         const count = this.#pendingCount;
         if (count === 0) return;
-        for (let i = 0; i < count; i++) pending[i]!.deliver();
+        for (let i = 0; i < count; i++) pending[i]?.deliver();
         this.#dropPending(0, count);
         if (this.#pendingCount > 0) this.#onChange();
     }

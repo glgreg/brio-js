@@ -7,6 +7,8 @@ import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioCamera2D } from "../../src/cameras/BrioCamera2D";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 describe("BrioScene lifecycle unified with BrioGame", () => {
     let container: HTMLDivElement;
@@ -14,9 +16,7 @@ describe("BrioScene lifecycle unified with BrioGame", () => {
     beforeEach(() => {
         container = document.createElement("div");
         vi.restoreAllMocks();
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
     });
 
     it("runs scene preload and load on first activation, with assets in the shared game registries", async () => {
@@ -54,10 +54,10 @@ describe("BrioScene lifecycle unified with BrioGame", () => {
         expect(level.isLoaded).toBe(true);
         expect(game.activeScene).toBe(level);
         expect(game.loadedMeshes.get("mesh_scene_box")).toBe(mesh);
-        expect(level.layers.get("hud")!.hasObject(score)).toBe(true);
-        expect(level.layers.get("default")!.hasObject(level.objects2D.get("obj_enemy")!)).toBe(
-            true,
-        );
+        expect(must(level.layers.get("hud")).hasObject(score)).toBe(true);
+        expect(
+            must(level.layers.get("default")).hasObject(must(level.objects2D.get("obj_enemy"))),
+        ).toBe(true);
         expect(level.cameras2D.has("cam_level")).toBe(true);
         expect(level.objects3D.has("obj_crate")).toBe(true);
 
@@ -89,7 +89,7 @@ describe("BrioScene lifecycle unified with BrioGame", () => {
         expect(spawned.entityId).toBe(-1);
         expect(enemy.transform.position.x).toBe(10);
         expect(enemy.transform.position.y).toBe(20);
-        expect(level.layers.get("default")!.hasObject(enemy)).toBe(true);
+        expect(must(level.layers.get("default")).hasObject(enemy)).toBe(true);
     });
 
     it("game checkpoints and restart cover the active scene", async () => {

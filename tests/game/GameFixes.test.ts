@@ -9,16 +9,18 @@ import { BrioKeyboard } from "../../src/input/BrioKeyboard";
 import { BrioRenderer } from "../../src/rendering/BrioRenderer";
 import { RenderBackend } from "../../src/rendering/contracts/RenderBackend";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 function fakeBackend(): RenderBackend {
-    return {
+    return fake<RenderBackend>({
         backendType: "canvas2d",
         init: vi.fn(async () => true),
         beginFrame: vi.fn(),
         renderMesh3D: vi.fn(),
         endFrame: vi.fn(),
         dispose: vi.fn(),
-    } as unknown as RenderBackend;
+    });
 }
 
 describe("BrioGame fixes (game group)", () => {
@@ -27,9 +29,7 @@ describe("BrioGame fixes (game group)", () => {
     beforeEach(() => {
         container = document.createElement("div");
         vi.restoreAllMocks();
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
     });
 
     afterEach(() => {

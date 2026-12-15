@@ -15,8 +15,11 @@ import { BrioAtlas } from "../../src/assets/BrioAtlas";
 import { TextureRegistry } from "../../src/assets/BrioTexture";
 import { BrioSpriteRenderer } from "../../src/game/BrioSpriteRenderer";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
-import { buildGLB } from "../helpers/glb";
+import { buildGLB, type GLTFItem, type GLTFMeshFixture } from "../helpers/glb";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake, must } from "../helpers/fake";
+import type { BrioGame } from "../../src/game/BrioGame";
+import type { BrioAssetManager } from "../../src/game/BrioAssetManager";
 
 const POSITIONS = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
 const INDICES = new Uint16Array([0, 1, 2, 0]); // padded to 8 bytes
@@ -27,7 +30,10 @@ function toBase64(view: ArrayBufferView): string {
 }
 
 /** A triangle whose positions live in buffer 0 and indices in buffer 1. */
-function twoBufferJson(buffer0: object, buffer1: object): any {
+function twoBufferJson(
+    buffer0: GLTFItem<"buffers">,
+    buffer1: GLTFItem<"buffers">,
+): GLTFMeshFixture {
     return {
         asset: { version: "2.0" },
         buffers: [buffer0, buffer1],
@@ -280,8 +286,8 @@ describe("Sprite source rectangles", () => {
         ]);
         const game = { scale: 1, rendering: { mode: "smooth", smoothness: "high" } };
         const renderer = new BrioSpriteRenderer(
-            game as any,
-            { sprites: new BrioAssetMap(sprites) } as any,
+            fake<BrioGame>(game),
+            fake<BrioAssetManager>({ sprites: new BrioAssetMap(sprites) }),
             ctx,
             1,
             640,
@@ -293,7 +299,7 @@ describe("Sprite source rectangles", () => {
         obj.transform.size.x = 64;
         obj.transform.size.y = 32;
         renderer.renderObject(obj);
-        const draw = calls.find((c) => c.name === "drawImage")!;
+        const draw = must(calls.find((c) => c.name === "drawImage"));
         expect(draw.args.slice(1)).toEqual([64, 16, 32, 16, 0, 0, 64, 32]);
 
         calls.length = 0;
@@ -301,6 +307,8 @@ describe("Sprite source rectangles", () => {
         plain.transform.size.x = 10;
         plain.transform.size.y = 10;
         renderer.renderObject(plain);
-        expect(calls.find((c) => c.name === "drawImage")!.args.slice(1)).toEqual([0, 0, 10, 10]);
+        expect(must(calls.find((c) => c.name === "drawImage")).args.slice(1)).toEqual([
+            0, 0, 10, 10,
+        ]);
     });
 });

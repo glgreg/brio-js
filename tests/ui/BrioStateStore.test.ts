@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { BrioStateRegistry } from "../../src/ui/BrioStateRegistry";
 import { BrioStorage } from "../../src/storage/BrioStorage";
 import { FakeIndexedDB } from "../helpers/fakeIndexedDB";
+import { must } from "../helpers/fake";
+import { jsonObject } from "../helpers/json";
 
 function registry() {
     const changes = vi.fn();
@@ -250,7 +252,7 @@ describe("BrioStateStore persistence", () => {
         await opfsStore.ready;
         opfsStore.set("pages", 3);
         await state.flush();
-        expect(JSON.parse((await storage.opfs.readText("state-journal.json"))!)).toEqual({
+        expect(jsonObject(must(await storage.opfs.readText("state-journal.json")))).toEqual({
             version: 1,
             values: { pages: 3 },
         });

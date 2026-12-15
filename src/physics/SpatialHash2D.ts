@@ -122,11 +122,11 @@ export class SpatialHash2D {
                 if (bucket === undefined) continue;
                 const items = bucket.items;
                 for (let i = 0; i < bucket.count; i++) {
-                    const candidate = items[i]!;
-                    if (candidate === object) continue;
+                    const candidate = items[i];
+                    if (candidate === undefined || candidate === object) continue;
                     // Every object in a cell went through `insert`, so it has an index
-                    const index = indices.get(candidate)!;
-                    if (marks[index] === stamp) continue;
+                    const index = indices.get(candidate);
+                    if (index === undefined || marks[index] === stamp) continue;
                     marks[index] = stamp;
                     out[n++] = candidate;
                 }

@@ -6,6 +6,7 @@ import { capySVG } from "./mascot";
 import { GAMES } from "./games";
 import { highlightJS } from "./highlight";
 import { importPublic } from "./runtime-import";
+import { byId, within } from "./dom";
 
 mountChrome("home");
 
@@ -26,7 +27,7 @@ const install = document.getElementById("install");
 install?.addEventListener("click", async () => {
     try {
         await navigator.clipboard.writeText("npm i @brio-js/core");
-        const label = install.querySelector<HTMLElement>(".install-copy")!;
+        const label = within(install, ".install-copy");
         label.textContent = t("hero.copied");
         install.classList.add("copied");
         setTimeout(() => {
@@ -39,11 +40,19 @@ install?.addEventListener("click", async () => {
 });
 
 // ---- Hero: static illustration first, then the live BrioJS scene on top ----
-const stage = document.getElementById("hero-stage")!;
-const fallback = document.getElementById("hero-fallback")!;
+const stage = byId("hero-stage");
+const fallback = byId("hero-fallback");
 fallback.innerHTML = capySVG({ pose: "soak", orange: true, label: "Capibrio soaking in a hot spring" });
-const fpsLabel = document.getElementById("hero-fps")!;
-const loading = document.getElementById("hero-loading")!;
+const fpsLabel = byId("hero-fps");
+const loading = byId("hero-loading");
+
+/** The part of public/scenes/hot-spring.js the hero uses. */
+interface HotSpringModule {
+    startHotSpring(
+        container: HTMLElement,
+        options: { onFps?: (fps: number) => void; onReady?: () => void; onFail?: () => void },
+    ): Promise<{ game: { pause(): void; resume(): void } } | null>;
+}
 
 async function startHero(): Promise<void> {
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -52,7 +61,7 @@ async function startHero(): Promise<void> {
         return;
     }
     try {
-        const mod = await importPublic("/scenes/hot-spring.js");
+        const mod = await importPublic<HotSpringModule>("/scenes/hot-spring.js");
         const host = document.createElement("div");
         host.className = "hero-canvas";
         stage.appendChild(host);
@@ -86,14 +95,14 @@ async function startHero(): Promise<void> {
 requestAnimationFrame(() => setTimeout(startHero, 60));
 
 // ---- Mascots around the page ----
-document.getElementById("bridge-capy")!.innerHTML = capySVG({ pose: "stand", orange: true });
-document.getElementById("mascot-art")!.innerHTML = `
+byId("bridge-capy").innerHTML = capySVG({ pose: "stand", orange: true });
+byId("mascot-art").innerHTML = `
   <div class="mascot-stack">
     <div class="mascot-bird" aria-hidden="true">${birdSVG()}</div>
     ${capySVG({ pose: "stand", label: "Capibrio" })}
   </div>`;
-document.getElementById("teaser-capy")!.innerHTML = capySVG({ pose: "sleep" });
-document.getElementById("tcc-pines")!.innerHTML = pinesSVG();
+byId("teaser-capy").innerHTML = capySVG({ pose: "sleep" });
+byId("tcc-pines").innerHTML = pinesSVG();
 
 function birdSVG(): string {
     return `<svg viewBox="0 0 60 44"><path d="M6 30 C6 16 18 8 30 10 C38 11 44 16 46 22 L56 20 L48 28 C46 36 36 40 26 39 C14 38 6 36 6 30 Z" fill="#f19a32" stroke="#241c15" stroke-width="3" stroke-linejoin="round"/><path d="M18 26 C24 20 32 22 34 28 C28 30 22 30 18 26 Z" fill="#dc5a2a" stroke="#241c15" stroke-width="2.5" stroke-linejoin="round"/><circle cx="38" cy="18" r="2.6" fill="#241c15"/><path d="M22 39 L20 44 M30 39 L30 44" stroke="#241c15" stroke-width="3" stroke-linecap="round"/></svg>`;
@@ -119,12 +128,12 @@ function pinesSVG(): string {
 fetch("/templates/hello-brio/main.js")
     .then((r) => r.text())
     .then((source) => {
-        document.getElementById("code-sample")!.innerHTML = highlightJS(source.trim());
+        byId("code-sample").innerHTML = highlightJS(source.trim());
     })
     .catch(() => undefined);
 
 // ---- Live result of the code sample, loaded only when the section comes into view ----
-const result = document.getElementById("code-result")!;
+const result = byId("code-result");
 new IntersectionObserver((entries, observer) => {
     if (!entries[0].isIntersecting) return;
     observer.disconnect();
@@ -139,12 +148,12 @@ new IntersectionObserver((entries, observer) => {
 fetch("/engine/version.json")
     .then((r) => r.json())
     .then((info: { gzipKB?: number }) => {
-        if (info.gzipKB) document.getElementById("stat-size")!.textContent = `${info.gzipKB} KB`;
+        if (info.gzipKB) byId("stat-size").textContent = `${info.gzipKB} KB`;
     })
     .catch(() => undefined);
 
 // ---- Game gallery ----
-const grid = document.getElementById("game-grid")!;
+const grid = byId("game-grid");
 function renderGames(): void {
     grid.innerHTML = GAMES.map(
         (game, i) => `

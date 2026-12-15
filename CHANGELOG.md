@@ -129,7 +129,8 @@ While the major version is `0`, minor releases may include breaking changes.
 - Input injection and replay (X-05): `game.input.inject(event)` applies keyboard, mouse, touch and gamepad events
   without DOM events (also `inject()` on each controller); `game.input.record()` captures the time of each frame and
   every input event, and `replay(recording)` feeds them back, so a recorded run with the same seed reaches the same
-  snapshot. `gamepad.inject(state)` replaces a browser pad slot until `gamepad.clearInjected()`.
+  snapshot. `replay()` takes `unknown` and checks the recording's shape, so a recording parsed from storage needs no
+  cast. `gamepad.inject(state)` replaces a browser pad slot until `gamepad.clearInjected()`.
 - `BrioSpriteAnimator` (T-06, D-13): plays a sprite clip on one object with its own frame, speed and pause, so
   objects sharing a `BrioAnimation` animate independently; register it with `game.systems.add(animator)`.
 - `BrioTween` and `game.tween(target, props, duration, ease)`: property animation on `game.timer` (stops while the
@@ -194,6 +195,11 @@ While the major version is `0`, minor releases may include breaking changes.
   and component changes and the game plays them back after each system phase, so a system can destroy entities
   while it iterates a query. `world.query()` reads a dense index per mask, updated on structural changes only, and
   `world.count(mask)` returns the number of matches.
+- A type gate: `npm run typecheck` also checks `tests/`, `e2e/` and the root configs (`tsconfig.tests.json`) and
+  runs `scripts/check-type-escapes.mjs`, which fails on `any` (written or inferred), non-null assertions, double
+  assertions, the `Function` and `Object` types and `@ts-` comments; the showcase build runs it on its own project.
+  The engine, the tests, the end-to-end specs and the showcase have none. The glTF schema objects that model
+  extension handlers see (`BrioModelDocument.json`) type their `extensions` and `extras` as `unknown`.
 
 ### Changed
 
@@ -267,6 +273,8 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Fixed
 
+- Turning on the debugging grid or axis rulers in a WebGL2 game threw on every frame, because the sprite renderer
+  drew them on a 2D context the game does not have. They are now skipped there.
 - `BrioMath.smoothstep(value, edge, edge)` with equal edges returned `0` for every value; it is now a step, `0` below
   the edge and `1` at or above it.
 - `set(key, undefined)` on the `local` and `session` tiers stored the text `"undefined"`, read back as that string.

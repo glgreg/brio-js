@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrioStorage } from "../../src/storage/BrioStorage";
 import { BrioStorageQuotaError } from "../../src/storage/BrioStorageErrors";
+import { fake } from "../helpers/fake";
 
 describe("Web Storage tiers with unusual stored data", () => {
     afterEach(() => {
@@ -89,7 +90,7 @@ describe("BrioStorage.namespace names and isolation", () => {
         for (const bad of ["a".repeat(65), "with space", "colon:name", "slash/x", "é"]) {
             expect(() => BrioStorage.namespace(bad)).toThrow(TypeError);
         }
-        expect(() => BrioStorage.namespace(undefined as unknown as string)).toThrow(TypeError);
+        expect(() => BrioStorage.namespace(fake<string>(undefined))).toThrow(TypeError);
     });
 
     it("returns the same frozen object for the same name", () => {

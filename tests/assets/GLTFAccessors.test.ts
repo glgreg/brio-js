@@ -129,14 +129,25 @@ describe("glTF accessor decoding (A-01, D-02)", () => {
             -1, -1, -1, 0, 0, 0, 9, 9, 9,
         ]);
 
-        const outOfRange = structuredClone(json);
-        (outOfRange.accessors[0] as any).count = 2;
-        (outOfRange.accessors[0] as any).sparse.count = 2;
-        expect(() => extractGLTFAccessor(outOfRange, buffer, 0)).toThrow(BrioModelLimitError);
+        // A substituted index (2) past the accessor's 2 elements
+        const outOfRange = doc(
+            base,
+            { componentType: 5126, count: 2, type: "VEC3", sparse: { ...sparse, count: 2 } },
+            [indices, values],
+        );
+        expect(() => extractGLTFAccessor(outOfRange.json, outOfRange.buffer, 0)).toThrow(
+            BrioModelLimitError,
+        );
 
-        const tooMany = structuredClone(json);
-        (tooMany.accessors[0] as any).sparse.count = 4;
-        expect(() => extractGLTFAccessor(tooMany, buffer, 0)).toThrow(BrioModelLimitError);
+        // More substitutions (4) than the accessor has elements (3)
+        const tooMany = doc(
+            base,
+            { componentType: 5126, count: 3, type: "VEC3", sparse: { ...sparse, count: 4 } },
+            [indices, values],
+        );
+        expect(() => extractGLTFAccessor(tooMany.json, tooMany.buffer, 0)).toThrow(
+            BrioModelLimitError,
+        );
     });
 });
 

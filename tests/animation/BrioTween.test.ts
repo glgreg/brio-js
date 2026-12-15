@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { BrioTimer } from "../../src/core/BrioTimer";
-import { BrioTween } from "../../src/animation/BrioTween";
+import { BrioTween, type BrioTweenEase } from "../../src/animation/BrioTween";
+import { invalid } from "../helpers/fake";
 import { BrioEasing } from "../../src/animation/BrioEasing";
 import { BrioVec3 } from "../../src/math/vec3";
 
@@ -101,8 +102,8 @@ describe("BrioTween", () => {
         expect(() => new BrioTween(timer).to({ name: "a" }, { name: 1 }, 1).start()).toThrow(
             /not a number/,
         );
-        expect(() => new BrioTween(timer).to({ x: 0 }, { x: 1 }, 1, "wobble" as any)).toThrow(
-            /unknown easing/,
-        );
+        expect(() =>
+            new BrioTween(timer).to({ x: 0 }, { x: 1 }, 1, invalid<BrioTweenEase>("wobble")),
+        ).toThrow(/unknown easing/);
     });
 });

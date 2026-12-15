@@ -175,7 +175,7 @@ export class BrioCompositor {
     /** Material drawn in place of every 3D material by the `wireframe3D` debug view. */
     #wireframeMaterial: BrioMaterial | undefined;
     /** Objects drawn in the current 3D pass, kept for the `showBounds3D` debug view. */
-    readonly #boundsQueue: BrioObject3D[] = [];
+    readonly #boundsQueue: (BrioObject3D | undefined)[] = [];
     #boundsCount = 0;
     /** Clip-space corners of the box being outlined (x, y, w per corner). */
     readonly #boxCorners = new Float64Array(24);
@@ -654,7 +654,7 @@ export class BrioCompositor {
             if (this.#boundsCount > 0) this.#drawBounds3D(ctx, viewport, viewProj);
         }
         // Drops the references so removed objects are not kept alive
-        this.#boundsQueue.fill(undefined as unknown as BrioObject3D, 0, this.#boundsCount);
+        this.#boundsQueue.fill(undefined, 0, this.#boundsCount);
         this.#boundsCount = 0;
     }
 
@@ -682,6 +682,7 @@ export class BrioCompositor {
         ctx.beginPath();
         for (let q = 0; q < this.#boundsCount; q++) {
             const obj = this.#boundsQueue[q];
+            if (!obj) continue;
             const mesh = this.#meshes.byId(obj.meshId);
             const bounds = mesh ? this.#meshBounds.get(mesh) : undefined;
             if (!bounds || bounds.radius < 0) continue;

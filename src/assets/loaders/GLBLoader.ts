@@ -34,14 +34,25 @@ const TYPE_COMPONENTS: Record<string, number> = {
     MAT4: 16,
 };
 
+/**
+ * Members every glTF object may carry. Their content comes from the file and is not validated: a model extension
+ * handler reads it as `unknown` and checks what it uses.
+ */
+export interface GLTFExtensible {
+    /** Extension data, keyed by extension name. */
+    extensions?: Record<string, unknown>;
+    /** Application data. */
+    extras?: unknown;
+}
+
 /** glTF `buffers[i]`: an embedded `data:` URI, an external file, or (GLB) the BIN chunk when `uri` is absent. */
-interface GLTFBuffer {
+interface GLTFBuffer extends GLTFExtensible {
     uri?: string;
     byteLength?: number;
 }
 
 /** glTF `bufferViews[i]`: a byte range of one buffer. */
-interface GLTFBufferView {
+interface GLTFBufferView extends GLTFExtensible {
     buffer?: number;
     byteOffset?: number;
     byteLength: number;
@@ -56,7 +67,7 @@ interface GLTFSparse {
 }
 
 /** glTF `accessors[i]`: typed elements read from a bufferView (all zeros when `bufferView` is absent). */
-interface GLTFAccessor {
+interface GLTFAccessor extends GLTFExtensible {
     bufferView?: number;
     byteOffset?: number;
     componentType: number;
@@ -67,7 +78,7 @@ interface GLTFAccessor {
 }
 
 /** glTF `nodes[i]`: either `matrix` or a TRS triple, plus the mesh (and skin) it instances and its children. */
-interface GLTFNode {
+interface GLTFNode extends GLTFExtensible {
     name?: string;
     matrix?: number[];
     translation?: number[];
@@ -79,7 +90,7 @@ interface GLTFNode {
 }
 
 /** glTF `materials[i]` (only the metallic-roughness base color and alpha settings are read). */
-interface GLTFMaterial {
+interface GLTFMaterial extends GLTFExtensible {
     name?: string;
     pbrMetallicRoughness?: {
         baseColorFactor?: number[];
@@ -91,7 +102,7 @@ interface GLTFMaterial {
 }
 
 /** glTF `meshes[i].primitives[j]`: accessor indices of its attributes, indices and material. */
-interface GLTFPrimitive {
+interface GLTFPrimitive extends GLTFExtensible {
     attributes: { POSITION?: number; NORMAL?: number; TEXCOORD_0?: number };
     indices?: number;
     material?: number;
@@ -100,7 +111,7 @@ interface GLTFPrimitive {
 }
 
 /** glTF `images[i]`: an embedded bufferView or a (`data:` or external) URI. */
-interface GLTFImage {
+interface GLTFImage extends GLTFExtensible {
     uri?: string;
     mimeType?: string;
     bufferView?: number;
@@ -111,7 +122,11 @@ interface GLTFImage {
  * The document comes from an untrusted file, so this is the shape the specification promises, not a guarantee:
  * sizes and indices are validated where they are used (accessor decoding, `bufferForView`, node traversal limits).
  */
-export interface GLTFDocument {
+export interface GLTFDocument extends GLTFExtensible {
+    /** Extensions the file uses. */
+    extensionsUsed?: string[];
+    /** Extensions the file cannot be read without. */
+    extensionsRequired?: string[];
     buffers?: GLTFBuffer[];
     bufferViews?: GLTFBufferView[];
     accessors?: GLTFAccessor[];
@@ -881,7 +896,8 @@ function collectSceneNodes(doc: GLTFDocument, warnings: string[]): SceneNodeReco
     }
     const joints = new Set<number>();
     for (let i = 0; i < skins.length; i++) {
-        const list = Array.isArray(skins[i]?.joints) ? skins[i].joints! : [];
+        const declared = skins[i]?.joints;
+        const list = Array.isArray(declared) ? declared : [];
         if (list.length > limits.maxJoints) {
             throw new BrioModelLimitError(
                 `glTF skin ${i} has ${list.length} joints, above the limit of ${limits.maxJoints}.`,
@@ -1059,7 +1075,7 @@ export class GLBLoader {
     /**
      * Validates the GLB header and chunks and returns the JSON document and the BIN chunk.
      */
-    static #readContainer(buffer: ArrayBuffer): { json: GLTFDocument; bin: ArrayBuffer } {
+    static #readContainer(buffer: ArrayBuffer): { json: unknown; bin: ArrayBuffer } {
         const limits = getModelLoaderLimits();
         assertByteLimit("GLB file", buffer.byteLength, limits.maxFileBytes);
         if (buffer.byteLength < 12) {
@@ -1092,7 +1108,7 @@ export class GLBLoader {
         }
 
         let byteOffset = 12;
-        let json: GLTFDocument | null = null;
+        let json: unknown = null;
         let binBuffer: ArrayBuffer = new ArrayBuffer(0);
 
         // Read chunks
@@ -1120,7 +1136,7 @@ export class GLBLoader {
             byteOffset += 8 + chunkLength;
         }
 
-        if (!json) {
+        if (json === null) {
             throw new Error("GLB container does not contain a JSON metadata chunk.");
         }
 
@@ -1133,12 +1149,12 @@ export class GLBLoader {
      * or from `data:` URIs.
      */
     static #buffersFor(
-        json: GLTFDocument,
+        json: unknown,
         bin: ArrayBuffer,
         external: readonly (ArrayBuffer | undefined)[],
     ): ArrayBuffer[] {
         const provided = external.slice();
-        const first = Array.isArray(json.buffers) ? json.buffers[0] : undefined;
+        const first = declaredBuffers(json)[0];
         if (!first || first.uri === undefined) provided[0] = bin;
         return resolveGLTFBuffers(json, provided);
     }

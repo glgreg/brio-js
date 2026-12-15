@@ -8,6 +8,8 @@ import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { BrioCamera3D } from "../../src/cameras/BrioCamera3D";
 import type { BrioSystem } from "../../src/game/BrioSystems";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 type Recorder = ReturnType<typeof createRecordingContext>;
 
@@ -121,10 +123,10 @@ describe("game.debugging.stats", () => {
     beforeEach(() => {
         container = document.createElement("div");
         contexts = [];
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => {
+        stubCanvasContext(() => {
             const rec = createRecordingContext();
             contexts.push(rec);
-            return rec.ctx as any;
+            return rec.ctx;
         });
     });
 
@@ -184,7 +186,7 @@ describe("game.debugging.stats", () => {
         ]);
         await game.ready();
         const main = contexts[0];
-        (main.ctx as any).canvas = { width: 640, height: 480 };
+        Object.defineProperty(main.ctx, "canvas", { value: { width: 640, height: 480 } });
         game.addObject(new BrioObject3D("obj_box", "mesh_box", "mat_red"));
         game.addCamera(new BrioCamera3D("cam_3d", { position: { x: 0, y: 0, z: 5 } }));
 
@@ -202,7 +204,7 @@ describe("game.debugging.stats", () => {
         game.renderFrame();
         expect(strokes() - withoutBounds).toBe(12);
 
-        const renderMesh = vi.spyOn(game.renderBackend!, "renderMesh3D");
+        const renderMesh = vi.spyOn(must(game.renderBackend), "renderMesh3D");
         game.debugging.render.wireframe3D = true;
         game.renderFrame();
         const material = renderMesh.mock.calls[0][1];

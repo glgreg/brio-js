@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BrioGamepad } from "../../src/input/BrioGamepad";
 import { BrioMouse } from "../../src/input/BrioMouse";
 import { BrioTouch } from "../../src/input/BrioTouch";
+import { fake } from "../helpers/fake";
 
 describe("BrioMouse, BrioTouch & BrioGamepad Input Controllers", () => {
     it("tracks pointer movement, buttons, and frame transitions in BrioMouse", () => {
@@ -40,8 +41,8 @@ describe("BrioMouse, BrioTouch & BrioGamepad Input Controllers", () => {
             value: i === 0 ? 1 : 0,
         }));
         navigator.getGamepads = () =>
-            [
-                {
+            fake<ReturnType<typeof navigator.getGamepads>>([
+                fake<Gamepad>({
                     connected: true,
                     index: 0,
                     id: "MockPad",
@@ -51,8 +52,8 @@ describe("BrioMouse, BrioTouch & BrioGamepad Input Controllers", () => {
                     timestamp: 100,
                     hapticActuators: [],
                     vibrationActuator: null,
-                } as unknown as Gamepad,
-            ] as unknown as ReturnType<typeof navigator.getGamepads>;
+                }),
+            ]);
 
         const gamepad = new BrioGamepad(0.15);
         gamepad.poll();

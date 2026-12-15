@@ -729,7 +729,7 @@ export class BrioGame {
         this.#renderer = new BrioSpriteRenderer(
             this,
             this.#assets,
-            this.ctx!,
+            this.ctx,
             this.#scale,
             this.#width,
             this.#height,
@@ -2239,7 +2239,7 @@ export class BrioGame {
         const count = this.#interpolatedCount;
         for (let i = 0; i < count; i++) {
             const record = records[i];
-            const object = record.object!;
+            const object = record.object;
             if (object instanceof BrioObject3D) {
                 const t = object.transform;
                 t.position.x = record.x;
@@ -2254,7 +2254,7 @@ export class BrioGame {
                 t.scale.x = record.sx;
                 t.scale.y = record.sy;
                 t.scale.z = record.sz;
-            } else {
+            } else if (object) {
                 const t = object.transform;
                 (t.position as BrioVec2).setSilent(record.x, record.y);
                 if (t.rotation !== record.rz) t.rotation = record.rz;
@@ -2442,6 +2442,13 @@ export class BrioGame {
     }
 
     /** Finds the registered layer holding `object`, scanning layers only when the fast lookup misses. */
+    /** The default layer, which the game creates first and never removes. */
+    #defaultLayer(): BrioLayer {
+        const layer = this.#layers.get(DEFAULT_LAYER_NAME);
+        if (!layer) throw new Error(`BrioGame: the '${DEFAULT_LAYER_NAME}' layer is missing.`);
+        return layer;
+    }
+
     #findLayerOf(object: BrioObject2D): BrioLayer | undefined {
         const known = this.#objectLayers.get(object);
         if (known && known.hasObject(object)) return known;
@@ -2659,7 +2666,7 @@ export class BrioGame {
         if (layerName !== undefined) {
             this.setObjectLayer(obj2D, layerName);
         } else if (!this.#findLayerOf(obj2D)) {
-            const fallback = this.#layers.get(DEFAULT_LAYER_NAME)!;
+            const fallback = this.#defaultLayer();
             fallback.addObject(obj2D);
             this.#objectLayers.set(obj2D, fallback);
         }
@@ -2994,7 +3001,7 @@ export class BrioGame {
                 target.addObject(object);
                 this.#objectLayers.set(object, target);
             } else if (!current) {
-                const fallback = target ?? this.#layers.get(DEFAULT_LAYER_NAME)!;
+                const fallback = target ?? this.#defaultLayer();
                 fallback.addObject(object);
                 this.#objectLayers.set(object, fallback);
             }
@@ -3057,7 +3064,10 @@ export class BrioGame {
                 ...(target !== undefined ? { target } : {}),
                 position: { ...emitter.position },
                 is3D: emitter.is3D,
-                options: JSON.parse(JSON.stringify(emitter.options)),
+                options: {
+                    ...emitter.options,
+                    ...(emitter.options.forward ? { forward: { ...emitter.options.forward } } : {}),
+                },
                 time: emitter.time,
             };
         });
@@ -3649,7 +3659,7 @@ export class BrioGame {
         newObject.instanceId = index;
         this.#assets.objects.set(newObject.name, newObject);
 
-        const layer = this.#findLayerOf(prefab) ?? this.#layers.get(DEFAULT_LAYER_NAME)!;
+        const layer = this.#findLayerOf(prefab) ?? this.#defaultLayer();
         layer.addObject(newObject);
         this.#objectLayers.set(newObject, layer);
 

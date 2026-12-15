@@ -482,10 +482,14 @@ export class BrioModel {
      * @throws {Error} When `name` is built in
      * @example
      * ```ts
+     * // Extension data comes from the file as `unknown`: the handler checks it before use.
+     * const isPacked = (value: unknown): value is { buffer: number } =>
+     *     typeof value === "object" && value !== null && "buffer" in value && Number.isInteger(value.buffer);
+     *
      * BrioModel.registerExtension("EXT_example_packed", (document) => {
      *     for (const view of document.json.bufferViews ?? []) {
      *         const packed = view.extensions?.EXT_example_packed;
-     *         if (!packed) continue;
+     *         if (!isPacked(packed)) continue;
      *         const bytes = unpack(document.buffers[packed.buffer], packed);
      *         Object.assign(view, { buffer: document.addBuffer(bytes), byteOffset: 0, byteLength: bytes.byteLength });
      *     }

@@ -22,11 +22,12 @@ import {
 } from "./ide/db";
 import { readZip, writeZip } from "./ide/zip";
 import { SNIPPETS } from "./ide/snippets";
+import { byId } from "./dom";
 
 type Monaco = typeof import("./ide/editor");
 
 // ------------------------------------------------------------------ DOM
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const $ = byId;
 const tree = $("tree");
 const tabsEl = $("tabs");
 const editorHost = $("editor-host");
@@ -35,9 +36,9 @@ const frameHost = $("frame-host");
 const frameEmpty = $("frame-empty");
 const consoleEl = $("console");
 const statusEl = $("save-status");
-const runBtn = $<HTMLButtonElement>("run");
-const stopBtn = $<HTMLButtonElement>("stop");
-const autorun = $<HTMLInputElement>("autorun");
+const runBtn = $("run", HTMLButtonElement);
+const stopBtn = $("stop", HTMLButtonElement);
+const autorun = $("autorun", HTMLInputElement);
 const toastEl = $("toast");
 
 $("ide-brand").innerHTML = `${logoMark()}<span>BrioJS</span>`;
@@ -81,11 +82,12 @@ autorun.addEventListener("change", () => {
 });
 
 // ------------------------------------------------------------------ Utilities
+let toastTimer = 0;
 function toast(text: string): void {
     toastEl.textContent = text;
     toastEl.classList.add("show");
-    clearTimeout((toast as unknown as { timer: number }).timer);
-    (toast as unknown as { timer: number }).timer = window.setTimeout(() => toastEl.classList.remove("show"), 2200);
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toastEl.classList.remove("show"), 2200);
 }
 
 function setStatus(kind: "saving" | "saved" | "idle"): void {
@@ -148,9 +150,9 @@ function fileIcon(path: string): string {
 }
 
 // Small dialogs (no native prompt/confirm: they block the page and look out of place)
-const askModal = $<HTMLDialogElement>("ask-modal");
+const askModal = $("ask-modal", HTMLDialogElement);
 function ask(label: string, value = "", options: { text?: string; input?: boolean } = {}): Promise<string | null> {
-    const input = $<HTMLInputElement>("ask-input");
+    const input = $("ask-input", HTMLInputElement);
     $("ask-label").textContent = label;
     $("ask-text").textContent = options.text ?? "";
     input.hidden = options.input === false;
@@ -349,7 +351,7 @@ function buildTree(): TreeNode {
     for (const folder of emptyFolders) ensureFolder(folder);
     for (const path of files.keys()) {
         const parts = path.split("/");
-        const name = parts.pop()!;
+        const name = parts.pop() ?? path;
         ensureFolder(parts.join("/")).children.set(name, { name, path, folder: false, children: new Map() });
     }
     return root;
@@ -513,7 +515,8 @@ async function renameEntry(path: string, isFolder: boolean): Promise<void> {
     } else if (!files.has(next)) moves.push([path, next]);
     const records: FileRecord[] = [];
     for (const [from, to] of moves) {
-        const open = files.get(from)!;
+        const open = files.get(from);
+        if (!open) continue;
         open.model?.dispose();
         const record = { ...open.record, path: to, updated: Date.now() };
         records.push(record);
@@ -572,7 +575,7 @@ async function addBlobs(entries: { path: string; file: Blob }[]): Promise<void> 
 function renderTabs(): void {
     tabsEl.innerHTML = tabs
         .map((path) => {
-            const name = path.split("/").pop()!;
+            const name = path.split("/").pop() ?? path;
             const dirty = pendingSaves.has(path);
             return `<div class="tab${path === active ? " active" : ""}" role="tab" aria-selected="${path === active}" data-path="${escapeHtml(path)}" title="${escapeHtml(path)}">
                 <span class="ficon" data-ext="${escapeHtml(name.split(".").pop() ?? "")}">${fileIcon(name)}</span>
@@ -585,13 +588,15 @@ function renderTabs(): void {
 tabsEl.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
     const tab = target.closest<HTMLElement>(".tab");
-    if (!tab) return;
-    if (target.closest(".tab-x")) closeTab(tab.dataset.path!);
-    else openFile(tab.dataset.path!);
+    const path = tab?.dataset.path;
+    if (path === undefined) return;
+    if (target.closest(".tab-x")) closeTab(path);
+    else openFile(path);
 });
 tabsEl.addEventListener("auxclick", (event) => {
     const tab = (event.target as HTMLElement).closest<HTMLElement>(".tab");
-    if (tab && event.button === 1) closeTab(tab.dataset.path!);
+    const path = tab?.dataset.path;
+    if (path !== undefined && event.button === 1) closeTab(path);
 });
 
 function closeTab(path: string, show = true): void {
@@ -784,9 +789,10 @@ $("clear-console").addEventListener("click", clearConsole);
 
 consoleEl.addEventListener("click", (event) => {
     const link = (event.target as HTMLElement).closest<HTMLElement>(".src-link");
-    if (!link) return;
+    const path = link?.dataset.path;
+    if (!link || path === undefined) return;
     event.preventDefault();
-    openFile(link.dataset.path!);
+    openFile(path);
     const line = Number(link.dataset.line);
     const column = Number(link.dataset.col) || 1;
     editor?.revealLineInCenter(line);
@@ -803,7 +809,7 @@ window.addEventListener("message", (event) => {
 });
 
 // ------------------------------------------------------------------ Projects modal
-const projectsModal = $<HTMLDialogElement>("projects-modal");
+const projectsModal = $("projects-modal", HTMLDialogElement);
 async function renderProjects(): Promise<void> {
     const all = await listProjects();
     $("project-list").innerHTML = all.length
@@ -839,8 +845,9 @@ $("project-button").addEventListener("click", async () => {
 $("project-list").addEventListener("click", async (event) => {
     const target = event.target as HTMLElement;
     const row = target.closest<HTMLElement>(".project-row");
-    if (!row) return;
-    const record = await getProject(row.dataset.id!);
+    const id = row?.dataset.id;
+    if (id === undefined) return;
+    const record = await getProject(id);
     if (!record) return;
     if (target.closest(".project-delete")) {
         projectsModal.close();
@@ -848,7 +855,8 @@ $("project-list").addEventListener("click", async (event) => {
             await deleteProject(record.id);
             if (record.id === project?.id) {
                 const rest = await listProjects();
-                await openProject(rest[0] ?? (await createFromTemplate("hello-brio"))!);
+                const next = rest[0] ?? (await createFromTemplate("hello-brio"));
+                if (next) await openProject(next);
             }
         }
         await renderProjects();
@@ -876,9 +884,10 @@ $("project-list").addEventListener("click", async (event) => {
 
 $("template-list").addEventListener("click", async (event) => {
     const card = (event.target as HTMLElement).closest<HTMLElement>(".template-card");
-    if (!card) return;
+    const template = card?.dataset.template;
+    if (template === undefined) return;
     projectsModal.close();
-    const record = await createFromTemplate(card.dataset.template!);
+    const record = await createFromTemplate(template);
     if (record) {
         await openProject(record);
         toast(t("ide.importDone"));
@@ -916,7 +925,7 @@ async function exportZip(): Promise<void> {
     toast(t("ide.exported"));
 }
 
-$<HTMLInputElement>("zip-input").addEventListener("change", async (event) => {
+$("zip-input", HTMLInputElement).addEventListener("change", async (event) => {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = "";
@@ -994,7 +1003,7 @@ document.addEventListener("pointerdown", (e) => {
 $("new-file").addEventListener("click", () => void newFile());
 $("new-folder").addEventListener("click", () => void newFolder());
 $("upload").addEventListener("click", () => $("file-input").click());
-$<HTMLInputElement>("file-input").addEventListener("change", (event) => {
+$("file-input", HTMLInputElement).addEventListener("change", (event) => {
     const input = event.target as HTMLInputElement;
     const list = [...(input.files ?? [])].map((file) => ({ path: defaultAssetPath(file.name), file }));
     input.value = "";
@@ -1057,7 +1066,13 @@ window.addEventListener("drop", async (e) => {
 const main = $("ide-main");
 const sizes = { left: 230, right: 520, console: 200 };
 try {
-    Object.assign(sizes, JSON.parse(localStorage.getItem("brio.panels") ?? "{}"));
+    const saved: unknown = JSON.parse(localStorage.getItem("brio.panels") ?? "{}");
+    if (typeof saved === "object" && saved !== null) {
+        for (const key of ["left", "right", "console"] as const) {
+            const value: unknown = Reflect.get(saved, key);
+            if (typeof value === "number" && Number.isFinite(value)) sizes[key] = value;
+        }
+    }
 } catch {
     /* ignore */
 }
@@ -1166,7 +1181,7 @@ async function boot(): Promise<void> {
     if (params.get("run") === "1" || templateId) void runGame();
 }
 
-boot().catch((error) => {
+boot().catch((error: unknown) => {
     console.error(error);
-    logLine("error", String(error?.stack ?? error));
+    logLine("error", String(error instanceof Error ? (error.stack ?? error) : error));
 });

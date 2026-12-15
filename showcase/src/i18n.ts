@@ -49,7 +49,7 @@ export function applyI18n(root: ParentNode = document): void {
         el.innerHTML = t(el.dataset.i18nHtml as StringKey);
     });
     root.querySelectorAll<HTMLElement>("[data-i18n-attr]").forEach((el) => {
-        for (const pair of el.dataset.i18nAttr!.split(";")) {
+        for (const pair of (el.dataset.i18nAttr ?? "").split(";")) {
             const [attr, key] = pair.split(":");
             if (attr && key) el.setAttribute(attr.trim(), t(key.trim() as StringKey));
         }

@@ -14,7 +14,13 @@ const PAGE = "/examples/2d-star-catcher/?seed=7";
 /** Horizontal position of the player ship in the play scene. */
 function playerX(page: Page) {
     return page.evaluate(
-        () => window.brioGame!.activeScene!.objects2D.get("obj_player")!.transform.position.x,
+        () =>
+            window.__must(
+                window
+                    .__must(window.__game().activeScene, "window.__game().activeScene")
+                    .objects2D.get("obj_player"),
+                'window.__must(window.__game().activeScene, "window.__game().activeScene").objects2D.get("obj_player")',
+            ).transform.position.x,
     );
 }
 
@@ -23,7 +29,7 @@ async function startRun(page: Page) {
     await page.keyboard.press("Space");
     await advanceFrames(page, 1);
     // The title scene switches with setScene("play") and starts the run once the scene finished loading
-    await page.evaluate(() => window.brioGame!.ready());
+    await page.evaluate(() => window.__game().ready());
     await advanceFrames(page, 1);
     await expect.poll(() => textOf(page, "txt_hud")).toContain("Score 0");
 }
@@ -32,7 +38,7 @@ test.describe("2d-star-catcher", () => {
     test("loads and draws the title scene with engine text", async ({ page }) => {
         await openExample(page, PAGE);
         expect(await textOf(page, "txt_title")).toBe("Star Catcher");
-        expect(await page.evaluate(() => window.brioGame!.activeScene?.name)).toBe("title");
+        expect(await page.evaluate(() => window.__game().activeScene?.name)).toBe("title");
 
         // Let the real requestAnimationFrame loop run a few frames
         await page.waitForTimeout(500);
@@ -61,7 +67,7 @@ test.describe("2d-star-catcher", () => {
         expect(await textOf(page, "txt_hud")).toContain("Best: 0");
 
         await startRun(page);
-        expect(await page.evaluate(() => window.brioGame!.activeScene?.name)).toBe("play");
+        expect(await page.evaluate(() => window.__game().activeScene?.name)).toBe("play");
         expect(await textOf(page, "txt_hud")).toBe("Score 0   Lives ***   Best 0");
 
         const start = await playerX(page);
@@ -82,9 +88,15 @@ test.describe("2d-star-catcher", () => {
         await advanceFrames(page, 2);
         await startRun(page);
         await page.evaluate(() => {
-            const play = window.brioGame!.activeScene!;
-            const player = play.objects2D.get("obj_player")!;
-            const star = [...play.objects2D.values()].find((o) => o.tag === "star")!;
+            const play = window.__must(window.__game().activeScene, "window.__game().activeScene");
+            const player = window.__must(
+                play.objects2D.get("obj_player"),
+                'play.objects2D.get("obj_player")',
+            );
+            const star = window.__must(
+                [...play.objects2D.values()].find((o) => o.tag === "star"),
+                '[...play.objects2D.values()].find((o) => o.tag === "star")',
+            );
             star.transform.position = {
                 x: player.transform.position.x + 12,
                 y: player.transform.position.y,
@@ -101,7 +113,7 @@ test.describe("2d-star-catcher on a high-DPI screen", () => {
     test("renders at twice the resolution with logical coordinates", async ({ page }) => {
         await openExample(page, PAGE);
         const size = await page.evaluate(() => {
-            const game = window.brioGame!;
+            const game = window.__game();
             return {
                 ratio: game.pixelRatio,
                 backing: [game.canvas.width, game.canvas.height],

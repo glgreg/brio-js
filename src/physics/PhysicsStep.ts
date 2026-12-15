@@ -182,7 +182,8 @@ function move(entry: SweepEntry<unknown>, dims: number, mtv: Float64Array, sign:
     const k = (sign * entry.inverseMass) / mtv[3];
     const dx = mtv[0] * k;
     const dy = mtv[1] * k;
-    const p = entry.position!;
+    const p = entry.position;
+    if (!p) return;
     const i = entry.positionBase;
     p[i] += dx;
     p[i + 1] += dy;
@@ -307,7 +308,7 @@ function integrateSlot(
 export class PhysicsStep {
     readonly #bodies2D: BrioObject2D[] = [];
     readonly #solids2D: SweepEntry<BrioObject2D>[] = [];
-    readonly #scratch2D: SweepEntry<BrioObject2D>[] = [];
+    readonly #scratch2D: (SweepEntry<BrioObject2D> | undefined)[] = [];
     readonly #world2D = new ScratchVec2();
     #count2D = 0;
     #solidCount2D = 0;
@@ -315,7 +316,7 @@ export class PhysicsStep {
 
     readonly #bodies3D: BrioObject3D[] = [];
     readonly #solids3D: SweepEntry<BrioObject3D>[] = [];
-    readonly #scratch3D: SweepEntry<BrioObject3D>[] = [];
+    readonly #scratch3D: (SweepEntry<BrioObject3D> | undefined)[] = [];
     #count3D = 0;
     #solidCount3D = 0;
     #dynamicSolids3D = 0;
@@ -389,10 +390,12 @@ export class PhysicsStep {
         const bodies = this.#bodies2D;
         for (let i = 0; i < this.#count2D; i++) {
             const transform = bodies[i].transform;
-            if (integrateSlot(bodies[i].body!, transform.ecsBuffer, transform.ecsOffset, 2, dt)) {
+            const body = bodies[i].body;
+            if (!body) continue;
+            if (integrateSlot(body, transform.ecsBuffer, transform.ecsOffset, 2, dt)) {
                 transform.markDirty();
             } else {
-                bodies[i].body!.integrate2D(transform, dt);
+                body.integrate2D(transform, dt);
             }
         }
         const count = this.#solidCount2D;
@@ -401,8 +404,10 @@ export class PhysicsStep {
         const entries = this.#solids2D;
         for (let i = 0; i < count; i++) {
             const entry = entries[i];
-            const object = entry.object!;
-            const collision = object.collision!;
+            const object = entry.object;
+            const collision = object?.collision;
+            const position = entry.position;
+            if (!object || !collision || !position) continue;
             // World position, as the narrow phase reads it: the slot for a root, the ancestors for a child
             let wx: number;
             let wy: number;
@@ -411,8 +416,8 @@ export class PhysicsStep {
                 wx = world.x;
                 wy = world.y;
             } else {
-                wx = entry.position![entry.positionBase];
-                wy = entry.position![entry.positionBase + 1];
+                wx = position[entry.positionBase];
+                wy = position[entry.positionBase + 1];
             }
             entry.minX = wx + collision.pos.x;
             entry.minY = wy + collision.pos.y;
@@ -444,7 +449,7 @@ export class PhysicsStep {
         }
         for (let i = 0; i < count; i++) {
             const entry = entries[i];
-            if (entry.moved) entry.object!.transform.markDirty();
+            if (entry.moved) entry.object?.transform.markDirty();
         }
     }
 
@@ -452,10 +457,12 @@ export class PhysicsStep {
         const bodies = this.#bodies3D;
         for (let i = 0; i < this.#count3D; i++) {
             const transform = bodies[i].transform;
-            if (integrateSlot(bodies[i].body!, transform.ecsBuffer, transform.ecsOffset, 3, dt)) {
+            const body = bodies[i].body;
+            if (!body) continue;
+            if (integrateSlot(body, transform.ecsBuffer, transform.ecsOffset, 3, dt)) {
                 transform.positionWritten();
             } else {
-                bodies[i].body!.integrate3D(transform, dt);
+                body.integrate3D(transform, dt);
             }
         }
         const count = this.#solidCount3D;
@@ -464,8 +471,9 @@ export class PhysicsStep {
         const entries = this.#solids3D;
         for (let i = 0; i < count; i++) {
             const entry = entries[i];
-            const collision = entry.object!.collision!;
-            const p = entry.position!;
+            const collision = entry.object?.collision;
+            const p = entry.position;
+            if (!collision || !p) continue;
             const base = entry.positionBase;
             entry.minX = p[base] + collision.pos.x;
             entry.minY = p[base + 1] + collision.pos.y;
@@ -498,7 +506,7 @@ export class PhysicsStep {
         }
         for (let i = 0; i < count; i++) {
             const entry = entries[i];
-            if (entry.moved) entry.object!.transform.positionWritten();
+            if (entry.moved) entry.object?.transform.positionWritten();
         }
     }
 }

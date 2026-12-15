@@ -1,4 +1,4 @@
-/**
+import { must } from "./fake"; /**
  * Minimal IndexedDB double for the storage tests. Requests succeed on a microtask, but a transaction only commits
  * (`complete`) when the test calls `commit()` (or at once with `autoCommit`), so tests can tell "request succeeded"
  * from "committed". `failNextCommit(error)` aborts the next commit with that error after its requests succeeded,
@@ -141,7 +141,7 @@ export class FakeDatabase {
     transaction(store: string, mode: "readonly" | "readwrite" = "readonly"): FakeTransaction {
         if (this.closed)
             throw new DOMException("The database connection is closing.", "InvalidStateError");
-        return new FakeTransaction(this, mode, this.stores.get(store)!);
+        return new FakeTransaction(this, mode, must(this.stores.get(store)));
     }
 
     close(): void {

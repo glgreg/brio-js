@@ -4,6 +4,7 @@ import { BrioSpriteAnimator } from "../../src/animation/BrioSpriteAnimator";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { BrioGame } from "../../src/game/BrioGame";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { stubCanvasContext } from "../helpers/canvas";
 
 const FRAME = 1 / 8;
 
@@ -85,9 +86,7 @@ describe("BrioSpriteAnimator (T-06, D-13)", () => {
 
 describe("animators and tweens in a game", () => {
     beforeEach(() => {
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
     });
     afterEach(() => {
         vi.restoreAllMocks();

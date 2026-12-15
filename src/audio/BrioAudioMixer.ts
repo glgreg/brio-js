@@ -134,6 +134,11 @@ interface DuckRule {
     readonly release: number;
 }
 
+/** Whether a probed global is a constructor (the prefixed `webkitAudioContext` of older Safari). */
+function isAudioContextConstructor(value: unknown): value is new () => AudioContext {
+    return typeof value === "function";
+}
+
 /**
  * Global audio mixer of BrioJS (`BrioAudioMixer`), built on the **Web Audio API**.
  *
@@ -717,12 +722,12 @@ export class BrioAudioMixer {
     }
 
     static #contextConstructor(): (new () => AudioContext) | undefined {
-        if (typeof globalThis === "undefined") return undefined;
-        const g = globalThis as unknown as {
-            AudioContext?: new () => AudioContext;
-            webkitAudioContext?: new () => AudioContext;
-        };
-        return g.AudioContext ?? g.webkitAudioContext;
+        if (typeof AudioContext !== "undefined") return AudioContext;
+        // Safari before 14.1 only has the prefixed constructor, which the DOM types do not declare
+        const scope: object = globalThis;
+        const legacy: unknown =
+            "webkitAudioContext" in scope ? scope.webkitAudioContext : undefined;
+        return isAudioContextConstructor(legacy) ? legacy : undefined;
     }
 
     static #createBuses(context: AudioContext): void {
@@ -750,7 +755,9 @@ export class BrioAudioMixer {
                 `BrioAudioMixer: unknown bus '${bus}', using "master" (see addBus)`,
             );
         }
-        return BrioAudioMixer.#buses.get("master")!;
+        const master = BrioAudioMixer.#buses.get("master");
+        if (master === undefined) throw new Error('BrioAudioMixer: the "master" bus is missing.');
+        return master;
     }
 
     /**

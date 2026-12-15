@@ -3,6 +3,7 @@ import { BrioConsole } from "../../src/debugging/BrioConsole";
 import { BrioKeyboard } from "../../src/input/BrioKeyboard";
 import { BrioMouse } from "../../src/input/BrioMouse";
 import { BrioTouch } from "../../src/input/BrioTouch";
+import { fake } from "../helpers/fake";
 
 const makeKeyboard = (): BrioKeyboard => new BrioKeyboard(new Map(), new Map(), new BrioConsole());
 
@@ -25,7 +26,7 @@ describe("Input controllers: detach() is the counterpart of attach()", () => {
 
     it("detaches the mouse listeners and rejects a pending pointer lock request", async () => {
         const canvas = document.createElement("canvas");
-        (canvas as unknown as { requestPointerLock: () => void }).requestPointerLock = () => {};
+        fake<{ requestPointerLock: () => void }>(canvas).requestPointerLock = () => {};
         const mouse = new BrioMouse(canvas);
         const pending = mouse.requestPointerLock();
         mouse.detach();

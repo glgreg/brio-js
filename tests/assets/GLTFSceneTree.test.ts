@@ -9,6 +9,7 @@ import { Canvas2DBackend } from "../../src/rendering/Canvas2DBackend";
 import { Matrix4 } from "../../src/math/index";
 import { buildGLB, packBuffers } from "../helpers/glb";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
 
 type Node = Record<string, unknown>;
 
@@ -90,7 +91,7 @@ describe("glTF scene tree (A-02)", () => {
         ];
         const data = parse(nodes);
         expect(data.meshes).toHaveLength(1);
-        expect(data.nodes!.map((n) => n.meshes)).toEqual([[0], [0]]);
+        expect(must(data.nodes).map((n) => n.meshes)).toEqual([[0], [0]]);
 
         const { json, bin } = documentWith(nodes);
         vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
@@ -139,7 +140,7 @@ describe("glTF scene tree (A-02)", () => {
 
     it("keeps a negative scale on the node, and the mirrored triangle still renders single-sided", async () => {
         const data = parse([{ mesh: 0, scale: [-1, 1, 1] }]);
-        expect(data.nodes![0].scale).toEqual({ x: -1, y: 1, z: 1 });
+        expect(must(data.nodes)[0].scale).toEqual({ x: -1, y: 1, z: 1 });
 
         const model = await modelFrom([{ name: "mirror", mesh: 0, scale: [-1, 1, 1] }]);
         const root = model.instantiate("obj");
@@ -163,7 +164,7 @@ describe("glTF scene tree (A-02)", () => {
     it("decomposes a mirroring matrix node into a negative x scale, and bake reverses the winding", () => {
         // Mirror on x, then translate by (1, 2, 3); column-major
         const matrix = [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1];
-        const node = parse([{ mesh: 0, matrix }]).nodes![0];
+        const node = must(parse([{ mesh: 0, matrix }]).nodes)[0];
         expect(node.translation).toEqual({ x: 1, y: 2, z: 3 });
         expect(node.scale).toEqual({ x: -1, y: 1, z: 1 });
         expect(Math.abs(node.rotation.w)).toBeCloseTo(1);
@@ -180,7 +181,7 @@ describe("glTF scene tree (A-02)", () => {
             { x: 4, y: 5, z: 6 },
             { x: 2, y: 3, z: 4 },
         );
-        const node = parse([{ mesh: 0, matrix: Array.from(expected) }]).nodes![0];
+        const node = must(parse([{ mesh: 0, matrix: Array.from(expected) }]).nodes)[0];
         const rebuilt = Matrix4.fromRotationTranslationScale(
             Matrix4.create(),
             node.rotation,
@@ -199,7 +200,7 @@ describe("glTF scene tree (A-02)", () => {
             ],
             { skins: [{ joints: [2] }], scenes: [{ nodes: [0, 2] }] },
         );
-        const [skinned, hat, bone] = data.nodes!;
+        const [skinned, hat, bone] = must(data.nodes);
         expect([skinned.parent, skinned.skin, skinned.translation]).toEqual([
             -1,
             0,
@@ -272,12 +273,12 @@ describe("glTF scene tree (A-02)", () => {
             ],
             { scenes: [{ nodes: [0, 1] }] },
         );
-        expect(data.nodes!.map((n) => [n.name, n.parent])).toEqual([
+        expect(must(data.nodes).map((n) => [n.name, n.parent])).toEqual([
             ["a", -1],
             ["c", 0],
             ["b", -1],
         ]);
-        expect(data.warnings!.filter((w) => w.includes("more than once"))).toHaveLength(2);
+        expect(must(data.warnings).filter((w) => w.includes("more than once"))).toHaveLength(2);
     });
 
     it("uses every parentless node as a root when the file has no scene", () => {
@@ -285,7 +286,7 @@ describe("glTF scene tree (A-02)", () => {
             { name: "child", mesh: 0 },
             { name: "parent", children: [0] },
         ]);
-        expect(data.nodes!.map((n) => [n.name, n.parent])).toEqual([
+        expect(must(data.nodes).map((n) => [n.name, n.parent])).toEqual([
             ["parent", -1],
             ["child", 0],
         ]);

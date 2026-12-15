@@ -9,6 +9,7 @@ import {
 } from "../../src/cameras/BrioCameraControls";
 import type { BrioMouse } from "../../src/input/BrioMouse";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake } from "../helpers/fake";
 
 let container: HTMLDivElement;
 const DT = 1 / 60;
@@ -23,7 +24,7 @@ function fakeMouse() {
         isDown: (button: string = "left") => state.down.has(button),
         requestPointerLock: vi.fn(() => Promise.resolve()),
     };
-    return { state, mouse: state as unknown as BrioMouse };
+    return { state, mouse: fake<BrioMouse>(state) };
 }
 
 function box(name: string, x: number, y: number, z: number, sx: number, sy: number, sz: number) {

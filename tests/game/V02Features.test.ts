@@ -12,9 +12,11 @@ import { BrioCollision } from "../../src/math/BrioCollision";
 import { BrioRenderer } from "../../src/rendering/BrioRenderer";
 import { RenderBackend } from "../../src/rendering/contracts/RenderBackend";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake, must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 function fakeBackend(): RenderBackend {
-    return {
+    return fake<RenderBackend>({
         backendType: "canvas2d",
         init: vi.fn(async () => true),
         beginFrame: vi.fn(),
@@ -23,16 +25,16 @@ function fakeBackend(): RenderBackend {
         dispose: vi.fn(),
         releaseMesh: vi.fn(),
         releaseTexture: vi.fn(),
-    } as unknown as RenderBackend;
+    });
 }
 
 let calls: ReturnType<typeof createRecordingContext>["calls"];
 
 beforeEach(() => {
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => {
+    stubCanvasContext(() => {
         const recording = createRecordingContext();
         calls = recording.calls;
-        return recording.ctx as any;
+        return recording.ctx;
     });
 });
 
@@ -111,7 +113,7 @@ describe("checkpoints keep the state outside the ECS", () => {
         hero.transform.flip = { x: true, y: false };
         hero.transform.parent = parent.transform;
         hero.tag = "ghost";
-        hero.collision!.size.x = 99;
+        must(hero.collision).size.x = 99;
         label.text = "Go!";
         game.restoreCheckpoint();
 
@@ -119,7 +121,7 @@ describe("checkpoints keep the state outside the ECS", () => {
         expect(hero.transform.flip.x).toBe(false);
         expect(hero.transform.parent).toBeUndefined();
         expect(hero.tag).toBe("player");
-        expect(hero.collision!.size.x).toBe(4);
+        expect(must(hero.collision).size.x).toBe(4);
         expect(label.text).toBe("Ready");
     });
 
@@ -153,7 +155,7 @@ describe("checkpoints keep the state outside the ECS", () => {
         ]);
         game.load(() => [map]);
         await game.ready();
-        expect(game.getLayer("default")!.hasTileMap(map)).toBe(true);
+        expect(must(game.getLayer("default")).hasTileMap(map)).toBe(true);
         map.setTile(0, 0, 0);
         game.restart();
         expect(map.getTile(0, 0)).toBe(1);

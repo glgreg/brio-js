@@ -1,5 +1,6 @@
 import { expect, test } from "./fixtures";
 import type { Page } from "@playwright/test";
+import { must } from "../tests/helpers/fake";
 
 // DOM roots in a real browser (U-03): a root covers the canvas exactly, so a point at logical (x, y) inside the root
 // is drawn over the canvas pixel of the same logical point, at device pixel ratios 1 and 2 and in "fit" mode. Pointer
@@ -15,8 +16,11 @@ interface Layout {
 async function mountRoot(page: Page, fit: boolean): Promise<Layout> {
     await page.goto("/e2e/pages/blank.html");
     return page.evaluate(async (fit) => {
-        const B = await import("/dist/index.js" as string);
-        const container = document.getElementById("game")!;
+        const B = (await import("/dist/index.js" as string)) as typeof import("../src/index");
+        const container = window.__must(
+            document.getElementById("game"),
+            'document.getElementById("game")',
+        );
         container.style.cssText =
             "display:grid;place-items:center;width:100vw;height:100vh;margin:0";
         document.body.style.margin = "0";
@@ -30,8 +34,10 @@ async function mountRoot(page: Page, fit: boolean): Promise<Layout> {
             const r = el.getBoundingClientRect();
             return { left: r.left, top: r.top, width: r.width, height: r.height };
         };
-        const marker = rect(document.getElementById("marker")!);
-        (window as unknown as { brioGame: unknown }).brioGame = game;
+        const marker = rect(
+            window.__must(document.getElementById("marker"), 'document.getElementById("marker")'),
+        );
+        window.brioGame = game;
         return {
             canvas: rect(game.canvas),
             root: rect(root.element),
@@ -82,10 +88,13 @@ test.describe("at device pixel ratio 2", () => {
             await new Promise((resolve) =>
                 requestAnimationFrame(() => requestAnimationFrame(resolve)),
             );
-            const game = (window as unknown as { brioGame: { canvas: HTMLCanvasElement } })
-                .brioGame;
-            const c = game.canvas.getBoundingClientRect();
-            const r = document.querySelector("[data-brio-ui=hud]")!.getBoundingClientRect();
+            const c = window.__game().canvas.getBoundingClientRect();
+            const r = window
+                .__must(
+                    document.querySelector("[data-brio-ui=hud]"),
+                    'document.querySelector("[data-brio-ui=hud]")',
+                )
+                .getBoundingClientRect();
             return { c: [c.left, c.top, c.width], r: [r.left, r.top, r.width] };
         });
         expect(after.c[2]).toBeCloseTo(600, 0);
@@ -96,8 +105,11 @@ test.describe("at device pixel ratio 2", () => {
 test("a click on a DOM button and typing in a field do not reach the game", async ({ page }) => {
     await page.goto("/e2e/pages/blank.html");
     await page.evaluate(async () => {
-        const B = await import("/dist/index.js" as string);
-        const container = document.getElementById("game")!;
+        const B = (await import("/dist/index.js" as string)) as typeof import("../src/index");
+        const container = window.__must(
+            document.getElementById("game"),
+            'document.getElementById("game")',
+        );
         const game = new B.BrioGame({ width: 320, height: 180, container, pauseWhenHidden: false });
         game.useKeyboard();
         game.useMouse();
@@ -108,13 +120,12 @@ test("a click on a DOM button and typing in a field do not reach the game", asyn
         const menu = game.ui.mount("menu");
         menu.element.innerHTML = `<button id="pause" style="position:absolute;left:10px;top:10px;width:80px;height:30px">Pause</button>
             <input id="name" style="position:absolute;left:10px;top:60px;width:120px">`;
-        menu.element
-            .querySelector("#pause")!
+        window
+            .__must(menu.element.querySelector("#pause"), 'menu.element .querySelector("#pause")')
             .addEventListener("click", () => game.ui.send("pause"));
-        const w = window as unknown as Record<string, unknown>;
-        w.brioGame = game;
-        w.uiLog = log;
-        w.probe = () => {
+        window.brioGame = game;
+        window.uiLog = log;
+        window.probe = () => {
             const state = {
                 gameClick: game.mouse.isDown("left") || game.mouse.isPressed("left"),
                 right: game.input.isDown("right"),
@@ -124,54 +135,68 @@ test("a click on a DOM button and typing in a field do not reach the game", asyn
         };
     });
 
-    const box = (await page.locator("canvas").boundingBox())!;
+    const box = must(await page.locator("canvas").boundingBox());
     // A click on the canvas outside the controls reaches the game
     await page.mouse.move(box.x + 250, box.y + 150);
     await page.mouse.down();
-    expect(await page.evaluate(() => (window as any).probe())).toMatchObject({ gameClick: true });
+    expect(await page.evaluate(() => window.__must(window.probe, "window.probe")())).toMatchObject({
+        gameClick: true,
+    });
     await page.mouse.up();
-    await page.evaluate(() => (window as any).probe());
+    await page.evaluate(() => window.__must(window.probe, "window.probe")());
 
     // A click on the DOM button runs its handler (a request) and never reaches the game
     await page.mouse.move(box.x + 40, box.y + 20);
     await page.mouse.down();
-    expect(await page.evaluate(() => (window as any).probe())).toMatchObject({ gameClick: false });
+    expect(await page.evaluate(() => window.__must(window.probe, "window.probe")())).toMatchObject({
+        gameClick: false,
+    });
     await page.mouse.up();
-    await page.evaluate(() => (window as any).probe());
-    expect(await page.evaluate(() => (window as any).uiLog)).toEqual(["pause request"]);
+    await page.evaluate(() => window.__must(window.probe, "window.probe")());
+    expect(await page.evaluate(() => window.__must(window.uiLog, "window.uiLog"))).toEqual([
+        "pause request",
+    ]);
 
     // Typing "d" in the field fills it without pressing the game's "right" action
     await page.locator("#name").click();
     await page.keyboard.down("d");
-    expect(await page.evaluate(() => (window as any).probe())).toMatchObject({ right: false });
+    expect(await page.evaluate(() => window.__must(window.probe, "window.probe")())).toMatchObject({
+        right: false,
+    });
     await page.keyboard.up("d");
     expect(await page.locator("#name").inputValue()).toBe("d");
 
     // Outside the field the same key moves the player
     await page.locator("#name").blur();
     await page.keyboard.down("d");
-    expect(await page.evaluate(() => (window as any).probe())).toMatchObject({ right: true });
+    expect(await page.evaluate(() => window.__must(window.probe, "window.probe")())).toMatchObject({
+        right: true,
+    });
     await page.keyboard.up("d");
 });
 
 test("focus navigation moves to the nearest control in the pressed direction", async ({ page }) => {
     await page.goto("/e2e/pages/blank.html");
     const visited = await page.evaluate(async () => {
-        const B = await import("/dist/index.js" as string);
+        const B = (await import("/dist/index.js" as string)) as typeof import("../src/index");
         const game = new B.BrioGame({
             width: 320,
             height: 180,
-            container: document.getElementById("game")!,
+            container: window.__must(
+                document.getElementById("game"),
+                'document.getElementById("game")',
+            ),
             pauseWhenHidden: false,
         });
         game.useKeyboard();
         await game.ready();
-        for (const [action, key] of [
+        const keys: [string, "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight"][] = [
             ["ui_up", "ArrowUp"],
             ["ui_down", "ArrowDown"],
             ["ui_left", "ArrowLeft"],
             ["ui_right", "ArrowRight"],
-        ]) {
+        ];
+        for (const [action, key] of keys) {
             game.input.bind(action, key);
         }
         game.ui.focusNavigation = {

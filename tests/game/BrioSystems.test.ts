@@ -3,6 +3,7 @@ import { BrioGame } from "../../src/game/BrioGame";
 import { BrioSystemScheduler, type BrioSystem } from "../../src/game/BrioSystems";
 import { ComponentMask } from "../../src/ecs/ComponentStorage";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { stubCanvasContext } from "../helpers/canvas";
 
 describe("BrioSystemScheduler", () => {
     it("runs the systems of a phase by order, then by registration", () => {
@@ -53,9 +54,7 @@ describe("game.systems in the frame", () => {
 
     beforeEach(() => {
         container = document.createElement("div");
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
     });
 
     afterEach(() => {

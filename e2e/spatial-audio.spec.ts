@@ -8,7 +8,7 @@ import { expect, test } from "./fixtures";
 test("a sound moving left to right moves its panner and its stereo pan", async ({ page }) => {
     await page.goto("/e2e/pages/blank.html");
     const result = await page.evaluate(async () => {
-        const B = await import("/dist/index.js" as string);
+        const B = (await import("/dist/index.js" as string)) as typeof import("../src/index");
 
         // 0.5 s of a 440 Hz tone, 8 kHz mono 16-bit PCM
         const rate = 8000;
@@ -37,7 +37,10 @@ test("a sound moving left to right moves its panner and its stereo pan", async (
         const game = new B.BrioGame({
             width: 400,
             height: 300,
-            container: document.getElementById("game")!,
+            container: window.__must(
+                document.getElementById("game"),
+                'document.getElementById("game")',
+            ),
             pauseWhenHidden: false,
         });
         game.preload(() => [new B.BrioAudio("aud_tone", url)]);

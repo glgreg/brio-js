@@ -425,6 +425,19 @@ const sameBinding = (a: InputBinding, b: InputBinding): boolean => {
     }
 };
 
+/** Why a signal aborted (the DOM types it as `any`). */
+const abortReason = (signal: AbortSignal): unknown => {
+    const reason: unknown = signal.reason;
+    return reason;
+};
+
+/** The outer shape of a version 1 recording; `replay()` then checks every event and time. */
+const isRecordingShape = (value: unknown): value is BrioInputRecording =>
+    isRecord(value) &&
+    value.version === 1 &&
+    Array.isArray(value.deltas) &&
+    Array.isArray(value.events);
+
 const lowerLetter = (key: string): KeyboardKey =>
     (key.length === 1 ? key.toLowerCase() : key) as KeyboardKey;
 
@@ -1061,7 +1074,8 @@ export class BrioInputMap<A extends string = string> {
      * animation loop uses real time instead). Live input keeps working during a replay, so leave the devices alone.
      * The replay ends with the frame of its last recorded time, which also releases the injected gamepad states.
      *
-     * @param recording Recording from `stopRecording()` (or its JSON)
+     * @param recording Recording from `stopRecording()`, or its JSON read back (it is checked, so a value loaded from
+     * storage needs no cast)
      * @throws Error when the recording is malformed or a recording is running
      * @example
      * ```ts
@@ -1069,16 +1083,10 @@ export class BrioInputMap<A extends string = string> {
      * for (const dt of recording.deltas) game.step(dt);
      * ```
      */
-    public replay(recording: BrioInputRecording): void {
+    public replay(recording: unknown): void {
         if (this.#recording !== undefined)
             throw new Error("BrioInputMap.replay: a recording is running");
-        if (
-            recording === null ||
-            typeof recording !== "object" ||
-            recording.version !== 1 ||
-            !Array.isArray(recording.deltas) ||
-            !Array.isArray(recording.events)
-        ) {
+        if (!isRecordingShape(recording)) {
             throw new Error("BrioInputMap.replay: not a version 1 input recording");
         }
         // beginFrame() injects each event and only then moves past it, so a malformed event would throw on
@@ -1163,7 +1171,7 @@ export class BrioInputMap<A extends string = string> {
     public captureNext(options: InputCaptureOptions = {}): Promise<InputBinding> {
         this.cancelCapture();
         const { signal } = options;
-        if (signal?.aborted) return Promise.reject(signal.reason);
+        if (signal?.aborted) return Promise.reject(abortReason(signal));
         const devices = options.devices ?? ["keyboard", "mouse", "gamepad"];
         return new Promise<InputBinding>((resolve, reject) => {
             const request: CaptureRequest = {
@@ -1176,7 +1184,7 @@ export class BrioInputMap<A extends string = string> {
                 onAbort: () => {
                     if (this.#capture !== request) return;
                     this.#endCapture(request);
-                    reject(signal?.reason);
+                    reject(signal ? abortReason(signal) : undefined);
                 },
                 armed: false,
             };

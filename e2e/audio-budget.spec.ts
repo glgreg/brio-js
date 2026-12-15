@@ -10,7 +10,7 @@ test("200 looping emitters keep at most 32 sources, and a virtual voice resumes 
     // A click unlocks audio, so the context clock runs
     await page.mouse.click(5, 5);
     const result = await page.evaluate(async () => {
-        const B = await import("/dist/index.js" as string);
+        const B = (await import("/dist/index.js" as string)) as typeof import("../src/index");
         // One second of silence, 8 kHz mono, as a WAV file
         const samples = 8000;
         const view = new DataView(new ArrayBuffer(44 + samples * 2));
@@ -34,6 +34,7 @@ test("200 looping emitters keep at most 32 sources, and a virtual voice resumes 
         let live = 0;
         let maxLive = 0;
         const offsets: number[] = [];
+        const counted = new WeakSet<AudioBufferSourceNode>();
         const proto = AudioBufferSourceNode.prototype;
         const start = proto.start;
         const stop = proto.stop;
@@ -41,19 +42,21 @@ test("200 looping emitters keep at most 32 sources, and a virtual voice resumes 
             live++;
             maxLive = Math.max(maxLive, live);
             offsets.push(offset ?? 0);
-            (this as unknown as { counted: boolean }).counted = true;
+            counted.add(this);
             return start.call(this, when, offset);
         };
         proto.stop = function (this: AudioBufferSourceNode, when?: number) {
-            const self = this as unknown as { counted: boolean };
-            if (self.counted && !when) {
-                self.counted = false;
+            if (counted.has(this) && !when) {
+                counted.delete(this);
                 live--;
             }
             return stop.call(this, when);
         };
 
-        const container = document.getElementById("game")!;
+        const container = window.__must(
+            document.getElementById("game"),
+            'document.getElementById("game")',
+        );
         const game = new B.BrioGame({ width: 320, height: 180, container, pauseWhenHidden: false });
         game.preload(() => [new B.BrioAudio("aud_hum", url, { maxVoices: 500 })]);
         await game.ready();
@@ -75,7 +78,7 @@ test("200 looping emitters keep at most 32 sources, and a virtual voice resumes 
         // Budget of one: a priority sound takes the only source, then gives it back after 1.25 s of a 1 s loop
         game.audio.stopAll();
         B.BrioAudioMixer.voiceBudget = 1;
-        const context = B.BrioAudioMixer.context!;
+        const context = window.__must(B.BrioAudioMixer.context, "B.BrioAudioMixer.context");
         const rain = new B.BrioAudio("aud_rain", url);
         const alarm = new B.BrioAudio("aud_alarm", url, { priority: 5 });
         await Promise.all([rain.load(), alarm.load()]);

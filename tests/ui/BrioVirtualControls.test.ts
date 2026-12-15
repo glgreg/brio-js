@@ -5,15 +5,15 @@ import { BrioVirtualInput } from "../../src/input/BrioVirtualInput";
 import type { BrioInputEvent } from "../../src/input/BrioInputEvents";
 import { BrioVirtualButton, BrioVirtualStick } from "../../src/ui/BrioVirtualControls";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 let container: HTMLDivElement;
 
 beforeEach(() => {
     container = document.createElement("div");
     document.body.appendChild(container);
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-        () => createRecordingContext().ctx as any,
-    );
+    stubCanvasContext(() => createRecordingContext().ctx);
 });
 
 afterEach(() => {
@@ -76,7 +76,7 @@ describe("virtual bindings", () => {
         expect(input.getBindings("left")).toEqual([
             { device: "virtual", control: "move", axis: 0, direction: -1, threshold: 0.5 },
         ]);
-        const json = JSON.parse(JSON.stringify(input.toJSON()));
+        const json: unknown = JSON.parse(JSON.stringify(input.toJSON()));
         expect(BrioInputMap.fromJSON(json).getBindings("right")).toEqual(
             input.getBindings("right"),
         );
@@ -162,7 +162,7 @@ describe("DOM virtual controls", () => {
             label: "A",
             show: "always",
         });
-        const el = root.element.querySelector<HTMLElement>("[data-brio-control=jump]")!;
+        const el = must(root.element.querySelector<HTMLElement>("[data-brio-control=jump]"));
         expect(jump.visible).toBe(true);
         expect(el.textContent).toBe("A");
         expect(el.style.left).toBe("260px");
@@ -197,7 +197,7 @@ describe("DOM virtual controls", () => {
             deadzone: 0.2,
             show: "always",
         });
-        const area = root.element.querySelector<HTMLElement>("[data-brio-control=move]")!;
+        const area = must(root.element.querySelector<HTMLElement>("[data-brio-control=move]"));
         // jsdom has no layout: the stick's center reads as client (0, 0) and one client pixel per logical pixel
         pointer(area, "pointerdown", 7, 0, 0);
         expect(game.input.virtual.isDown("move")).toBe(true);

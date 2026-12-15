@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { GLBLoader } from "../../src/assets/loaders/GLBLoader";
 import { BrioModel } from "../../src/assets/BrioModel";
 import { buildGLB, packBuffers } from "../helpers/glb";
+import { must } from "../helpers/fake";
 
 /** A PNG signature is enough: decoding is stubbed through `createImageBitmap`. */
 const FAKE_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -115,7 +116,7 @@ describe("GLBLoader materials, textures and node transforms", () => {
 
         expect(Array.from(data.meshes[0].positions)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
         expect(
-            data.nodes!.map((n) => [n.name, n.parent, n.meshes, n.skin ?? null, n.joint]),
+            must(data.nodes).map((n) => [n.name, n.parent, n.meshes, n.skin ?? null, n.joint]),
         ).toEqual([
             ["root", -1, [], null, false],
             ["node_a", 0, [0], null, false],
@@ -123,20 +124,22 @@ describe("GLBLoader materials, textures and node transforms", () => {
             ["node_b", -1, [1], 0, false],
             ["joint", -1, [], null, true],
         ]);
-        expect(data.nodes![0].translation).toEqual({ x: 0, y: 2, z: 0 });
-        expect(data.nodes![0].scale).toEqual({ x: 2, y: 2, z: 2 });
-        expect(data.nodes![2].translation).toEqual({ x: 0, y: 0, z: 0 });
+        expect(must(data.nodes)[0].translation).toEqual({ x: 0, y: 2, z: 0 });
+        expect(must(data.nodes)[0].scale).toEqual({ x: 2, y: 2, z: 2 });
+        expect(must(data.nodes)[2].translation).toEqual({ x: 0, y: 0, z: 0 });
     });
 
     it("lists embedded images once per material, keyed by image so shared images decode once", () => {
         const { json, bin } = createDocument();
         const data = GLBLoader.extractModelData(json, bin.buffer as ArrayBuffer, "m");
 
-        expect(data.pendingTextures!.map((p) => [p.material.name, p.key, p.mimeType])).toEqual([
-            ["m/mat_skin", "image0", "image/png"],
-            ["m/mat_cloth", "image0", "image/png"],
-        ]);
-        expect(Array.from(data.pendingTextures![0].bytes!)).toEqual(Array.from(FAKE_PNG));
+        expect(must(data.pendingTextures).map((p) => [p.material.name, p.key, p.mimeType])).toEqual(
+            [
+                ["m/mat_skin", "image0", "image/png"],
+                ["m/mat_cloth", "image0", "image/png"],
+            ],
+        );
+        expect(Array.from(must(must(data.pendingTextures)[0].bytes))).toEqual(Array.from(FAKE_PNG));
     });
 
     it("skips a texture that names no image source (it is not decoded as image 'undefined')", () => {
@@ -165,8 +168,8 @@ describe("GLBLoader materials, textures and node transforms", () => {
         const [skin, cloth, lace] = data.materials;
         expect(skin.texture).toBeDefined();
         expect(skin.texture).toBe(cloth.texture);
-        expect(skin.texture!.isDecoded).toBe(true);
-        expect(skin.texture!.width).toBe(2);
+        expect(must(skin.texture).isDecoded).toBe(true);
+        expect(must(skin.texture).width).toBe(2);
         expect(lace.texture).toBeUndefined();
         expect(data.pendingTextures).toEqual([]);
     });
@@ -211,7 +214,7 @@ describe("GLBLoader materials, textures and node transforms", () => {
         // The collider box covers mesh_a where the tree places it: (0, 2, 0) to (2, 4, 0), plus mesh_b at the origin
         expect(model.boundingBox.min).toEqual({ x: 0, y: 0, z: 0 });
         expect(model.boundingBox.max).toEqual({ x: 2, y: 4, z: 0 });
-        expect(model.materials.get("mod_doc/mat_skin")!.texture).toBeDefined();
+        expect(must(model.materials.get("mod_doc/mat_skin")).texture).toBeDefined();
         expect(model.warnings).toEqual([]);
     });
 });

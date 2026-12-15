@@ -1,5 +1,6 @@
 import { BrioConsole } from "../../src/debugging/BrioConsole";
 import { BrioKeyboard } from "../../src/input/BrioKeyboard";
+import { fake } from "../helpers/fake";
 
 /** Mutable fake of one W3C Standard Gamepad; tests flip `buttons[i].pressed` and `axes[i]` between polls. */
 export interface FakePad {
@@ -32,7 +33,7 @@ export const setButton = (pad: FakePad, index: number, pressed: boolean, value?:
 /** Replaces `navigator.getGamepads` with a fake returning `pads`; returns the restore function. */
 export const installFakeGamepads = (pads: (FakePad | null)[]): (() => void) => {
     const original = navigator.getGamepads;
-    navigator.getGamepads = () => pads as unknown as ReturnType<typeof navigator.getGamepads>;
+    navigator.getGamepads = () => fake<ReturnType<typeof navigator.getGamepads>>(pads);
     return () => {
         navigator.getGamepads = original;
     };

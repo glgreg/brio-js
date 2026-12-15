@@ -365,7 +365,8 @@ export class BrioAudio {
         this.#bus = options.bus ?? "sfx";
         this.#volume = BrioAudio.#clampVolume(options.volume ?? 1);
         this.#maxVoices = Math.max(1, Math.floor(options.maxVoices ?? 16));
-        this.#priority = Number.isFinite(options.priority) ? options.priority! : 0;
+        const priority = options.priority;
+        this.#priority = priority !== undefined && Number.isFinite(priority) ? priority : 0;
     }
 
     /**
@@ -578,10 +579,11 @@ export class BrioAudio {
         if (this.#refuseDisposed()) return;
         if (this.#buffer) {
             if (this.#voices.length >= this.#maxVoices) {
-                this.#stopVoice(this.#voices.shift()!);
+                const oldest = this.#voices.shift();
+                if (oldest) this.#stopVoice(oldest);
             }
             const voice = this.#startVoice(0, false, () => {
-                const index = this.#voices.indexOf(voice!);
+                const index = voice ? this.#voices.indexOf(voice) : -1;
                 if (index !== -1) this.#voices.splice(index, 1);
             });
             if (voice) this.#voices.push(voice);
@@ -761,8 +763,9 @@ export class BrioAudio {
     public pause(): void {
         if (this.#buffer) {
             const voice = this.#primary;
-            if (!voice) return;
-            const offset = voice.position(BrioAudioMixer.context!.currentTime);
+            const context = BrioAudioMixer.context;
+            if (!voice || !context) return;
+            const offset = voice.position(context.currentTime);
             this.#paused = { offset, loop: voice.loop };
             this.#onPrimaryEnded = undefined;
             this.#stopPrimary(false);
@@ -805,7 +808,9 @@ export class BrioAudio {
      */
     public stop(): void {
         if (this.#buffer) {
-            while (this.#voices.length > 0) this.#stopVoice(this.#voices.pop()!);
+            for (let voice = this.#voices.pop(); voice; voice = this.#voices.pop()) {
+                this.#stopVoice(voice);
+            }
             this.#onPrimaryEnded = undefined;
             this.#stopPrimary();
             return;
@@ -903,14 +908,15 @@ export class BrioAudio {
         const context = BrioAudioMixer.context;
         if (!context || !this.#buffer) return undefined;
         if (this.#voices.length >= this.#maxVoices) {
-            this.#stopVoice(this.#voices.shift()!);
+            const oldest = this.#voices.shift();
+            if (oldest) this.#stopVoice(oldest);
         }
         const input = route(this.#ensureOutput(context), context);
         const voice = this.#startVoice(
             Math.max(0, options.offset ?? 0),
             loop,
             () => {
-                const index = this.#voices.indexOf(voice!);
+                const index = voice ? this.#voices.indexOf(voice) : -1;
                 if (index !== -1) this.#voices.splice(index, 1);
                 onEnd();
             },
