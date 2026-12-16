@@ -43,11 +43,16 @@ export interface Vec2Bool {
  * ```
  */
 export class BrioVec2 implements Vec2 {
-    #x: number;
-    #y: number;
+    #x: number = 0;
+    #y: number = 0;
     #buffer?: Float32Array;
     #offset: number = 0;
     #onChange?: (x: number, y: number) => void;
+    /**
+     * Whether the listener declares parameters. A listener without parameters is called without arguments, so no
+     * floating-point value is boxed for it on every write (hot path of the 3D transforms).
+     */
+    #notifyWithValues: boolean = false;
 
     /** Horizontal component of the vector. */
     declare public x: number;
@@ -66,6 +71,7 @@ export class BrioVec2 implements Vec2 {
         this.#x = x;
         this.#y = y;
         this.#onChange = onChange;
+        this.#notifyWithValues = (onChange?.length ?? 0) > 0;
 
         // Own enumerable accessors keep `{ ...v }`, `JSON.stringify` and deep equality working like
         // a plain `Vec2`, while the descriptor functions are shared by every instance (no closures).
@@ -74,7 +80,10 @@ export class BrioVec2 implements Vec2 {
 
     /** Fires the change listener with the current components. */
     #notify(): void {
-        if (this.#onChange) this.#onChange(this.x, this.y);
+        const onChange = this.#onChange;
+        if (!onChange) return;
+        if (this.#notifyWithValues) onChange(this.x, this.y);
+        else (onChange as () => void)();
     }
 
     /** Accessor descriptors shared by all instances; created once per class, not per instance. */
@@ -163,7 +172,11 @@ export class BrioVec2 implements Vec2 {
             this.#buffer[this.#offset] = x;
             this.#buffer[this.#offset + 1] = y;
         }
-        if (this.#onChange) this.#onChange(x, y);
+        const onChange = this.#onChange;
+        if (onChange) {
+            if (this.#notifyWithValues) onChange(x, y);
+            else (onChange as () => void)();
+        }
         return this;
     }
 

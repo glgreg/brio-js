@@ -6,6 +6,7 @@ import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { BrioCamera2D } from "../../src/cameras/BrioCamera2D";
 import { BrioSpriteRenderer } from "../../src/game/BrioSpriteRenderer";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { stubCanvasContext } from "../helpers/canvas";
 
 describe("BrioRandom", () => {
     it("produces the same sequence for the same seed and different ones for different seeds", () => {
@@ -22,7 +23,7 @@ describe("BrioRandom", () => {
 
     it("keeps values inside the requested ranges with a roughly uniform distribution", () => {
         const rng = new BrioRandom(7);
-        const buckets = new Array(6).fill(0);
+        const buckets = new Array<number>(6).fill(0);
         for (let i = 0; i < 60000; i++) {
             const f = rng.next();
             expect(f).toBeGreaterThanOrEqual(0);
@@ -68,9 +69,7 @@ describe("BrioGame fixed timestep", () => {
     beforeEach(() => {
         container = document.createElement("div");
         vi.restoreAllMocks();
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
     });
 
     it("runs fixedUpdate at the fixed rate regardless of frame duration", () => {
@@ -158,9 +157,9 @@ describe("BrioGame fixed timestep", () => {
         g1.addCamera(cam);
         expect(cam.random).toBe(g1.random);
 
-        g1.createCheckPoint();
+        g1.createCheckpoint();
         const after = [g1.random.next(), g1.random.next()];
-        g1.restoreCheckPoint();
+        g1.restoreCheckpoint();
         expect([g1.random.next(), g1.random.next()]).toEqual(after);
         expect(BrioSpriteRenderer).toBeDefined();
     });

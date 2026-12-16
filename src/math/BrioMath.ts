@@ -108,14 +108,15 @@ export function remap(
  * @param value Input value to evaluate
  * @param edge0 Lower edge of the transition
  * @param edge1 Upper edge of the transition
- * @returns Smoothly interpolated factor in `[0, 1]`
+ * @returns Smoothly interpolated factor in `[0, 1]`; with equal edges, `0` below the edge and `1` at or above it
  * @example
  * ```ts
  * const eased = BrioMath.smoothstep(5, 0, 10); // 0.5
  * ```
  */
 export function smoothstep(value: number, edge0: number, edge1: number): number {
-    if (edge0 === edge1) return 0;
+    // Equal edges are a step: 0 below the edge, 1 at or above it
+    if (edge0 === edge1) return value < edge0 ? 0 : 1;
     const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
     return t * t * (3 - 2 * t);
 }
@@ -166,7 +167,12 @@ export function approxEqual(a: number, b: number, epsilon: number = 1e-5): boole
  * const fromRng: RandomSource = game.random;
  * ```
  */
-export type RandomSource = (() => number) | { next(): number };
+export type RandomSource =
+    | (() => number)
+    | {
+          /** Returns a uniformly distributed float in `[0, 1)`. */
+          next(): number;
+      };
 
 /**
  * Draws one float in `[0, 1)` from `source` without allocating.
@@ -220,6 +226,13 @@ export function randomInt(min: number, max: number, source: RandomSource = Math.
     return Math.floor(draw(source) * (floorMax - ceilMin + 1)) + ceilMin;
 }
 
+/**
+ * The helpers of this module as one object.
+ *
+ * @deprecated The package exports this module as the `BrioMath` namespace (`BrioMath.clamp(...)`), so this object
+ * only adds the duplicate paths `BrioMath.BrioMath` and `BrioMath.default`. Call the namespace functions directly;
+ * it will be removed before 1.0.
+ */
 export const BrioMath = {
     radToDeg,
     degToRad,
@@ -234,4 +247,9 @@ export const BrioMath = {
     randomInt,
 };
 
+/**
+ * Same object as the deprecated `BrioMath` constant of this module.
+ *
+ * @deprecated Use the functions of the `BrioMath` namespace directly; it will be removed before 1.0.
+ */
 export default BrioMath;

@@ -1,7 +1,8 @@
 # Performance follow-ups
 
-Status: **open, to run on a desktop machine.** Created 2026-11-05 during S1/S2 of
-[`TCC_FINAL_SPRINT.md`](./TCC_FINAL_SPRINT.md).
+Status: **closed on 2026-12-08.** P-1 and P-3 by package F-02 of `GAME_LIFECYCLE_PLAN.md`, P-2 by the benchmark
+harness of package F-03. Originally: open, to run on a desktop machine. Created 2026-11-05, during the sprint before the
+first public presentation.
 
 The maintainer's notebook (5.6 GB RAM) crashes while Playwright runs several SwiftShader Chromium instances, so the
 measurements below were cut short. This page lists what was measured, what was fixed without measuring again, and the
@@ -41,6 +42,7 @@ Chromium 1.64 (SwiftShader), notebook, 2026-11-05, engine code only:
 | `text` (`BrioText` with outline)                   | 127 B (5)   | 131 B (100)  | 0.04 B           | Passes                     |
 | `tilemap` (one 4x4 map per object)                 | 124 B (2)   | 166 B (40)   | 1.12 B           | Passes with the 4 B budget |
 | `boxes3d` (WebGL2, rotating cubes)                 | 1400 B (5)  | 6410 B (100) | **52.7 B**       | **Fails: P-1**             |
+| `physics` (falling solid bodies on a floor, P-01)  | 433 B (10)  | 171 B (200)  | -1.38 B          | Passes (2026-12-10)        |
 
 The fixed cost of roughly 130 B per frame is V8 boxing floating-point values that cross into the Canvas and
 WebGL APIs (`translate`, `drawImage`, `uniform*`). It does not grow with the scene, so it is accepted and capped.
@@ -48,6 +50,16 @@ WebGL APIs (`translate`, `drawImage`, `uniform*`). It does not grow with the sce
 ## Open items
 
 ### P-1: 3D path allocates per object per frame
+
+**Closed on 2026-12-08.** `boxes3d` measures about 0 B per added object per frame (136 B per frame with 60 cubes,
+Chromium build 1243, SwiftShader). Causes found, beyond the table below: numeric private fields declared without an
+initializer (`#x: number;`) start as `undefined`, so V8 keeps them in the generic representation and boxes every
+floating-point write; floating-point arguments and return values of calls that are not inlined are boxed (the
+vector listeners, `fromEuler`, `#computeNormalMatrix`); scratch object literals share a hidden class with every
+`{ x, y, z }` of the program; and the WebGL2 draw lists were emptied with `length = 0`, which drops their storage.
+The rule is now in `.keystone/standards.md` (Code Conventions, "Numbers in hot paths"). The `test.fixme` is removed.
+
+Measurements before the fix:
 
 Sites reported by the profiler with 60 rotating cubes (bytes per object per frame, before the fixes in the next
 section):
@@ -65,13 +77,52 @@ section):
 
 Done when `boxes3d` passes `e2e/heap.spec.ts`: remove its `test.fixme` line.
 
+### P-4: fractional positions boxed by bound vector accessors
+
+**Found on 2026-12-10** with the `physics` scenario, the first one whose positions are fractional (the others move
+by whole pixels, which V8 keeps as small integers). Before the fixes it measured 314 B per added object per frame:
+
+- The own accessors of a bound `BrioVec2` / `BrioVec3` (`x`, `y`, `z`, defined per instance so spreading and deep
+  equality see the components) are not inlined by V8, so every fractional value they read from the ECS buffer is
+  boxed. Prototype getters are inlined, but would change what `{ ...v }` and `toEqual` see. Fixed in the per-object
+  loops instead: `BrioTransform2D.copyPosition` (internal) and `getWorldPosition` read the slot, and culling, the
+  collision event sweep, sprite drawing and `BrioCollision` use them; the physics step reads and writes the slots.
+- Module scratch objects written as `{ x: 0, y: 0 }` (culling, collision sweep, spatial audio) had tagged fields,
+  so each store of a fractional value allocated; they are now `ScratchVec2` instances.
+- `Array.prototype.fill(undefined, 0, n)` on a pooled list made the stores of the next frame allocate; cleared with
+  a loop now.
+- Sort comparators returning a fractional difference were boxed through the shared `sortInPlace`.
+- Physics queries (P-02): numbers passed to and returned from the per-collider helpers were boxed; they now travel in
+  the fields of small classes. One more case found there: in `BrioPhysics.#sweep`, the numeric fields of a box
+  received as a parameter were loaded generically and allocated a number per collider, while the same loads through
+  `this.#box` did not, so the method reads the field.
+- Character bodies (P-03): about 1 KB per frame for one walking character until warm. Calls from the large
+  `moveAndSlide` and `#step` to small helpers taking numbers were not inlined, so they now write into scratch fields
+  at the call site; `depenetrate` emptied its overlap list with `length = 0` and refilled it, so the internal
+  `overlapShape*` entries return a count and leave the length alone; positions go straight into the ECS slot. What
+  remained was the JIT: code that runs once per frame reaches the optimizing tier after a few hundred frames more
+  than per-object code, so the `physics` scenario warms up for 2400 frames (294 B per frame with 200 bodies, under
+  the 512 B budget).
+
+Still open: the remaining reads through bound accessors in per-object code (`renderSize` / `size` in
+`BrioCamera2D.isVisible`, `colliderExtent3D`, the 3D compositor), and any game code that reads `position.x` of many
+objects per frame. Done when a 3D physics scenario and a fractional-size 2D scenario pass `e2e/heap.spec.ts`.
+
 ### P-2: frame time not measured
 
-No frame-time numbers exist yet for the TCC text (S13 asks for frame time per machine and bundle size per preset).
-Measure on the presentation machine, with the browser's own GPU (not SwiftShader), for example by stepping
+**Closed on 2026-12-08 by package F-03**: `npm run bench` measures frame time, draw calls, heap growth and bundle size
+per preset (`benchmarks/README.md`), and CI keeps the results. Numbers on a GPU still need a desktop run with
+`--gpu`.
+
+Frame time per machine still needs a desktop measurement.
+Measure with the browser's own GPU (not SwiftShader), for example by stepping
 `game.step(1 / 60)` 1000 times per scenario and recording `performance.now()` per step, plus `game.renderStats`.
 
 ### P-3: golden screenshots after visual changes
+
+**Closed on 2026-12-08.** Every golden matches on Chromium build 1243 with SwiftShader; the Lantern Courtyard was
+opened, checked (lantern glow, spot sweep, moon shadows under the crates and pillars, water waves and foam, fog) and
+its golden generated, so its `test.fixme` is removed.
 
 The 3D work changes pixels in some cases. Regenerate the goldens on the desktop machine with
 `npm run test:e2e:update`, review the new images in the pull request, and check that CI (Ubuntu image) agrees.

@@ -1,3 +1,4 @@
+import type { WorldLookup } from "./BrioPersistedState";
 import { BrioCamera2D } from "../cameras/BrioCamera2D";
 import { BrioCamera3D } from "../cameras/BrioCamera3D";
 import { ComponentMask, ComponentStorageLayout, StorageLayoutFlag } from "../ecs/ComponentStorage";
@@ -32,25 +33,40 @@ export interface BrioSceneState {
     readonly bytes: Uint8Array;
     /** 2D objects registered at capture time, with their slot, layer and state kept outside the ECS. */
     readonly objects2D: ReadonlyArray<{
+        /** The captured object. */
         object: BrioObject2D;
+        /** Its ECS slot at capture time. */
         entityId: number;
+        /** The layer that held it, if any. */
         layer?: BrioLayer;
+        /** Its state kept outside the ECS. */
         state: BrioObject2DState;
     }>;
     /** 3D objects registered at capture time, with their slot and state kept outside the ECS. */
     readonly objects3D: ReadonlyArray<{
+        /** The captured object. */
         object: BrioObject3D;
+        /** Its ECS slot at capture time. */
         entityId: number;
+        /** Its state kept outside the ECS. */
         state: BrioObject3DState;
     }>;
     /** Descendant parts of the captured 3D objects, with their slot and state. */
     readonly parts3D: ReadonlyArray<{
+        /** The captured part. */
         object: BrioObject3D;
+        /** Its ECS slot at capture time. */
         entityId: number;
+        /** Its state kept outside the ECS. */
         state: BrioObject3DState;
     }>;
     /** Tiles of every tile map of the scene. */
-    readonly tileMaps: ReadonlyArray<{ map: BrioTileMap; tiles: Uint32Array }>;
+    readonly tileMaps: ReadonlyArray<{
+        /** The tile map. */
+        map: BrioTileMap;
+        /** A copy of its tiles at capture time. */
+        tiles: Uint32Array;
+    }>;
 }
 
 /**
@@ -61,7 +77,7 @@ export interface BrioSceneState {
  * A scene follows the same lifecycle as `BrioGame`: `preload()` declares its assets and `load()` its initial
  * content. Both run when `BrioGame` first activates the scene (`addScene` / `setScene`); the state right after
  * `load()` is what `restart()` returns to. While active, the scene also takes part in
- * `game.createCheckPoint()`, `game.restoreCheckPoint()`, and `game.restart()`.
+ * `game.createCheckpoint()`, `game.restoreCheckpoint()`, and `game.restart()`.
  *
  * @example
  * ```ts
@@ -76,6 +92,7 @@ export class BrioScene {
     readonly #name: string;
     #world: ECSWorld;
     readonly #timer: BrioTimer = new BrioTimer();
+    readonly #destroyCallbacks = new Set<() => void>();
     readonly #layers = new BrioRegistry<BrioLayer>();
     readonly #objects2D = new Map<string, BrioObject2D>();
     readonly #objects3D = new BrioRegistry<BrioObject3D>();
@@ -425,6 +442,25 @@ export class BrioScene {
     }
 
     /**
+     * Finds this scene's objects, layers and tile maps by name, for restoring a save made in another session.
+     *
+     * @internal Used by `game.saves`.
+     */
+    public persistenceLookup(): WorldLookup {
+        const objects3D = new Map<string, BrioObject3D>();
+        for (const root of this.#objects3D.list) {
+            objects3D.set(root.name, root);
+            root.forEachDescendant((part) => objects3D.set(part.name, part));
+        }
+        return {
+            object2D: (name) => this.#objects2D.get(name),
+            object3D: (name) => objects3D.get(name),
+            layer: (name) => this.#layers.get(name),
+            tileMap: (name) => this.#tileMaps.get(name),
+        };
+    }
+
+    /**
      * Registers a `BrioTileMap` in this scene and draws it in `layerName` (unless one of the scene layers already
      * holds it). Its tiles are part of the scene checkpoints and of `restart()`.
      *
@@ -692,7 +728,8 @@ export class BrioScene {
     }
 
     /**
-     * Advances the scene's `BrioTimer`, cameras, and user `onUpdate` callback by `dt` seconds.
+     * Advances the scene's `BrioTimer`, 2D cameras (follow and shake), and user `onUpdate` callback by `dt`
+     * seconds. Does nothing while the scene is paused or when `dt <= 0`.
      *
      * @param dt Elapsed frame delta time in seconds
      */
@@ -703,6 +740,10 @@ export class BrioScene {
         const cameras = this.#cameras2D.list;
         for (let i = 0; i < cameras.length; i++) {
             cameras[i].update(dt);
+        }
+        const cameras3D = this.#cameras3D.list;
+        for (let i = 0; i < cameras3D.length; i++) {
+            cameras3D[i].update(dt);
         }
         if (this.#onUpdate) {
             this.#onUpdate(this, dt);
@@ -800,9 +841,30 @@ export class BrioScene {
     }
 
     /**
-     * Destroys all entities, timers, and layers in this scene.
+     * Registers a callback run once when this scene is destroyed (`destroy()`, called by `game.removeScene()`), so
+     * registrations made for the scene, such as `game.ui.onRequest(name, handler, { scene })`, end with it.
+     *
+     * @param callback Called on destroy
+     * @returns A function that unregisters the callback
+     * @example
+     * ```ts
+     * scene.onDestroy(game.ui.onNotice("toast", showToast));
+     * ```
+     */
+    public onDestroy(callback: () => void): () => void {
+        this.#destroyCallbacks.add(callback);
+        return () => {
+            this.#destroyCallbacks.delete(callback);
+        };
+    }
+
+    /**
+     * Destroys all entities, timers, and layers in this scene, after running the `onDestroy()` callbacks.
      */
     public destroy(): void {
+        const callbacks = [...this.#destroyCallbacks];
+        this.#destroyCallbacks.clear();
+        for (const callback of callbacks) callback();
         this.#timer.clear();
         for (const obj of this.#objects2D.values()) {
             obj.transform.unbindECS();

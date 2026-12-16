@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { BrioCollision } from "../../src/math/BrioCollision";
+import { must } from "../helpers/fake";
 
 describe("BrioObject2D", () => {
     it("creates a BrioObject2D with sanitized layer and properties", () => {
@@ -34,7 +35,7 @@ describe("BrioObject2D", () => {
             pos: { x: 4, y: 8 },
             size: { x: 40, y: 56 },
         });
-        original.collision!.enabled = false;
+        must(original.collision).enabled = false;
 
         const cloned = BrioObject2D.clone(original);
         expect(cloned).not.toBe(original);

@@ -11,7 +11,7 @@ import {
 const PAGE = "/examples/3d-orbit-gallery/";
 
 function backendType(page: Page) {
-    return page.evaluate(() => window.brioGame!.renderBackend?.backendType);
+    return page.evaluate(() => window.__game().renderBackend?.backendType);
 }
 
 test.describe("3d-orbit-gallery", () => {
@@ -41,6 +41,53 @@ test.describe("3d-orbit-gallery", () => {
         });
     }
 
+    test("captures the golden frame with game.captureFrame()", async ({ page }) => {
+        await openExample(page, PAGE, { frozen: true });
+        await advanceFrames(page, 60);
+        const base64 = await page.evaluate(async () => {
+            const blob = await window.__game().captureFrame();
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            let binary = "";
+            for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+            return { type: blob.type, data: btoa(binary) };
+        });
+        expect(base64.type).toBe("image/png");
+        // Same golden and tolerances as the screenshot of the same step
+        expect(Buffer.from(base64.data, "base64")).toMatchSnapshot("scene-webgl2.png", {
+            maxDiffPixelRatio: 0.02,
+            threshold: 0.05,
+        });
+    });
+
+    test("times frames and draws the 3D debug views", async ({ page }) => {
+        await openExample(page, PAGE, { frozen: true });
+        await advanceFrames(page, 10);
+        const plain = await canvasStats(page);
+        const report = await page.evaluate(() => {
+            const game = window.__game();
+            game.debugging.stats.enabled = true;
+            game.debugging.render.wireframe3D = true;
+            game.debugging.render.showBounds3D = true;
+            for (let i = 0; i < 10; i++) game.step(1 / 60);
+            const profile = game.debugging.profile;
+            return {
+                frames: profile.frames,
+                frame: profile.section("frame"),
+                render: profile.section("render"),
+                drawCalls: game.renderStats.drawCalls3D,
+                triangles: game.renderStats.triangles3D,
+            };
+        });
+        expect(report.frames).toBe(10);
+        // The frozen clock also stops performance.now(), so times may read 0 here
+        expect(report.frame).toBeGreaterThanOrEqual(report.render);
+        expect(report.drawCalls).toBeGreaterThan(0);
+        expect(report.triangles).toBeGreaterThan(0);
+        // Wireframes leave most of the background visible
+        const debug = await canvasStats(page);
+        expect(debug.dominantRatio).toBeGreaterThan(plain.dominantRatio);
+    });
+
     test("renders again after the WebGL context is lost and restored", async ({ page }) => {
         await recordWebGL2Contexts(page);
         await openExample(page, PAGE, { frozen: true });
@@ -52,17 +99,25 @@ test.describe("3d-orbit-gallery", () => {
         // PlatformAdapter probes WebGL2 with a throwaway context (released right away); the backend owns the
         // only live one, sized like the game canvas
         const live = await page.evaluate(() => {
-            const contexts = window.__brioWebGL2Contexts!.filter((gl) => !gl.isContextLost());
-            (window as any).__brioBackendGL = contexts[0];
+            const contexts = window
+                .__must(window.__brioWebGL2Contexts, "window.__brioWebGL2Contexts")
+                .filter((gl) => !gl.isContextLost());
+            window.__brioBackendGL = contexts[0];
             return contexts.map((gl) => gl.canvas.width);
         });
         expect(live).toEqual([960]);
 
         // Keep the extension: getExtension() returns null once the context is lost
         await page.evaluate(() => {
-            const gl: WebGL2RenderingContext = (window as any).__brioBackendGL;
-            const ext = gl.getExtension("WEBGL_lose_context")!;
-            (window as any).__brioLoseContext = ext;
+            const gl: WebGL2RenderingContext = window.__must(
+                window.__brioBackendGL,
+                "window.__brioBackendGL",
+            );
+            const ext = window.__must(
+                gl.getExtension("WEBGL_lose_context"),
+                'gl.getExtension("WEBGL_lose_context")',
+            );
+            window.__brioLoseContext = ext;
             const lost = new Promise((resolve) =>
                 (gl.canvas as HTMLCanvasElement).addEventListener("webglcontextlost", resolve, {
                     once: true,
@@ -71,20 +126,25 @@ test.describe("3d-orbit-gallery", () => {
             ext.loseContext();
             return lost;
         });
-        expect(await page.evaluate(() => (window as any).__brioBackendGL.isContextLost())).toBe(
-            true,
-        );
+        expect(
+            await page.evaluate(() =>
+                window.__must(window.__brioBackendGL, "window.__brioBackendGL").isContextLost(),
+            ),
+        ).toBe(true);
         // While lost, the 3D pass is skipped without throwing
         await advanceFrames(page, 20);
 
         await page.evaluate(() => {
-            const gl: WebGL2RenderingContext = (window as any).__brioBackendGL;
+            const gl: WebGL2RenderingContext = window.__must(
+                window.__brioBackendGL,
+                "window.__brioBackendGL",
+            );
             const restored = new Promise((resolve) =>
                 (gl.canvas as HTMLCanvasElement).addEventListener("webglcontextrestored", resolve, {
                     once: true,
                 }),
             );
-            (window as any).__brioLoseContext.restoreContext();
+            window.__must(window.__brioLoseContext, "window.__brioLoseContext").restoreContext();
             return restored;
         });
         await advanceFrames(page, 20);

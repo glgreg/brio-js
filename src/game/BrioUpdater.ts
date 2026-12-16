@@ -113,22 +113,9 @@ export class BrioUpdater implements UpdaterObjectParam {
      * ```
      */
     public getSprite(spriteName: string): BrioSprite {
-        if (
-            !this.#assets.sprites.has(spriteName) &&
-            !this.#console.loggedErrors.has(`loadError: ${spriteName}`)
-        ) {
-            this.#console.out(
-                "error",
-                `Named sprite asset '${spriteName}' was not found in the preloaded resources, check if you preloaded it correctly and gave it the right name.`,
-            );
-            this.#console.loggedErrors.add(`loadError: ${spriteName}`);
-        }
-
         const spr = this.#assets.sprites.get(spriteName);
-        if (spr !== undefined) {
-            return spr;
-        }
-
+        if (spr !== undefined) return spr;
+        this.#reportMissing("sprite asset", spriteName, "preloaded");
         return BrioSprite.getEmptyInstance();
     }
 
@@ -145,22 +132,9 @@ export class BrioUpdater implements UpdaterObjectParam {
      * ```
      */
     public getAudio(audioName: string): BrioAudio {
-        if (
-            !this.#assets.audios.has(audioName) &&
-            !this.#console.loggedErrors.has(`loadError: ${audioName}`)
-        ) {
-            this.#console.out(
-                "error",
-                `Named audio asset '${audioName}' was not found in the preloaded resources, check if you preloaded it correctly and gave it the right name.`,
-            );
-            this.#console.loggedErrors.add(`loadError: ${audioName}`);
-        }
-
         const aud = this.#assets.audios.get(audioName);
-        if (aud !== undefined) {
-            return aud;
-        }
-
+        if (aud !== undefined) return aud;
+        this.#reportMissing("audio asset", audioName, "preloaded");
         return BrioAudio.getEmptyInstance();
     }
 
@@ -176,18 +150,9 @@ export class BrioUpdater implements UpdaterObjectParam {
      * ```
      */
     public getAtlas(atlasName: string): BrioAtlas | undefined {
-        if (
-            !this.#assets.atlases.has(atlasName) &&
-            !this.#console.loggedErrors.has(`loadError: ${atlasName}`)
-        ) {
-            this.#console.out(
-                "error",
-                `Named atlas asset '${atlasName}' was not found in the preloaded resources, check if you preloaded it correctly and gave it the right name.`,
-            );
-            this.#console.loggedErrors.add(`loadError: ${atlasName}`);
-        }
-
-        return this.#assets.atlases.get(atlasName);
+        const atlas = this.#assets.atlases.get(atlasName);
+        if (atlas === undefined) this.#reportMissing("atlas asset", atlasName, "preloaded");
+        return atlas;
     }
 
     /**
@@ -202,20 +167,9 @@ export class BrioUpdater implements UpdaterObjectParam {
      * ```
      */
     public getObject<T extends BrioObject2D>(gameObjectName: string): T {
-        if (
-            !this.#assets.objects.has(gameObjectName) &&
-            !this.#console.loggedErrors.has(`loadError: ${gameObjectName}`)
-        ) {
-            this.#console.out(
-                "error",
-                `Named game object '${gameObjectName}' was not found in the loaded resources, check if you loaded it correctly and gave it the right name.`,
-            );
-            this.#console.loggedErrors.add(`loadError: ${gameObjectName}`);
-        }
-
         const obj = this.#assets.objects.get(gameObjectName);
         if (obj) return obj as T;
-
+        this.#reportMissing("game object", gameObjectName);
         return BrioObject2D.getEmptyInstance() as T;
     }
 
@@ -232,20 +186,9 @@ export class BrioUpdater implements UpdaterObjectParam {
      * ```
      */
     public getObject3D(gameObjectName: string): BrioObject3D {
-        if (
-            !this.#assets.objects3d.has(gameObjectName) &&
-            !this.#console.loggedErrors.has(`loadError: ${gameObjectName}`)
-        ) {
-            this.#console.out(
-                "error",
-                `Named 3D game object '${gameObjectName}' was not found in the loaded resources, check if you loaded it correctly and gave it the right name.`,
-            );
-            this.#console.loggedErrors.add(`loadError: ${gameObjectName}`);
-        }
-
         const obj = this.#assets.objects3d.get(gameObjectName);
         if (obj) return obj;
-
+        this.#reportMissing("3D game object", gameObjectName);
         return BrioObject3D.getEmptyInstance();
     }
 
@@ -261,22 +204,9 @@ export class BrioUpdater implements UpdaterObjectParam {
      * ```
      */
     public getModel(modelName: string): BrioModel {
-        if (
-            !this.#assets.models.has(modelName) &&
-            !this.#console.loggedErrors.has(`loadError: ${modelName}`)
-        ) {
-            this.#console.out(
-                "error",
-                `Named model asset '${modelName}' was not found in the preloaded resources, check if you preloaded it correctly and gave it the right name.`,
-            );
-            this.#console.loggedErrors.add(`loadError: ${modelName}`);
-        }
-
         const model = this.#assets.models.get(modelName);
-        if (model !== undefined) {
-            return model;
-        }
-
+        if (model !== undefined) return model;
+        this.#reportMissing("model asset", modelName, "preloaded");
         return BrioModel.getEmptyInstance();
     }
 
@@ -332,12 +262,16 @@ export class BrioUpdater implements UpdaterObjectParam {
         return cam;
     }
 
-    #reportMissing(kind: string, name: string): void {
+    /**
+     * Logs a missing asset once per name. Getters look the asset up once and only call this on a miss, so lookups
+     * that game code repeats every frame build no key string and do one `Map` lookup.
+     */
+    #reportMissing(kind: string, name: string, stage: "loaded" | "preloaded" = "loaded"): void {
         const key = `loadError: ${name}`;
         if (this.#console.loggedErrors.has(key)) return;
         this.#console.out(
             "error",
-            `Named ${kind} '${name}' was not found in the loaded resources, check if you loaded it correctly and gave it the right name.`,
+            `Named ${kind} '${name}' was not found in the ${stage} resources, check if you ${stage} it correctly and gave it the right name.`,
         );
         this.#console.loggedErrors.add(key);
     }

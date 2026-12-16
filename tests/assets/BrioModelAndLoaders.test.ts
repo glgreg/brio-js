@@ -7,6 +7,7 @@ import { GLBLoader } from "../../src/assets/loaders/GLBLoader";
 import { GLTFLoader } from "../../src/assets/loaders/GLTFLoader";
 import { BrioGame } from "../../src/game/BrioGame";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
+import { must } from "../helpers/fake";
 
 describe("3D Model Asset Pipeline (OBJLoader, GLBLoader, GLTFLoader, BrioModel)", () => {
     describe("OBJLoader", () => {
@@ -341,7 +342,7 @@ describe("3D Model Asset Pipeline (OBJLoader, GLBLoader, GLTFLoader, BrioModel)"
                     retrievedModel.primaryMesh?.name,
                     retrievedModel.primaryMaterial?.name,
                 );
-                ship.transform.position.set(0, 5, -20);
+                ship.transform.position = { x: 0, y: 5, z: -20 };
                 ship.addCollider3D(
                     "box",
                     "solid",
@@ -361,19 +362,22 @@ describe("3D Model Asset Pipeline (OBJLoader, GLBLoader, GLTFLoader, BrioModel)"
 
             // Verify ECS binding
             expect(loadedShipObj?.entityId).toBeGreaterThanOrEqual(0);
-            expect(game.ecsWorld.isAlive(loadedShipObj!.entityId)).toBe(true);
+            expect(game.ecsWorld.isAlive(must(loadedShipObj).entityId)).toBe(true);
 
             // Test checkpoint persistence with 3D models and objects
-            game.createCheckPoint();
+            game.createCheckpoint();
 
             // Mutate and restore checkpoint: the handle re-adopts the restored slot values
-            loadedShipObj!.transform.position.y = 999;
-            const restored = game.restoreCheckPoint();
+            must(loadedShipObj).transform.position.y = 999;
+            const restored = game.restoreCheckpoint();
             expect(restored).toBe(true);
             expect(game.gameObjects3D.has("obj_player_ship")).toBe(true);
-            expect(loadedShipObj!.transform.position.y).toBe(5);
+            expect(must(loadedShipObj).transform.position.y).toBe(5);
             expect(
-                game.ecsWorld.isAlive(loadedShipObj!.entityId, loadedShipObj!.entityGeneration),
+                game.ecsWorld.isAlive(
+                    must(loadedShipObj).entityId,
+                    must(loadedShipObj).entityGeneration,
+                ),
             ).toBe(true);
 
             // Meshes and materials of preloaded models are registered for the 3D passes

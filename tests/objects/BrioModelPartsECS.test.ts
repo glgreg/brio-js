@@ -5,6 +5,7 @@ import { BrioModel } from "../../src/assets/BrioModel";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { stubCanvasContext } from "../helpers/canvas";
 
 function twoPartModel(): BrioModel {
     return BrioModel.fromData("mod_robot", [
@@ -16,9 +17,7 @@ function twoPartModel(): BrioModel {
 describe("BrioModel parts are registered in the ECS", () => {
     beforeEach(() => {
         vi.restoreAllMocks();
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
     });
 
     it("binds every part to its own slot and restores part transforms from game checkpoints", () => {
@@ -36,9 +35,9 @@ describe("BrioModel parts are registered in the ECS", () => {
         expect(head.transform.isBoundToECS).toBe(true);
 
         head.transform.position = { x: 0, y: 1.5, z: 0 };
-        game.createCheckPoint();
+        game.createCheckpoint();
         head.transform.position = { x: 9, y: 9, z: 9 };
-        game.restoreCheckPoint();
+        game.restoreCheckpoint();
         expect(head.transform.position.y).toBe(1.5);
         expect(head.transform.position.x).toBe(0);
         // Parts stay out of the root registry: the compositor renders them through their root

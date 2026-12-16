@@ -3,6 +3,7 @@ import { ComponentMask, StorageLayoutFlag } from "../../src/ecs/ComponentStorage
 import { ECSWorld } from "../../src/ecs/ECSWorld";
 import { BrioSerializer } from "../../src/storage/BrioSerializer";
 import { AsyncDatabaseStorage, BrioStorage } from "../../src/storage/BrioStorage";
+import { jsonObject } from "../helpers/json";
 
 /** Builds a version 1 snapshot (5-word header, both transform sections) from a current (v3) one. */
 function toVersion1(v3: Uint8Array): Uint8Array {
@@ -75,13 +76,12 @@ describe("BrioSerializer validation before mutation", () => {
         const v3 = BrioSerializer.captureSnapshot(populatedWorld());
         const v2 = toVersion2(v3);
         const v1 = toVersion1(v3);
-        expect(JSON.parse(BrioSerializer.toJSON(v3)).version).toBe(3);
-        expect(JSON.parse(BrioSerializer.toJSON(v2)).version).toBe(2);
-        const parsedV1 = JSON.parse(BrioSerializer.toJSON(v1));
-        expect(parsedV1.version).toBe(1);
-        expect(parsedV1.layout).toBe(
-            StorageLayoutFlag.TRANSFORM_2D | StorageLayoutFlag.TRANSFORM_3D,
-        );
+        expect(jsonObject(BrioSerializer.toJSON(v3)).version).toBe(3);
+        expect(jsonObject(BrioSerializer.toJSON(v2)).version).toBe(2);
+        expect(jsonObject(BrioSerializer.toJSON(v1))).toMatchObject({
+            version: 1,
+            layout: StorageLayoutFlag.TRANSFORM_2D | StorageLayoutFlag.TRANSFORM_3D,
+        });
 
         // fromJSON re-encodes into the current format
         const reencoded = BrioSerializer.fromJSON(BrioSerializer.toJSON(v1));

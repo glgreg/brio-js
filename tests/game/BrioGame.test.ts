@@ -3,9 +3,11 @@ import { BrioGame } from "../../src/game/BrioGame";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { BrioSprite } from "../../src/assets/BrioSprite";
 import { BrioCollision } from "../../src/math/BrioCollision";
+import { fake, must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 function createMockCanvasContext(): CanvasRenderingContext2D {
-    return {
+    return fake<CanvasRenderingContext2D>({
         save: vi.fn(),
         restore: vi.fn(),
         scale: vi.fn(),
@@ -35,7 +37,7 @@ function createMockCanvasContext(): CanvasRenderingContext2D {
         fillStyle: "#000",
         font: "16px monospace",
         textRendering: "auto",
-    } as unknown as CanvasRenderingContext2D;
+    });
 }
 
 describe("BrioGame", () => {
@@ -45,7 +47,7 @@ describe("BrioGame", () => {
     beforeEach(() => {
         container = document.createElement("div");
         mockCtx = createMockCanvasContext();
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(mockCtx as any);
+        stubCanvasContext(() => mockCtx);
     });
 
     it("instantiates and destroys objects without deleting shared BrioSprite assets", () => {
@@ -214,14 +216,14 @@ describe("BrioGame", () => {
         game.update((_updater, dt) => deltas.push(dt));
         await game.ready();
 
-        frames.shift()!(1000); // first frame: dt = 0
-        frames.shift()!(1016); // regular 16 ms frame
-        frames.shift()!(2032); // 1016 ms gap (rAF throttled to ~1 Hz)
+        must(frames.shift())(1000); // first frame: dt = 0
+        must(frames.shift())(1016); // regular 16 ms frame
+        must(frames.shift())(2032); // 1016 ms gap (rAF throttled to ~1 Hz)
         expect(deltas[1]).toBeCloseTo(0.016, 5);
         expect(deltas[2]).toBeCloseTo(0.1, 5);
 
         game.maxDeltaTime = 0;
-        frames.shift()!(3032);
+        must(frames.shift())(3032);
         expect(deltas[3]).toBeCloseTo(1, 5);
         game.pause();
     });

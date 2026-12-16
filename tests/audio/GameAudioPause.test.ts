@@ -4,9 +4,11 @@ import { BrioAudio } from "../../src/assets/BrioAudio";
 import { BrioGame } from "../../src/game/BrioGame";
 import { FakeAudioContext } from "../helpers/fakeWebAudio";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 function ctx(): FakeAudioContext {
-    return BrioAudioMixer.context as unknown as FakeAudioContext;
+    return fake<FakeAudioContext>(BrioAudioMixer.context);
 }
 
 /** Lets fire-and-forget mixer promises settle. */
@@ -89,9 +91,7 @@ describe("BrioGame pause / resume / end and the audio mixer", () => {
                 arrayBuffer: async () => new ArrayBuffer(100),
             })),
         );
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
         frames = [];
         vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
             frames.push(cb as (t: number) => void);

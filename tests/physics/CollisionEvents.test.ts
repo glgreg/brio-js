@@ -3,7 +3,10 @@ import { BrioGame } from "../../src/game/BrioGame";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { BrioCollision } from "../../src/math/BrioCollision";
+import { CollisionEventSystem, CollisionListeners } from "../../src/physics/BrioCollisionEvents";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 function box(name: string, x: number, colliderType: "solid" | "trigger" = "solid"): BrioObject2D {
     const object = new BrioObject2D(name, "", 1);
@@ -23,9 +26,7 @@ describe("collision events", () => {
 
     beforeEach(() => {
         container = document.createElement("div");
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
     });
 
     afterEach(() => {
@@ -94,11 +95,11 @@ describe("collision events", () => {
         const enter = vi.fn();
         const off = a.onCollisionEnter(enter);
 
-        b.collision!.enabled = false;
+        must(b.collision).enabled = false;
         game.step(1 / 60);
         expect(enter).not.toHaveBeenCalled();
 
-        b.collision!.enabled = true;
+        must(b.collision).enabled = true;
         off();
         game.step(1 / 60);
         expect(enter).not.toHaveBeenCalled();
@@ -151,9 +152,7 @@ describe("collision events", () => {
 
 describe("game.instantiate() with 3D prefabs", () => {
     beforeEach(() => {
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
     });
     afterEach(() => vi.restoreAllMocks());
 
@@ -193,5 +192,50 @@ describe("game.instantiate() with 3D prefabs", () => {
             container: document.createElement("div"),
         });
         expect(() => game.instantiate(new BrioObject3D("crate"))).toThrow();
+    });
+});
+
+describe("CollisionEventSystem per-frame entry cache", () => {
+    interface Item {
+        name: string;
+        x: number;
+        collisionListeners: CollisionListeners<Item> | undefined;
+    }
+    const item = (name: string, x: number): Item => ({ name, x, collisionListeners: undefined });
+    const frame = (system: CollisionEventSystem<Item>, items: Item[]): void => {
+        system.begin();
+        for (const i of items) system.add(i);
+        system.update();
+    };
+
+    it("reads listener changes made between frames and skips pairs without listeners", () => {
+        const overlaps = vi.fn((a: Item, b: Item) => Math.abs(a.x - b.x) < 10);
+        const system = new CollisionEventSystem<Item>(overlaps, (o, out) => {
+            out.minX = o.x;
+            out.maxX = o.x + 10;
+            return true;
+        });
+        const a = item("a", 0);
+        const b = item("b", 5);
+
+        frame(system, [a, b]);
+        expect(overlaps).not.toHaveBeenCalled();
+        expect(system.isTouching(a, b)).toBe(false);
+
+        const log: string[] = [];
+        a.collisionListeners = new CollisionListeners<Item>();
+        const off = a.collisionListeners.add("enter", (other, self) =>
+            log.push(`${self.name}>${other.name}`),
+        );
+        frame(system, [b, a]);
+        expect(log).toEqual(["a>b"]);
+        expect(system.isTouching(a, b)).toBe(true);
+        expect(system.isTouching(b, a)).toBe(true);
+
+        off();
+        overlaps.mockClear();
+        frame(system, [a, b]);
+        expect(overlaps).not.toHaveBeenCalled();
+        expect(system.isTouching(a, b)).toBe(false);
     });
 });

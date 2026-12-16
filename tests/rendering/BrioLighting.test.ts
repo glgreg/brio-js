@@ -18,6 +18,8 @@ import { BrioCamera3D } from "../../src/cameras/BrioCamera3D";
 import { Matrix4 } from "../../src/math/index";
 import { createFakeWebGL2, GL } from "../helpers/fakeWebGL2";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { fake, must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
 
 describe("Lighting environment", () => {
     it("reduces lights to linear values with directions pointing toward each light", () => {
@@ -74,8 +76,7 @@ describe("WebGL2Backend lights uniform buffer", () => {
     beforeEach(() => {
         fake = createFakeWebGL2();
         const rec = createRecordingContext();
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((type: string) =>
-            type === "webgl2" ? fake.gl : rec.ctx) as any);
+        stubCanvasContext((type) => (type === "webgl2" ? fake.gl : rec.ctx));
     });
     afterEach(() => vi.restoreAllMocks());
 
@@ -84,10 +85,12 @@ describe("WebGL2Backend lights uniform buffer", () => {
         const backend = new WebGL2Backend();
         await backend.init(surface);
         // BrioLights at binding 0, BrioPass (camera, fog, tone mapping) at binding 1
-        expect(fake.callsOf("bindBufferBase")).toEqual([
-            [GL.UNIFORM_BUFFER, 0, expect.anything()],
-            [GL.UNIFORM_BUFFER, 1, expect.anything()],
+        const bindings = fake.callsOf("bindBufferBase");
+        expect(bindings.map(([target, index]) => [target, index])).toEqual([
+            [GL.UNIFORM_BUFFER, 0],
+            [GL.UNIFORM_BUFFER, 1],
         ]);
+        for (const [, , buffer] of bindings) expect(buffer).toBeDefined();
 
         const env = createLightingEnvironment();
         const lights = [new BrioLight("sun", "directional", { direction: { x: 0, y: 0, z: -1 } })];
@@ -218,15 +221,10 @@ describe("point and spot lights", () => {
 describe("Canvas2DBackend lights", () => {
     it("darkens triangles when the lights get dimmer", async () => {
         const rec = createRecordingContext();
-        const fills: string[] = [];
-        const ctx = rec.ctx as unknown as Record<string, any>;
-        const fill = ctx.fill;
-        ctx.fill = (...args: unknown[]) => {
-            fills.push(ctx.fillStyle);
-            fill(...args);
-        };
         const backend = new Canvas2DBackend();
-        await backend.init({ width: 100, height: 100, getContext: () => rec.ctx } as any);
+        await backend.init(
+            fake<HTMLCanvasElement>({ width: 100, height: 100, getContext: () => rec.ctx }),
+        );
         const vp = Matrix4.multiply(
             Matrix4.create(),
             Matrix4.perspective(Matrix4.create(), 1, 1, 0.1, 100),
@@ -245,7 +243,7 @@ describe("Canvas2DBackend lights", () => {
             new Uint16Array([0, 1, 2]),
         );
         const render = (): string => {
-            fills.length = 0;
+            rec.clear();
             backend.beginFrame({ x: 0, y: 0, width: 1, height: 1 });
             backend.renderMesh3D(
                 plane,
@@ -254,7 +252,7 @@ describe("Canvas2DBackend lights", () => {
                 vp,
             );
             backend.endFrame();
-            return fills[fills.length - 1];
+            return must(rec.styles("fill").at(-1));
         };
 
         backend.setLights(
@@ -278,9 +276,7 @@ describe("Lights in BrioGame and BrioScene", () => {
     afterEach(() => vi.restoreAllMocks());
 
     it("hands each source's lights (or the default rig) to the backend before its 3D pass", async () => {
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-            () => createRecordingContext().ctx as any,
-        );
+        stubCanvasContext(() => createRecordingContext().ctx);
         const game = new BrioGame({
             width: 64,
             height: 64,
@@ -291,8 +287,8 @@ describe("Lights in BrioGame and BrioScene", () => {
         await game.ready();
         // The compositor reuses one environment object, so record its source lights when it is handed over
         const keys: string[] = [];
-        const backend = game.renderBackend!;
-        const original = backend.setLights!.bind(backend);
+        const backend = must(game.renderBackend);
+        const original = must(backend.setLights).bind(backend);
         backend.setLights = (env) => {
             keys.push(env.sources.map((light) => `${light.name}:`).join(""));
             original(env);

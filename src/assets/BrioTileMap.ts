@@ -154,17 +154,17 @@ function collectTiledTileLayers(
  */
 export class BrioTileMap {
     readonly #name: string;
-    readonly #tileWidth: number;
-    readonly #tileHeight: number;
+    readonly #tileWidth: number = 0;
+    readonly #tileHeight: number = 0;
     readonly #tiles: Uint32Array;
-    readonly #rows: number;
-    readonly #columns: number;
+    readonly #rows: number = 0;
+    readonly #columns: number = 0;
     readonly #solidTileIds: Set<number>;
     readonly #position: BrioVec2;
-    readonly #chunkWidth: number;
-    readonly #chunkHeight: number;
-    readonly #chunkColumns: number;
-    readonly #chunkRows: number;
+    readonly #chunkWidth: number = 0;
+    readonly #chunkHeight: number = 0;
+    readonly #chunkColumns: number = 0;
+    readonly #chunkRows: number = 0;
     readonly #chunkVersions: Uint32Array;
     #tileset?: BrioSpriteSheet;
     #visible: boolean = true;
@@ -324,8 +324,9 @@ export class BrioTileMap {
         }
 
         let firstGid = 1;
-        if (Array.isArray(json.tilesets) && json.tilesets.length > 0) {
-            const first = json.tilesets[0];
+        const tilesets: unknown = json.tilesets;
+        if (Array.isArray(tilesets) && tilesets.length > 0) {
+            const first: unknown = tilesets[0];
             if (isRecord(first) && first.firstgid !== undefined) {
                 const gid = first.firstgid;
                 if (typeof gid !== "number" || !Number.isInteger(gid) || gid < 1) {
@@ -340,7 +341,7 @@ export class BrioTileMap {
 
         const tiles = new Uint32Array(width * height);
         for (let i = 0; i < data.length; i++) {
-            const gid = data[i];
+            const gid: unknown = data[i];
             if (typeof gid !== "number" || !Number.isInteger(gid) || gid < 0 || gid > 0xffffffff) {
                 throw new Error(
                     `Tiled map: layer '${layerName}' has an invalid gid at index ${i} (${String(gid)}).`,

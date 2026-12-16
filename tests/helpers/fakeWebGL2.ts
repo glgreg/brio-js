@@ -54,9 +54,10 @@ const CONSTANTS: Record<string, number> = {
     TEXTURE_COMPARE_MODE: 0x884c,
     TEXTURE_COMPARE_FUNC: 0x884d,
     COMPARE_REF_TO_TEXTURE: 0x884e,
-    LEQUAL: 0x0203,
     POLYGON_OFFSET_FILL: 0x8037,
     TEXTURE1: 0x84c1,
+    QUERY_RESULT: 0x8866,
+    QUERY_RESULT_AVAILABLE: 0x8867,
 };
 
 /**
@@ -70,6 +71,8 @@ export function createFakeWebGL2(): {
     calls: RecordedCall[];
     count: (name: string) => number;
     callsOf: (name: string) => unknown[][];
+    /** Replaces what `gl[name]` returns (calls are still recorded). */
+    stub: (name: string, implementation: (...args: unknown[]) => unknown) => void;
     clear: () => void;
 } {
     const calls: RecordedCall[] = [];
@@ -113,6 +116,9 @@ export function createFakeWebGL2(): {
         calls,
         count: (name) => calls.filter((c) => c.name === name).length,
         callsOf: (name) => calls.filter((c) => c.name === name).map((c) => c.args),
+        stub: (name, implementation) => {
+            returns[name] = implementation;
+        },
         clear: () => {
             calls.length = 0;
         },

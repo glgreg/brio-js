@@ -1,12 +1,12 @@
 # Engine Completion Plan
 
-Status: **Design reference and post-TCC backlog** (created 2026-10-31). Findings and evidence: [`ENGINE_COMPLETION_STUDY.md`](../architecture/ENGINE_COMPLETION_STUDY.md).
+Status: **Design reference** (created 2026-10-31). The current plan is [`GAME_LIFECYCLE_PLAN.md`](./GAME_LIFECYCLE_PLAN.md), which cites the work packages below for their design and tracks their status in its section 3. Findings and evidence: [`ENGINE_COMPLETION_STUDY.md`](../architecture/ENGINE_COMPLETION_STUDY.md).
 
-> **Until the TCC presentation on 2026-11-13, follow [`TCC_FINAL_SPRINT.md`](./TCC_FINAL_SPRINT.md).** It overrides the scope, order and priorities below. Use this file for the design of each work package, and apply only the scope the sprint gives it. Status marks in this file are not maintained during the sprint.
+> **This plan is a design reference.** Follow [`GAME_LIFECYCLE_PLAN.md`](./GAME_LIFECYCLE_PLAN.md) for scope, order and status. Use this file for the design of each work package it cites. Status marks in this file are not maintained.
 
 Goal: a usable BrioJS release in 2D and 3D, on the existing architecture: ECS core, OOP public API, zero runtime dependencies.
 
-After the TCC, this file resumes as the source of truth for the remaining work. `docs/ROADMAP.md` stays the public summary, and `TODO.md` stays as history.
+`GAME_LIFECYCLE_PLAN.md` is the source of truth for the remaining work. `docs/ROADMAP.md` stays the public summary, and `TODO.md` stays as history.
 
 ## 1. How to run a session
 
@@ -16,7 +16,7 @@ After the TCC, this file resumes as the source of truth for the remaining work. 
 4. Read the stones listed in the work package with `keystone stone show <id>`. Search the code for every place that relies on a value before changing it.
 5. **Read the study base for the milestone** (table below) before designing anything, and consult the reference source itself instead of working from memory. If `temp/repos` is missing, recreate it (commands in the study, section 1). Use the same commits when a line reference must match.
 6. Implement with tests. A regression gets a test that reproduces it. New GL behavior needs a browser test once WP-02 exists, because the fake WebGL context in `tests/helpers/fakeWebGL2.ts` only asserts calls.
-7. Before finishing: `npm run check`, `keystone stone doctor`, TSDoc on every public symbol, `CHANGELOG.md`, `GLOSSARY.md` for new terms, stones updated, `docs/ROADMAP.md` when a known issue closes. When the package uses or ports a technique from a reference, record it in the local [`docs/tcc/PROCEDENCIA.md`](../tcc/PROCEDENCIA.md) as well as in `THIRD_PARTY_NOTICES.md`.
+7. Before finishing: `npm run check`, `keystone stone doctor`, TSDoc on every public symbol, `CHANGELOG.md`, `GLOSSARY.md` for new terms, stones updated, `docs/ROADMAP.md` when a known issue closes. When the package uses or ports a technique from a reference, record it in `THIRD_PARTY_NOTICES.md`.
 8. Mark `[x]` here in the same pull request. Note anything cut under the work package.
 9. Keep a pull request to one work package. Commit format: `<type>(<scope>): summary`, English, no AI attribution (`CLAUDE.md`).
 
@@ -46,22 +46,12 @@ Rules that apply to every work package:
 - **Third-party code**: follow ADR 0007 once WP-01 lands. Until then follow study section 7. Unity, Unreal and NVIDIA are concept-only.
 
 Status marks: `[ ]` pending, `[~]` in progress, `[x]` done, `[-]` cut with a reason.
-Sizes are rough: **S** fits one session, **M** one or two, **L** three or more. Dates up to the TCC presentation live in the sprint.
-Priorities: **must** is needed by a demo, **should** improves the demos and can be cut, **post** is after the TCC.
+Sizes are rough: **S** fits one session, **M** one or two, **L** three or more.
+Priorities, kept from the original scope: **must** was needed by a demo, **should** improved the demos and could be cut, **post** was deferred. The current plan sets its own priorities.
 
-## 2. TCC definition of done
+## 2. Original scope
 
-Three demos, in `examples/`, built only with the public API, with original or properly licensed assets:
-
-| Demo | Must show |
-| --- | --- |
-| **2D platformer** | Tile map from Tiled JSON, animated sprites through a state machine, parent-child objects, parallax, particles, text and HUD, a custom sprite shader, sound, scene changes with a loading screen, save and load through file and IndexedDB. 2D lights if WP-39 is done |
-| **3D third-person** | Skinned GLB character with blended animation, PBR with normal maps, point and spot lights, cascaded shadows, tone mapping, bloom and FXAA, orbit or third-person camera, additive scene loading, a custom shader loaded from a `.glsl` file, save and load. IBL if WP-19 is done |
-| **Hybrid and shader lab** | 3D world with 2D HUD and minimap through a render target; a live shader editor that recompiles at runtime and reports errors without breaking the frame; a stats overlay |
-
-A technical comparison (WP-52) can support the text: BrioJS against three.js on matching scenes, in frame time, draw calls, memory and bundle size. User tests were cut on 2026-10-31 for lack of time (WP-54).
-
-The maintainers have freedom to change the TCC scope, so 2D and 3D on WebGL2 are in.
+The first scope of this plan, three demos for the academic presentation of 2026-11-13, is kept on the `tcc` branch. The current scope and order are in [`GAME_LIFECYCLE_PLAN.md`](./GAME_LIFECYCLE_PLAN.md). User tests were cut on 2026-10-31 (WP-54).
 
 ## 3. Decisions taken
 
@@ -69,7 +59,7 @@ Each one has its rationale in the study. Change them here before work starts on 
 
 | # | Decision | Section |
 | --- | --- | --- |
-| 1 | **Confirmed.** Focus on WebGL2 to deliver the TCC. It is the only GPU backend until then. WebGPU, WebGL1 and Workers are post-TCC. The contract stays open for them | 4.1, 8 |
+| 1 | **Confirmed.** Focus on WebGL2. WebGPU comes after the shared layer (`GAME_LIFECYCLE_PLAN.md`, L8); WebGL1 is not planned (ADR 0001, decision DL-03); Workers are deferred. The contract stays open for them | 4.1, 8 |
 | 2 | Canvas2D stays as fallback. It does not reach feature parity, and each feature documents what it does there | 7 here |
 | 3 | **Confirmed.** No archetypes or chunks. Slot-based SoA stays, plus command buffers, ordered systems and dense index lists | 4.15 |
 | 4 | **Confirmed.** Bones are indices in a pose pool, not entities or objects | 5 |
@@ -85,9 +75,9 @@ Each one has its rationale in the study. Change them here before work starts on 
 | 12 | Scene load exposes progress and an activation hold, shaped like Unity's `AsyncOperation` | 4.5 |
 | 13 | Saves are versioned slots with migrators. Export uses `showSaveFilePicker` when present, otherwise a Blob download. No encryption, because a key in a web client protects nothing | 4.7 |
 | 14 | PCF cascaded shadows by default; PCSS optional; VSM not adopted | 4.2 |
-| 15 | Text is rasterized through Canvas2D into an atlas. MSDF is post-TCC | 4.10 |
-| 16 | UI is canvas-based, not DOM | 4.11 |
-| 17 | Draco, meshopt and KTX2 decoders stay out of core, as optional plugins after the TCC, to respect ADR 0001 | 4.9 |
+| 15 | Text is rasterized through Canvas2D into an atlas. MSDF is deferred | 4.10 |
+| 16 | UI is canvas-based, not DOM. **Superseded on 2026-11-16 by [ADR 0008](../adr/0008-two-tier-interface-and-react-package.md)**: canvas widgets and DOM roots over one contract | 4.11 |
+| 17 | Draco, meshopt and KTX2 decoders stay out of core, as optional plugins, to respect ADR 0001 | 4.9 |
 
 ## 4. Order of work
 
@@ -164,7 +154,7 @@ must, M. Fixes D-01, D-12. Stones: `objects`, `cameras`, `rendering`, `math`.
 
 Accept: parent move, rotate and scale tests through the recording context; `worldToScreen` still replays the compositor exactly; 2D culling stays on when rotated.
 
-#### WP-04 glTF accessor completeness `[ ]`
+#### WP-04 glTF accessor completeness `[x]`
 
 must, S. Fixes D-02. Stone: `assets`.
 
@@ -188,7 +178,7 @@ Accept: each item has a regression test.
 
 ### M2 Render core
 
-#### WP-07 Asset ids in the visual buffer `[ ]`
+#### WP-07 Asset ids in the visual buffer `[x]`
 
 must, M. Stones: `ecs`, `objects`, `assets`, `rendering`.
 
@@ -208,7 +198,7 @@ must, M. Stones: `ecs`, `objects`.
 
 Accept: benchmark shows lower cost at 4,000 objects than recursive getters, measured in WP-02; existing transform tests pass.
 
-#### WP-09 Systems and deferred structural changes `[ ]`
+#### WP-09 Systems and deferred structural changes `[x]`
 
 should, S. Stones: `ecs`, `game`, `scenes`.
 
@@ -499,7 +489,7 @@ must, M. Depends on WP-21, WP-35. Stone: `shaders`.
 
 - `canvas` domain with Godot's built-ins: `UV, COLOR, TEXTURE, SCREEN_UV, NORMAL_MAP, TIME`, optional `light()`.
 - The 2D API matches the 3D one: `object.material = "mat_outline"`, with `BrioObject2D` referencing a material by name, and `game.preload` loading the `.glsl` file. A batch breaks on shader change.
-- `examples/shader-lab`: an editor, live recompile, error list with line links, and parameter sliders generated from uniforms and annotations. The `showcase` playground on the `tcc` branch already integrates Monaco, so check it before writing a new editor.
+- `examples/shader-lab`: an editor, live recompile, error list with line links, and parameter sliders generated from uniforms and annotations. The `showcase/` playground already integrates Monaco, so check it before writing a new editor.
 
 Accept: the lab survives invalid input, shows the correct line, and keeps drawing the last good program.
 
@@ -574,7 +564,7 @@ should, M. Depends on WP-26. Stone: `animation`.
 
 Accept: Khronos `AnimatedMorphCube` golden test.
 
-#### WP-29 Tweens and sprite animator `[ ]`
+#### WP-29 Tweens and sprite animator `[x]`
 
 must, S. Fixes D-13. Stones: `animation`, `assets`, `scenes`.
 
@@ -631,7 +621,7 @@ should, S. Depends on WP-31, later WP-42 for shader wipes. Stones: `scenes`, `re
 
 Accept: input is blocked during a transition by option; time is measured with `game.step`.
 
-#### WP-33 Storage v2 `[ ]`
+#### WP-33 Storage v2 `[x]`
 
 must, M. Fixes D-15, D-16. Stone: `storage`.
 
@@ -717,7 +707,7 @@ must, M. Fixes D-11. Depends on WP-35. Stones: `assets`, `rendering`.
 - Chunks of 16 by 16 tiles, default as in Godot. Each chunk caches a vertex buffer on GPU, or an offscreen canvas on Canvas2D. Only visible chunks draw.
 - `"chunk"` mode: fast, no interleaving. `"sorted"` mode: for y-sort with characters. Same trade-off as Unity's Chunk vs Individual.
 - `setTile` invalidates one chunk. Layers, animated tiles and parallax. Merged colliders stay.
-- `BrioTileMap.fromTiled(json)`: layers, tilesets, objects, flips. LDtk is post-TCC.
+- `BrioTileMap.fromTiled(json)`: layers, tilesets, objects, flips. LDtk is deferred.
 - Replace the `"static"` cache rule for large maps: a static layer scrolled by the camera no longer redraws its contents.
 
 Accept: a 500 by 500 map scrolls with draw cost tied to the screen, not map size; test with a Tiled fixture.
@@ -728,7 +718,7 @@ should, M. Depends on WP-35, WP-23. Stones: `rendering`, `objects`.
 
 - `BrioLight2D`: point, global, with `color`, `energy`, `height`, `range`, `layerMask`, blend `add`, `sub`, `mix`, per `godot: scene/2d/light_2d.h`.
 - Normal maps on sprites: `BrioSprite.normalMap`, with lighting in the canvas domain. Fixed capacity per batch.
-- Hard shadows through `BrioLightOccluder2D` are post-TCC.
+- Hard shadows through `BrioLightOccluder2D` are deferred.
 - Canvas2D: global light as a tint; others ignored with a warning.
 
 Accept: golden test with a normal-mapped sprite.
@@ -739,7 +729,7 @@ must, M. Depends on WP-35; 3D part needs WP-14. Stone: new `particles`.
 
 - `BrioParticleEmitter2D` and `3D`: SoA buffers (`position`, `velocity`, `life`, `size`, `color`, ...). Pooled, with no per-particle objects. Simulated on the CPU in a system, using `game.random` for replays.
 - Settings: rate, burst, lifetime, speed, angle, gravity, size and color over life curves, world or local space, blend mode.
-- Draws through the batcher in 2D, instancing in 3D. Canvas2D 2D path with a lower limit. GPU simulation is post-TCC.
+- Draws through the batcher in 2D, instancing in 3D. Canvas2D 2D path with a lower limit. GPU simulation is deferred.
 
 Accept: 10,000 particles at target frame time on the benchmark machine; no allocation once running.
 
@@ -762,7 +752,7 @@ Accept: pause menu and HUD built in the demos; keyboard-only navigation works.
 must, M. Depends on WP-11, WP-18. Stones: `rendering`, `shaders`.
 
 - `camera.effects = [new BrioBloom(), new BrioFXAA()]` or `game.postProcess`. Chain over shared render targets, and resize automatically. Port structure from `three: EffectComposer`, `OutputPass`.
-- Effects: FXAA after tone mapping, as NVIDIA requires perceptual input; bloom (`UnrealBloomPass` as reference); LUT; vignette; pixelate; custom `screen` domain shader. SSAO is post-TCC.
+- Effects: FXAA after tone mapping, as NVIDIA requires perceptual input; bloom (`UnrealBloomPass` as reference); LUT; vignette; pixelate; custom `screen` domain shader. SSAO is deferred.
 - `invalidateFramebuffer` on attachments no longer needed (MDN).
 - Before reusing the FXAA shader from three, check the terms of its upstream port, or write the pass from the paper.
 - Canvas2D: effects are skipped, warning once. CSS `filter` is not used.
@@ -811,7 +801,7 @@ should, L. Fixes D-21. Stones: `physics`, `ecs`, `math`, `objects`.
 - Events: `onTriggerEnter`, `onTriggerStay`, `onTriggerExit`, `onCollision`, using a persistent pair set. No allocation per pair after warm-up. Broad phase stops building string keys per frame: numeric hash.
 - `BrioPhysics.raycast2D`, `raycast3D`, and overlap queries.
 - 3D resolution for box and sphere. Character controller: move-and-slide against static colliders, like Godot's `character_body_3d`, in 2D and 3D, with slope and step limits.
-- Mesh colliders and joints are post-TCC. Rename `SpatialOctree3D` with a deprecated alias.
+- Mesh colliders and joints are deferred. Rename `SpatialOctree3D` with a deprecated alias.
 
 Accept: determinism test through snapshots; a platformer controller works in the 2D demo without game-side resolution.
 
@@ -831,7 +821,7 @@ Accept: fake Web Audio tests in `tests/helpers/fakeWebAudio.ts`.
 should, M. Stones: `game`, `rendering`.
 
 - `game.debugging.stats`: overlay with frame time, draw calls, triangles, programs, memory, culled counts, per-system time.
-- `game.captureFrame(): Promise<Blob>`, for test and TCC figures, with asynchronous readback (`fenceSync`, per MDN) where needed.
+- `game.captureFrame(): Promise<Blob>`, for tests and documentation figures, with asynchronous readback (`fenceSync`, per MDN) where needed.
 - Wireframe, bounds, normals, skeleton, shadow atlas, cascade views.
 - GPU timer through `EXT_disjoint_timer_query_webgl2` when present.
 
@@ -863,9 +853,9 @@ must, M. Depends on WP-02, WP-50.
 
 - Identical scenes in BrioJS and three.js, using the three.js version at the pinned commit: 10,000 static meshes, 200 skinned characters, 10,000 sprites where comparable, one PBR scene.
 - Metrics: frame CPU time, draw calls, JS heap growth, GC pauses, bundle minified and gzipped, load time.
-- Multiple runs, median and spread, machines listed. Publish scripts in `benchmarks/`, so the TCC result is reproducible. Report where three.js wins.
+- Multiple runs, median and spread, machines listed. Publish scripts in `benchmarks/`, so the results are reproducible. Report where three.js wins.
 
-Accept: a table and method section ready for the TCC text.
+Accept: a table and method section ready for publication.
 
 #### WP-53 Release `[ ]`
 
@@ -880,11 +870,11 @@ Accept: a new user can follow the README to a running 2D and 3D scene.
 
 #### WP-54 User test support `[-]`
 
-Cut on 2026-10-31: the tests are not planned, for lack of time. If they return after the TCC, the engine work would be a getting-started path, readable beginner errors, optional local task timing with no personal data, and a run on school lab hardware on WebGL2 and on `?backend=canvas2d`.
+Cut on 2026-10-31: the tests are not planned, for lack of time. If they return, the engine work would be a getting-started path, readable beginner errors, optional local task timing with no personal data, and a run on school lab hardware on WebGL2 and on `?backend=canvas2d`.
 
-### Post-TCC backlog
+### Deferred backlog
 
-Not started until the demos ship. Each becomes a work package when picked.
+Not started yet. Each becomes a work package when picked.
 
 | Item | Reference |
 | --- | --- |
@@ -923,6 +913,7 @@ Target state. Update when reality differs. `game.renderBackend.capabilities` exp
 | Morph targets | GPU | No |
 | Custom shaders | Yes | `fallback` material |
 | Instancing | Yes | Expanded to single draws |
+| DOM roots (`game.ui.mount`) | Above the canvas only; not in `captureFrame()`, post-processing, render targets or golden frames; host fonts; absent headless and in workers | Same |
 
 ## 8. New stones and glossary terms
 
@@ -936,7 +927,7 @@ Create when the first package touches them, with `keystone stone create`, and li
 
 | Risk | Mitigation |
 | --- | --- |
-| Scope is large: 53 active packages | The TCC sprint narrows it for 2026-11-13. After that, the minimum path in section 4 still ends in working demos. Cut from the should list first |
+| Scope is large: 53 active packages | `GAME_LIFECYCLE_PLAN.md` orders it in layers. Cut from the should list first |
 | WP-11 breaks existing behavior | Golden tests from WP-02 come first. No feature work on the old contract |
 | Text, shadows and PBR need visual checks that a fake GL cannot make | Browser rig required before M3 |
 | Bundle size grows | Budget enforced at WP-53, optional features behind dynamic import |

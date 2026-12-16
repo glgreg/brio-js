@@ -1,31 +1,39 @@
 # BrioJS Roadmap and Known Issues
 
 This page tracks what is known to be broken or limited in the current release and what is planned next. The
-current work is [`docs/plans/TCC_FINAL_SPRINT.md`](./plans/TCC_FINAL_SPRINT.md). The design reference and post-TCC
-backlog is [`docs/plans/ENGINE_COMPLETION_PLAN.md`](./plans/ENGINE_COMPLETION_PLAN.md), with its evidence in
+current plan is [`docs/plans/GAME_LIFECYCLE_PLAN.md`](./plans/GAME_LIFECYCLE_PLAN.md) (adopted 2026-11-16): the work
+needed for complete 2D and 3D games (render core, skeletal animation and rigging, level of detail, WebGPU, upscaling,
+particles, interface in two tiers with a React package, positional audio, physics). Its evidence is in
+[`GAME_LIFECYCLE_STUDY.md`](./architecture/GAME_LIFECYCLE_STUDY.md) and
+[`RENDER_QUALITY_AND_WEBGPU_STUDY.md`](./architecture/RENDER_QUALITY_AND_WEBGPU_STUDY.md), and
+[`MCP_PACKAGE_PLAN.md`](./plans/MCP_PACKAGE_PLAN.md) plans the `@brio-js/mcp` package, and
+[`XR_STUDY_PLAN.md`](./plans/XR_STUDY_PLAN.md) plans the study of WebXR as a separate `@brio-js/xr` package. The design of the earlier work
+packages it cites is in [`docs/plans/ENGINE_COMPLETION_PLAN.md`](./plans/ENGINE_COMPLETION_PLAN.md), with its evidence in
 [`ENGINE_COMPLETION_STUDY.md`](./architecture/ENGINE_COMPLETION_STUDY.md). The older
-engineering checklist (in Portuguese) lives in [`TODO.md`](../TODO.md); architecture decisions are in
+engineering checklist lives in [`TODO.md`](../TODO.md); architecture decisions are in
 [`docs/adr/`](./adr/).
 
-Last updated: 2026-11-04 (v0.2.0).
+The "Planned next" and "Later" lists below predate the current plan; the plan's order of work replaces them until
+the maintainers choose the scope of the next version. Items merged into `develop` after a release are listed under
+"Done on `develop`".
+
+Last updated: 2026-12-16 (v0.3.0).
 
 ## Known issues
 
-| Area                 | Issue                                                                                                                                                                                                                                | Workaround                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| Input                | Gamepad buttons pressed and released between two polls are missed (the Gamepad API has no button events); polls latch edges until the end of the frame.                                                                              | Use `isDown()` for gamepad actions that must not be missed.                                                |
-| Input                | A touch shorter than one frame is lost by `BrioInputMap` touch bindings, and there are no on-screen virtual buttons yet.                                                                                                             | Read `game.touch` directly for taps.                                                                       |
-| Physics              | Collision events report contacts but do not separate solid objects, and there is no contact solver between two moving bodies or for 3D.                                                                                              | Call `BrioCollision.resolveCollision()` (and `BrioRigidBody.applyCollisionResponse()`) in `fixedUpdate()`. |
-| Audio                | Without Web Audio, the `HTMLAudioElement` fallback keeps playing while the game is paused.                                                                                                                                           | Pause the `BrioAudio` instances yourself in that environment.                                              |
-| Save states          | Persisted snapshots (`createSnapshot()` bytes, `BrioSerializer`) hold ECS data only; sprite, flip, hierarchy, colliders and text are restored by in-memory checkpoints, not from stored bytes.                                       | Store that state yourself next to the snapshot, or rebuild the scene and restore the snapshot onto it.     |
-| Canvas2D 3D fallback | Triangles are depth-sorted by centroid (Painter's Algorithm, no z-buffer), so large triangles such as a 2-triangle ground plane can cover objects standing on them.                                                                  | Subdivide large surfaces: `BrioMesh.createPlane(name, w, d, segments)`. GPU backends are not affected.     |
-| Canvas2D 3D fallback | No texture sampling: textured materials render with their base color.                                                                                                                                                                | Use the WebGL2 backend (the default where available).                                                      |
-| Tile maps            | Flipped, rotated and animated tiles, isometric/hexagonal maps, infinite maps, compressed Tiled data and `.tmx` files are not supported; only the first tileset's `firstgid` is applied.                                              | Export orthogonal maps as JSON with CSV layers and a single tileset.                                       |
-| Text                 | `BrioText` uses the fonts the page provides; a web font that has not loaded yet is measured with the fallback font.                                                                                                                  | Await `document.fonts.load()` before `game.load()`.                                                        |
-| Scenes               | `game.setScene()` for a scene with `preload()` / `load()` completes asynchronously.                                                                                                                                                  | `await game.ready()` before touching the scene content.                                                    |
-| Packaging            | ESM only: `require("@brio-js/core")` from CommonJS fails.                                                                                                                                                                            | Use `import` (or `await import("@brio-js/core")` from CommonJS).                                           |
-| Bundle size          | The 3D backends and model loaders are split out, but `BrioGame` still references the 3D object, camera and math classes, so a 2D-only game bundles about 164 kB minified (48 kB gzip; the backends and loaders add 29 kB on demand). | None yet; see "Before 1.0".                                                                                |
-| glTF                 | Skinned meshes render in their bind pose; animations are ignored.                                                                                                                                                                    | Bake animations or use static meshes.                                                                      |
+| Area                 | Issue                                                                                                                                                                                                                                | Workaround                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Input                | Gamepad buttons pressed and released between two polls are missed (the Gamepad API has no button events); polls latch edges until the end of the frame.                                                                              | Use `isDown()` for gamepad actions that must not be missed.                                                                                 |
+| Physics              | Rigid bodies (`object.body`) are separated by one pass per fixed step, not an iterative solver: stacks of bodies jitter and fast bodies can pass through thin colliders. Objects without a body are not separated.                   | Use a smaller `game.fixedTimestep` for fast bodies; for objects without a body, call `BrioCollision.resolveCollision()` in `fixedUpdate()`. |
+| Save states          | `game.saves` restores a save after a reload by matching objects by name; objects created only at run time come back as plain `BrioObject2D` / `BrioObject3D`.                                                                        | Register such objects from `load()`, or recreate them from the `warnings` of `load()`.                                                      |
+| Canvas2D 3D fallback | Triangles are depth-sorted by centroid (Painter's Algorithm, no z-buffer), so large triangles such as a 2-triangle ground plane can cover objects standing on them.                                                                  | Subdivide large surfaces: `BrioMesh.createPlane(name, w, d, segments)`. GPU backends are not affected.                                      |
+| Canvas2D 3D fallback | No texture sampling: textured materials render with their base color.                                                                                                                                                                | Use the WebGL2 backend (the default where available).                                                                                       |
+| Tile maps            | Flipped, rotated and animated tiles, isometric/hexagonal maps, infinite maps, compressed Tiled data and `.tmx` files are not supported; only the first tileset's `firstgid` is applied.                                              | Export orthogonal maps as JSON with CSV layers and a single tileset.                                                                        |
+| Text                 | `BrioText` uses the fonts the page provides; a web font that has not loaded yet is measured with the fallback font.                                                                                                                  | Await `document.fonts.load()` before `game.load()`.                                                                                         |
+| Scenes               | `game.setScene()` for a scene with `preload()` / `load()` completes asynchronously.                                                                                                                                                  | `await game.ready()` before touching the scene content.                                                                                     |
+| Packaging            | ESM only: `require("@brio-js/core")` from CommonJS fails.                                                                                                                                                                            | Use `import` (or `await import("@brio-js/core")` from CommonJS).                                                                            |
+| Bundle size          | The 3D backends and model loaders are split out, but `BrioGame` still references the 3D object, camera and math classes, so a 2D-only game bundles about 164 kB minified (48 kB gzip; the backends and loaders add 29 kB on demand). | None yet; see "Before 1.0".                                                                                                                 |
+| glTF                 | Skinned meshes render in their bind pose; animations are ignored.                                                                                                                                                                    | Bake animations or use static meshes.                                                                                                       |
 
 ## Before 1.0
 
@@ -37,31 +45,59 @@ Last updated: 2026-11-04 (v0.2.0).
   `@experimental`, or moved to a subpath export (for example `@brio-js/core/internals`). The same review decides
   whether `BrioGame` gets typed asset and object names (generics) and whether 2D games can drop the remaining 3D
   classes from their bundle (a `@brio-js/core/3d` subpath or an injected 3D module).
-- **Persisted save games**: a save format that stores the state checkpoints keep in memory (sprites, hierarchy,
-  colliders, text) next to the ECS snapshot, with the same compatibility contract as snapshot format v3.
 - **Visual regression for every example in Firefox and WebKit in CI** (they run opt-in today).
 
-## Planned for v0.3
+## Planned next
 
 - **WebGPU backend** with hand-written WGSL variants, `createRenderPipelineAsync` pipeline cache, and per-frequency
   bind groups, sharing a `GpuResourceCache` with WebGL2 (plan in
   [`RENDERING_STUDY_THREEJS.md`](./architecture/RENDERING_STUDY_THREEJS.md)).
 - **UI widgets** on the `"ui"` layer (buttons, panels, bars) with keyboard/gamepad focus, built on `BrioText`.
-- **Ready-made camera controllers** (orbit, first-person with Pointer Lock) and engine-level 3D picking.
-- **Point and spot lights** with range and decay.
-- **Unified render stats** across backends (draw calls, triangles, programs, GPU memory).
-- **Particles** (2D first) and **tweens** (`BrioTween`).
+- **Unified render stats** across backends (programs and GPU memory; 3D draw calls and triangles are in
+  `game.renderStats` on `develop`).
+- **Particles** (2D first).
 
 ## Later
 
-- PBR materials (metallic-roughness), image-based lighting, shadow maps, tone mapping, and GPU sprite batching.
-- glTF skinning and animation (`BrioAnimator3D`), tweens, and animation state machines.
-- 3D physics: collision resolution, rigid bodies, character controller, raycasts.
-- Positional audio (`PannerNode`) bound to `BrioCamera3D` / `BrioCamera2D`.
-- Particles, dialogue boxes, scene transitions.
+- Image-based lighting, cascaded shadow maps and shadows from point and spot lights, and GPU sprite batching.
+- glTF skinning and animation (`BrioAnimator3D`) and animation state machines.
+- Mesh colliders and joints (P-04).
+- Particles and scene transitions.
 - Declarative scene documents (`BrioSceneDocument`) and the MCP server for agentic game authoring
   ([ADR-0006](./adr/0006-mcp-agentic-game-authoring.md)).
-- Networking, PWA packaging, and WebXR.
+- Networking and PWA packaging.
+- WebXR (virtual and mixed reality): under study, see [`XR_STUDY_PLAN.md`](./plans/XR_STUDY_PLAN.md).
+
+## Done on `develop` (unreleased)
+
+Nothing yet: the details of each change go under `[Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md).
+
+## Done in v0.3.0
+
+The details are under `[0.3.0]` in [`CHANGELOG.md`](../CHANGELOG.md).
+
+- 3D look: point and spot lights, metallic-roughness (`"standard"`) shading with emissive materials, directional
+  shadow maps, tone mapping, exposure and fog per camera, custom GLSL hooks (`BrioShader`), texture filter and wrap
+  modes, and a visible error material for shaders that fail to compile.
+- Animation and logic: `BrioTween` with `BrioEasing`, per-object sprite clips (`BrioSpriteAnimator`), systems with
+  frame phases (`game.systems`), a command buffer for structural ECS changes, and an error boundary in the frame loop.
+- Audio: positional 2D and 3D sound (`game.audio.playAt()` / `playOn()`), music with crossfades and loop regions
+  (`game.music`), ducking, custom buses and a voice budget with virtual voices.
+- Interface: state stores, requests and notices (`game.state`, `game.ui`), DOM roots over the canvas, touch controls
+  (`BrioVirtualStick`, `BrioVirtualButton`), and a dialogue runner with text reveal (`BrioDialogue`,
+  `BrioTextReveal`), shown by the new `2d-visual-novel` example.
+- Storage v2: per-game namespaces, OPFS files, file export and import, batched IndexedDB access and quota handling.
+- Tools: input injection, recording and replay, a profiler with a stats overlay, 3D wireframe and bounds views, frame
+  capture on every backend, and scripted benchmarks (`npm run bench`).
+- glTF: correct accessor decoding (signed, normalized, sparse), `KHR_mesh_quantization`, extension decoders
+  through `BrioModel.registerExtension()`, and the scene tree (nodes and hierarchy) with load limits.
+- Physics: rigid bodies simulated in the ECS fixed phase (`object.body`), queries (`game.physics` raycasts, overlaps
+  and shape casts, `game.pick`) and character bodies (`BrioCharacterBody2D` / `BrioCharacterBody3D`).
+- Cameras: orbit, first-person and third-person controllers, 3D follow and shake.
+- Saves: `game.saves` with slots, migrators, `.briosave` files and restore after a reload.
+- Rendering core: a shared render list with packed sort keys.
+- Quality: `BrioConsole` diagnostics, prefixed public names with deprecated aliases, and a type gate that rejects
+  `any` and checker bypasses in the engine, tests, end-to-end specs and showcase.
 
 ## Done in v0.2.0
 

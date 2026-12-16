@@ -12,11 +12,11 @@ describe("BrioCamera2D follow convergence", () => {
         cam.follow(target, 0.12);
 
         for (let i = 0; i < 200; i++) cam.update(1 / 60);
-        const settled = { x: cam.pos.x, y: cam.pos.y };
+        const settled = { x: cam.position.x, y: cam.position.y };
         cam.update(1 / 60);
 
-        expect(cam.pos.x).toBe(settled.x);
-        expect(cam.pos.y).toBe(settled.y);
+        expect(cam.position.x).toBe(settled.x);
+        expect(cam.position.y).toBe(settled.y);
         expect(settled.x).toBeCloseTo(900 + 16 - 320, 6);
         expect(settled.y).toBeCloseTo(600 + 16 - 180, 6);
     });
@@ -29,7 +29,7 @@ describe("BrioCamera2D follow is framerate independent", () => {
         const cam = new BrioCamera2D("cam", { x: 0, y: 0 }, { x: 100, y: 100 });
         cam.follow(target, 0.05);
         for (let i = 0; i < hz; i++) cam.update(1 / hz);
-        return cam.pos.x;
+        return cam.position.x;
     }
 
     it("covers the same distance per second at 30, 60, 144 and 240 Hz", () => {
@@ -46,9 +46,9 @@ describe("BrioCamera2D follow is framerate independent", () => {
         const cam = new BrioCamera2D("cam", { x: 0, y: 0 }, { x: 100, y: 100 });
         cam.follow(target, 0.2);
         cam.update(0);
-        expect(cam.pos.x).toBe(0);
+        expect(cam.position.x).toBe(0);
         cam.follow(target, 1);
         cam.update(0);
-        expect(cam.pos.x).toBe(500 - 50);
+        expect(cam.position.x).toBe(500 - 50);
     });
 });

@@ -1,3 +1,5 @@
+import { TransformHierarchy3D } from "./TransformHierarchy3D";
+
 /**
  * Bitmask flags identifying component types attached to an entity in `ECSWorld`.
  *
@@ -42,6 +44,38 @@ export const COLLIDER_STRIDE = 8;
 /** Number of `Float32` elements per entity in the rigid-body physics buffer. */
 export const RIGIDBODY_STRIDE = 10;
 
+/** Index inside an entity's `rigidBody` stride of the linear velocity (3 floats). */
+export const RIGIDBODY_VELOCITY_OFFSET = 0;
+
+/** Index inside an entity's `rigidBody` stride of the acceleration accumulator (3 floats). */
+export const RIGIDBODY_ACCELERATION_OFFSET = 3;
+
+/** Index inside an entity's `rigidBody` stride of the mass (`1` in a fresh slot). */
+export const RIGIDBODY_MASS_OFFSET = 6;
+
+/** Index inside an entity's `rigidBody` stride of the friction (linear damping per second). */
+export const RIGIDBODY_FRICTION_OFFSET = 7;
+
+/** Index inside an entity's `rigidBody` stride of the restitution. */
+export const RIGIDBODY_RESTITUTION_OFFSET = 8;
+
+/** Index inside an entity's `rigidBody` stride of the `RigidBodyFlag` bits. */
+export const RIGIDBODY_FLAGS_OFFSET = 9;
+
+/**
+ * Bits stored at `RIGIDBODY_FLAGS_OFFSET` of a `rigidBody` slot.
+ *
+ * @example
+ * ```ts
+ * const isStatic = (storage.rigidBody[base + RIGIDBODY_FLAGS_OFFSET] & RigidBodyFlag.STATIC) !== 0;
+ * ```
+ */
+export enum RigidBodyFlag {
+    NONE = 0,
+    /** The body does not move under forces, impulses or contacts. */
+    STATIC = 1 << 0,
+}
+
 /** Number of `Uint32` elements per entity in the visual metadata buffer. */
 export const VISUAL_STRIDE = 4;
 
@@ -50,6 +84,55 @@ export const VISUAL_STRIDE = 4;
  * Bound `BrioTransform2D` / `BrioTransform3D` read and write `visibility` here, so snapshots capture it.
  */
 export const VISUAL_VISIBILITY_OFFSET = 2;
+
+/**
+ * Index inside an entity's `visual` stride that holds the id of its drawn asset in `BrioAssetIdTable.shared`: the
+ * sprite of a `BrioObject2D`, the mesh of a `BrioObject3D` (`0` for none).
+ */
+export const VISUAL_ASSET_OFFSET = 0;
+
+/**
+ * Index inside an entity's `visual` stride that holds the id of its material in `BrioAssetIdTable.shared` (`0` for
+ * none, and always `0` for 2D objects).
+ */
+export const VISUAL_MATERIAL_OFFSET = 1;
+
+/** Index inside an entity's `visual` stride that holds its `VisualFlag` bits. */
+export const VISUAL_FLAGS_OFFSET = 3;
+
+/**
+ * Object that keeps its asset ids and flags in the `visual` slot of the entity its transform is bound to.
+ * `BrioTransform2D` and `BrioTransform3D` call `writeVisualSlot` on every `bindECS`.
+ *
+ * @internal
+ */
+export interface VisualSlotOwner {
+    /** Writes the owner's asset ids and flags into `visual`, starting at `offset`. */
+    writeVisualSlot(visual: Uint32Array, offset: number): void;
+    /**
+     * Called at the end of every `bindECS`, so the owner can bind its other components (its rigid body) to the
+     * same slot. `adopt` has the meaning of `bindECS`.
+     */
+    bindSlot?(storage: ComponentStorage, entityId: number, adopt: boolean): void;
+    /** Called at the start of every `unbindECS`, while the slot is still readable. */
+    unbindSlot?(): void;
+}
+
+/**
+ * Bits of the `VISUAL_FLAGS_OFFSET` slot. Bits 0 to 7 are reserved for engine flags (frustum culling and the like);
+ * bits 8 to 31 are reserved for a layer mask.
+ */
+export enum VisualFlag {
+    NONE = 0,
+    /** 2D: mirrored horizontally. */
+    FLIP_X = 1 << 0,
+    /** 2D: mirrored vertically. */
+    FLIP_Y = 1 << 1,
+    /** 3D: casts shadows. */
+    CAST_SHADOW = 1 << 2,
+    /** 3D: receives shadows. */
+    RECEIVE_SHADOW = 1 << 3,
+}
 
 /**
  * Bit flags describing which spatial transform buffers a `ComponentStorage` allocates.
@@ -90,9 +173,9 @@ export interface ComponentStorageLayout {
  * ```
  */
 export class ComponentStorage {
-    readonly #capacity: number;
+    readonly #capacity: number = 0;
     readonly #isSharedMemory: boolean;
-    readonly #layoutFlags: number;
+    readonly #layoutFlags: number = 0;
 
     /** Bitmask of active `ComponentMask` flags per entity (`Uint32Array(capacity)`). */
     public readonly componentMasks: Uint32Array;
@@ -117,6 +200,34 @@ export class ComponentStorage {
 
     /** Contiguous visual asset and layer metadata (`capacity * VISUAL_STRIDE`). */
     public readonly visual: Uint32Array;
+
+    /**
+     * Parent entity of each 3D transform (`Int32Array(capacity)`, `-1` for none or for a parent bound elsewhere).
+     * Written by `BrioTransform3D` when it binds or changes parent; empty when the layout disables 3D.
+     */
+    public readonly parent3D: Int32Array;
+
+    /**
+     * World matrix of each bound 3D transform (`capacity * 16` floats, column-major), computed parents first by the
+     * hierarchy pass of every drawn frame and on demand by `transform.worldMatrix`. Derived data: snapshots do not
+     * carry it. Empty when the layout disables 3D.
+     */
+    public readonly worldMatrix3D: Float32Array;
+
+    /**
+     * Update order and pass of the 3D transforms bound to this storage (`undefined` when the layout disables 3D).
+     *
+     * @internal
+     */
+    public readonly hierarchy3D: TransformHierarchy3D | undefined;
+
+    /**
+     * Number of `BrioRigidBody` instances bound to slots of this storage, kept by `BrioRigidBody.bindECS` and
+     * `unbindECS`. The game skips its physics step while it is `0` in every world it simulates.
+     *
+     * @internal
+     */
+    public boundBodies: number = 0;
 
     /**
      * Allocates contiguous SoA component buffers for up to `capacity` entities.
@@ -171,6 +282,13 @@ export class ComponentStorage {
         this.visual = new Uint32Array(
             allocBuffer(this.#capacity * VISUAL_STRIDE * Uint32Array.BYTES_PER_ELEMENT),
         );
+        this.parent3D = new Int32Array(
+            allocBuffer(has3D ? this.#capacity * Int32Array.BYTES_PER_ELEMENT : 0),
+        ).fill(-1);
+        this.worldMatrix3D = new Float32Array(
+            allocBuffer(has3D ? this.#capacity * 16 * Float32Array.BYTES_PER_ELEMENT : 0),
+        );
+        this.hierarchy3D = has3D ? new TransformHierarchy3D(this.parent3D) : undefined;
     }
 
     /** Maximum number of entities supported by this storage instance. */
@@ -347,11 +465,13 @@ export class ComponentStorage {
 
         const rb = entityId * RIGIDBODY_STRIDE;
         this.rigidBody.fill(0, rb, rb + RIGIDBODY_STRIDE);
-        this.rigidBody[rb + 6] = 1; // default mass = 1
+        this.rigidBody[rb + RIGIDBODY_MASS_OFFSET] = 1;
 
         const v = entityId * VISUAL_STRIDE;
         this.visual.fill(0, v, v + VISUAL_STRIDE);
         this.visual[v + VISUAL_VISIBILITY_OFFSET] = 1; // default visibility = true
+        // Defaults of a new 3D object (shadows on); bound objects overwrite the slot with their own state
+        this.visual[v + VISUAL_FLAGS_OFFSET] = VisualFlag.CAST_SHADOW | VisualFlag.RECEIVE_SHADOW;
     }
 
     /**

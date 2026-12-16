@@ -6,8 +6,138 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
 ### Added
 
+- `BrioConsole.report(level, message, detail?)` and `BrioConsole.diagnostics`: engine diagnostics that show even with
+  a game's console disabled (a frame or listener that threw, a failed shader, an unknown bus, a request without a
+  handler) now go through one place and can be silenced. No engine file calls `console` directly any more.
+- `BrioModelLimitError`, the prefixed name of the model limit error, and the `BrioVirtualControl` type, the common
+  base of `BrioVirtualStick` and `BrioVirtualButton`.
+- `game.createCheckpoint()` and `game.restoreCheckpoint()`, spelled like `BrioScene` and the glossary.
+- `typedoc.json`: `npm run doc` hides `@internal` members and builds without warnings.
+- Physics in the ECS (P-01, first slice): `object.body = new BrioRigidBody(...)` on a `BrioObject2D` or
+  `BrioObject3D` makes the game simulate it in the fixed phase, after `fixedUpdate()`: it integrates gravity, forces
+  and friction, pushes the body out of solid colliders with its `restitution`, and shares the push and an impulse
+  between two moving bodies by mass. Triggers still only raise collision events, and objects without a body are not
+  moved. The body is a view of the object's ECS `rigidBody` slot, so checkpoints, `game.step` replays and saves
+  restore its velocity and settings. A body alone also turns on the default `1/60` fixed step. The step works on
+  the ECS slots and does not allocate per object or per contact (a `physics` scenario of the heap test checks it).
+  `BrioCollision.computeMTV3D()` and `resolveCollision3D()` separate 3D boxes and spheres, `BrioRigidBody.clone()`
+  copies a body, and clones made by `BrioObject2D.clone` / `BrioObject3D.clone` and `game.instantiate()` copy it.
+- `SpatialHash3D`, the new name of the uniform 3D broad-phase grid.
+- Physics queries (P-02) through `game.physics`: `raycast2D` / `raycast3D` and their `raycastAll*` forms,
+  `overlapRect2D`, `overlapCircle2D`, `overlapBox3D`, `overlapSphere3D`, `overlapCapsule3D`, and the shape casts
+  `circleCast2D`, `rectCast2D`, `sphereCast3D`, `boxCast3D`. Options filter by collision groups (new optional
+  `collision.groups` bit flags, `1` by default), skip triggers or exclude an object. `game.pick(x, y)` returns the 3D
+  object under a canvas point, by mesh bounds or, with `{ triangles: true }`, by triangle. Results are written into
+  reused or caller-provided records, so queries do not allocate after warm-up. `BrioCamera3D.ndcToRay` and
+  `screenToRay` accept an optional `out` ray.
+- Character bodies (P-03): `new BrioCharacterBody2D(object, game.physics, options)` and `BrioCharacterBody3D` move an
+  object by its `velocity` with `moveAndSlide(dt)`, sliding along solid colliders through shape casts (no tunneling at
+  any speed) and reporting `isOnFloor`, `isOnWall`, `isOnCeiling`, their normals, the floor object and the contacts of
+  the move. Options set the steepest floor (`maxSlope`), the ledge height climbed while walking (`stepHeight`), the
+  snap down steps and slopes (`floorSnap`), the gap kept from surfaces (`margin`), the collision groups and the up
+  direction. A floor that moves carries the character. `collision.oneWay` makes a 2D solid collider a one-way
+  platform, and query options take a `filter` function. The tile platformer example moves its hero with a
+  character body.
+- Camera controls (P-05): `BrioOrbitControls` (drag to turn, right-drag to pan, wheel to zoom, optional inertia),
+  `BrioFirstPersonControls` (mouse-look with pointer lock, riding an object at eye height, `forward` / `right` for
+  movement) and `BrioThirdPersonControls` (an arm behind a target that a sphere cast through `game.physics` keeps in
+  front of walls). Call `controls.update(dt)` once per frame. `BrioCamera3D.follow(target, options)` and
+  `shake(intensity, duration)` work like their 2D counterparts; the game updates 3D cameras each frame and gives
+  them `game.random`. The orbit gallery example uses `BrioOrbitControls`.
+
+- Save slots (C-05): `game.saves.save(slot, { label, data })` writes the game world, the active scene, positional
+  sounds, the random state, every state store and every participant added with `game.saves.register()` to a
+  `.briosave` file, and `game.saves.load(slot)` restores it, also after a page reload: objects are matched by name
+  in the rebuilt game, and objects that no longer exist are recreated and listed in the result's `warnings`.
+  `configure({ version, migrate, storage })` versions saves and migrates older ones in order; saves from a newer
+  version are refused. `list()`, `has()`, `delete()`, `export()` and `import()` manage slots and files. A corrupt or
+  foreign file, or a world that does not fit the game, is rejected with `BrioSaveFileError` or an `Error` before
+  anything changes. `BrioSerializer.validateSnapshot()` runs the restore checks without restoring.
+- glTF scene tree (A-02): `ParsedModelData.nodes` lists a model's nodes (parent, translation, rotation, scale, meshes,
+  skin, joint) and `BrioModel.nodes` exposes them. Meshes are shared by every node that draws them, and joints become
+  objects only when they lead to a mesh or a non-joint node. `bake: true` (`GLTFLoadOptions`, accepted by
+  `GLBLoader`, `GLTFLoader` and `BrioModelOptions`) bakes one copy per node instead. New loader limits `maxNodes`,
+  `maxSkins` and `maxJoints`.
+- `SpatialHash2D.getPotentialPairs`, `SpatialHash2D.queryNear` and `SpatialOctree3D.getPotentialPairs` accept an
+  optional `out` list filled in place, and `BrioCollision.computeMTV` and `resolveCollision` an optional `out`
+  vector.
+- `detach()` on `BrioKeyboard`, `BrioMouse` and `BrioTouch`, the counterpart of `attach()` and `isAttached`.
+- `BrioCamera2D.position` and `renderPosition`, named like every other position in the API.
+- The `BrioDialogueListener<K>` type, the listener of `dialogue.on()`, is exported.
+- glTF extensions (R-11, first slice): `KHR_mesh_quantization` models load (integer and normalized attributes,
+  dequantized by their node transforms). `BrioModel.registerExtension(name, handler)` lets a decoder rewrite a
+  document that uses an extension into core glTF before it is read; its output is checked like any file, and the new
+  `maxDecodedBytes` loader limit caps what it may add. A model whose `extensionsRequired` names an unknown extension
+  now fails with an error naming it, instead of failing later with an unrelated error or loading broken geometry.
+- Debug views, profiler and frame capture (X-01): `game.debugging.stats.enabled = true` times every frame and draws
+  an overlay with the time of each part of the step (fixed, update, collisions, render), the GPU time where
+  `EXT_disjoint_timer_query_webgl2` is available, draw counts and the slowest systems; the values are in
+  `game.debugging.profile`. While off, it costs one check per frame and phase. `game.debugging.render.wireframe3D`
+  draws every 3D mesh as edges and `showBounds3D` outlines their bounding boxes. `game.renderStats` gains
+  `drawCalls3D` and `triangles3D`. `game.captureFrame({ type, quality })` returns the canvas as an image with every
+  backend; DOM roots are not included.
+- Dialogue and text reveal (U-05): `BrioDialogue` runs a dialogue script given as plain data (nodes with lines,
+  choices, conditions and flag effects over a state store), reports `line`, `choices`, `node` and `end` events, and
+  saves and loads its position. With `publish: { game }` it keeps a state store of the current line and options and
+  takes `"dialogue.advance"` and `"dialogue.choose"` requests, so the interface does not hold the runner.
+  `BrioTextReveal` shows a line over game time (characters per second, pauses after punctuation, `skip()`,
+  `seek()`, `isFinished`) into a `BrioText` or a DOM element, and `parseTextMarkup()` reads `[color]`, `[b]`, `[i]` and `[pause]`.
+  New example `examples/2d-visual-novel`.
+- Voice budget and custom buses (S-02): at most `BrioAudioMixer.voiceBudget` (32 by default) sounds play through
+  source nodes at once. Over it, the sounds of lowest `priority` (`BrioAudio` option and property, or the emitter
+  option), then the quietest (volume, bus volumes and distance), become virtual: they keep their place in time and play
+  again from there when they rank within the budget, and virtual one-shots end when their sound would have. Music
+  ranks above effects. `BrioAudioMixer.addBus("ambience", { parent: "sfx" })` adds a bus with volume, mute and ducking
+  like the default ones; `BrioAudioMixer.voiceStats` counts real and virtual voices per bus, and `audio.realVoices`
+  counts an audio's. Positional sounds are part of checkpoints, snapshots and `restart()`: they play again from the
+  time they had reached.
+- Music (S-03): `game.music.play(audio, { fade, loopStart, loopEnd, volume })` crossfades from the current track,
+  plays an intro once and then loops the region between `loopStart` and `loopEnd`, and `game.music.stop(fade)` fades
+  out. `BrioAudioMixer.duck("bgm", { by: "sfx", amount, attack, release })` lowers one bus while another plays.
+- Interface contract (U-01, ADR 0008): `game.state.define(name, { defaults, tier, version, migrate })` creates a
+  state store whose immutable snapshot keeps its identity until a value changes and whose listeners run at most once
+  per frame, after `update()` (`subscribe`, `subscribe(key)`, and `subscribeFrame(key)` with the value for per-frame
+  style writes). Stores can persist in `session`, `local`, `db` or `opfs`, with versioned migrations, writing
+  `saveDelay` seconds after a change. `game.ui.send()`
+  queues a request that the game's `onRequest()` handler runs at the start of the next frame (a scene can own a
+  handler); `game.ui.notify()` sends a notice to `onNotice()` listeners after the frame. While the game is paused,
+  messages are handled at once, so pause menus work. Requests are part of input recordings and replays.
+- `BrioScene.onDestroy(callback)`: runs when the scene is destroyed.
+- Touch controls (U-06): `BrioVirtualStick` and `BrioVirtualButton` put an analog stick (`deadzone`, optional
+  dynamic origin in a zone) and buttons in a DOM root, multi-touch through pointer capture, shown on touch devices
+  by default. They report to `game.input.virtual`, read by `{ device: "virtual", control }` bindings (with `axis` and
+  `direction` for stick directions), so they drive the same actions as keys and gamepads and are recorded and
+  replayed. `game.touch.isPressed`, `isReleased` and `endFrame()`.
+- DOM roots (U-03): `game.ui.mount(name, { order, scene })` creates an element over the canvas, and
+  `game.ui.mount(element)` adopts one, for plain markup or a framework. One CSS pixel in a root is one logical game
+  pixel at every device pixel ratio and in `useFullScreen("fit")`. Roots let pointer events through except on their
+  controls, follow their scene's visibility, get `data-brio-paused` while the game is paused and are removed by
+  `game.end()`. `game.ui.focusNavigation` moves DOM focus with input-map actions, for gamepads.
+- Storage v2 (C-04): `BrioStorage.namespace(name)` gives a game its own `session`, `local`, `db` and `opfs`,
+  isolated from other games of the origin (D-16), with `db.migrateFrom(BrioStorage.db)` to move existing data.
+  `keys()` on every tier, `db.getMany()` and `db.setMany()` (one transaction). `BrioStorage.opfs` stores binary files
+  in the origin private file system (atomic replace, falling back to IndexedDB). `BrioStorage.file.exportFile()`
+  (save dialog or download) and `importFile()` (file picker), with native dialogs through
+  `PlatformAdapter.fileHooks`. `BrioStorage.requestPersistence()` and `BrioStorage.estimate()`.
+- Positional audio (S-01): `game.audio.playAt(audio, position, options)` and `game.audio.playOn(object, audio,
+  options)` return a `BrioAudioEmitter`. 3D sounds use a Web Audio `PannerNode` (distance model, `refDistance`,
+  `maxDistance`, `rolloffFactor`, `"HRTF"` panning) whose cones follow the object's forward axis; 2D sounds pan by the
+  horizontal offset to the camera and fade with distance. `game.audio.listener` takes a camera or a pose and defaults
+  to the first camera of the active scene, then of the game. Without Web Audio, sounds fade by volume only.
+- Input injection and replay (X-05): `game.input.inject(event)` applies keyboard, mouse, touch and gamepad events
+  without DOM events (also `inject()` on each controller); `game.input.record()` captures the time of each frame and
+  every input event, and `replay(recording)` feeds them back, so a recorded run with the same seed reaches the same
+  snapshot. `replay()` takes `unknown` and checks the recording's shape, so a recording parsed from storage needs no
+  cast. `gamepad.inject(state)` replaces a browser pad slot until `gamepad.clearInjected()`.
+- `BrioSpriteAnimator` (T-06, D-13): plays a sprite clip on one object with its own frame, speed and pause, so
+  objects sharing a `BrioAnimation` animate independently; register it with `game.systems.add(animator)`.
+- `BrioTween` and `game.tween(target, props, duration, ease)`: property animation on `game.timer` (stops while the
+  game is paused), with parallel (`and`) and chained (`to`, `wait`, `call`) steps, pause, resume and cancel.
+  `BrioEasing` has `linear` plus the in, out, in-out and out-in forms of ten curves from Robert Penner's equations.
 - `showcase/`: the project website, rebuilt for the TCC presentation (English and Portuguese). A landing page with a
   live WebGL2 scene, four demo games that use only the WebGL2 backend (Lumen Vigil, a pixel-art survivor drawn as lit
   GPU quads; Araucária Run, a low-poly glTF runner; Prism Stack, a neon stacker; Comet Garden, a risograph-style
@@ -24,6 +154,8 @@ While the major version is `0`, minor releases may include breaking changes.
   colors). Loaded by `preload()` from inline code or a `.glsl` file (`// @vertex` splits the hooks), recompiled when
   its source changes, and replaced by the built-in shader when it fails to compile (logged once).
 - `game.time`: game time in seconds, paused with the game.
+- `BrioVec3.copyTo(out)`, `BrioQuat.copyTo(out)` and `Quaternion.fromEulerVec3(out, euler)`: copy and convert without
+  passing loose numbers through calls, for hot paths (numeric arguments of calls the JIT does not inline are boxed).
 - `examples/3d-lantern-courtyard`: a night scene showing the 3D features.
 
 - Directional shadows on WebGL2: `castShadow` and `shadow` (`size`, `distance`, `resolution`, `bias`, `normalBias`,
@@ -37,8 +169,13 @@ While the major version is `0`, minor releases may include breaking changes.
   of the hemisphere sky (`roughness`, `metalness`); `emissive` and `emissiveIntensity` on every material.
 - `BrioCamera3D` `toneMapping` (`"none"`, `"reinhard"`, `"aces"`, `"agx"`, `"neutral"`), `exposure` and distance `fog`
   (`"linear"`, `"exponential"`, `"exponential2"`), applied per camera pass; `RenderBackend.setPassParameters?()`.
-- A shader program that fails to compile or link is logged once and its draws are skipped, instead of throwing
-  inside the frame (D-07).
+- A shader program that fails to compile or link is logged once instead of throwing inside the frame (D-07), and its
+  meshes are drawn with a solid magenta error material, so the broken variant is visible (a failed `BrioShader` keeps
+  falling back to the built-in shader). The draws are skipped only if the error material fails too.
+- `benchmarks/`: scripted scenes (10,000 sprites, 4,000 static meshes, 2,000 objects over 20 meshes) driven by
+  `game.step(1 / 60)` in Chromium, with frame time, draw calls, heap growth and bundle size per preset written as
+  JSON with the machine, browser and commit (`npm run bench`). CI keeps the results as an artifact. Not part of the
+  npm package.
 - `tests/rendering/ShaderSources.test.ts` compiles every WebGL2 program variant offline with `glslangValidator`
   when it is installed.
 
@@ -52,9 +189,56 @@ While the major version is `0`, minor releases may include breaking changes.
 - `transform.getWorldPosition(out)` on `BrioTransform2D`, allocation-free.
 - `e2e/heap.spec.ts`: an allocation budget for the game loop, and `e2e/tools/profile-allocations.mjs` to find
   allocation sites.
+- Asset ids in the ECS `visual` buffer (WP-07): `BrioAssetIdTable` interns sprite, mesh and material names
+  (`BrioAssetIdTable.shared`, id `0` for none); `BrioObject2D.spriteId`, `BrioObject3D.meshId` and `materialId`
+  expose them, and `VisualFlag` names the flag bits (flip X and Y, cast and receive shadow).
+- Systems (WP-09): `game.systems.add({ phase, order, update })` runs per-frame logic at a fixed point of every frame
+  (`"preFixed"`, `"fixed"`, `"update"`, `"postUpdate"`, `"preRender"`). `ecsWorld.commands` queues create, destroy
+  and component changes and the game plays them back after each system phase, so a system can destroy entities
+  while it iterates a query. `world.query()` reads a dense index per mask, updated on structural changes only, and
+  `world.count(mask)` returns the number of matches.
+- A type gate: `npm run typecheck` also checks `tests/`, `e2e/` and the root configs (`tsconfig.tests.json`) and
+  runs `scripts/check-type-escapes.mjs`, which fails on `any` (written or inferred), non-null assertions, double
+  assertions, the `Function` and `Object` types and `@ts-` comments; the showcase build runs it on its own project.
+  The engine, the tests, the end-to-end specs and the showcase have none. The glTF schema objects that model
+  extension handlers see (`BrioModelDocument.json`) type their `extensions` and `extras` as `unknown`.
 
 ### Changed
 
+- Camera culling, the collision event sweep, sprite drawing and `BrioCollision` read the position of a registered
+  2D object from its ECS slot, and their per-frame scratch vectors keep unboxed number fields. With fractional
+  positions (any moving body) these paths allocated about 60 bytes per object per frame in Chromium; they now
+  allocate nothing per object.
+
+- glTF models keep their scene tree (A-02): `BrioModel.instantiate` recreates the node hierarchy, one
+  `"<name>/<node>"` object per node with its local transform, instead of baking each mesh's first node into the
+  vertices and returning flat `"<name>_part_<i>"` children. Mesh vertices therefore stay in local space. Load with
+  `new BrioModel(name, url, { bake: true })` for the previous flat, baked layout.
+- Less work per frame in rendering: `WebGL2Backend` skips uniform uploads and texture binds whose values did not
+  change (a run of one material under one camera now uploads only the object matrices) and caches resolved clear
+  colors; `Canvas2DBackend` sorts a pass in place without allocating; the sprite renderer reads each transform
+  value once per sprite. About 4 ms less per frame on `meshes-4k-static` under software rendering.
+- Less work per frame outside rendering: the spatial grids reuse their cells between rebuilds (packed integer keys
+  instead of strings), so a per-frame broad phase no longer allocates; `computeMTV` resolves each world position once
+  instead of twice; collision events, the `game.ui` frame hooks, the updater getters and `input.virtual.endFrame()`
+  allocate less. The type check also enables `noImplicitOverride`, `noImplicitReturns`, `noFallthroughCasesInSwitch`,
+  `noUnusedLocals` and `noUnusedParameters`.
+- 3D transform hierarchy over arrays (WP-08, completes F-04): world matrices of the 3D objects bound to a game or
+  scene live in `storage.worldMatrix3D`, parent links in `storage.parent3D`, and one pass per drawn frame computes
+  them parents first instead of each object walking up its ancestors. On a benchmark of 4,000 cubes in chains of 8
+  whose roots turn every frame, computing the world matrices costs about 0.45 ms instead of 0.65 ms; flat scenes
+  cost about the same (0.2 ms). `transform.worldMatrix` stays exact between frames, and while bound it returns a
+  view of the storage row, so keep reading it from the transform rather than caching an array across a bind.
+  New benchmark scene `meshes-4k-hierarchy`.
+- Deprecated, kept until 1.0: `removeListener()` on the keyboard, mouse and touch controllers (use `detach()`),
+  `BrioCamera2D.pos` and `renderPos` (use `position` and `renderPosition`), and the duplicate `BrioMath.BrioMath`
+  and `BrioMath.default` paths (call the `BrioMath` functions directly).
+- `game.keyboard` and the input map ignore key presses into text fields (`<input>`, `<textarea>`, `<select>` and
+  editable elements), and do not call `preventDefault()` on them, so typing in a menu does not move the player. Key
+  releases still apply.
+
+- `BrioTimer`: a task scheduled from inside a timer callback starts with the next `update` instead of also
+  receiving the current frame's time.
 - 2D hierarchy is rendered (D-01): a child is drawn inside its ancestors' frames (position, rotation and skew around
   the pivot, scale). `worldPosition` follows the same math, so it now rotates around the parent's pivot; camera
   follow, culling, collision tests and collision events use world positions.
@@ -66,14 +250,79 @@ While the major version is `0`, minor releases may include breaking changes.
   position (D-19).
 - The canvas claims touch gestures (`touch-action: none`), so dragging on a game no longer scrolls or zooms the page.
 - The Canvas2D fallback lights triangles with world-space normals (rotated objects used to keep their lighting).
+- The render path resolves sprites, meshes and materials by asset id instead of a `Map` lookup by name per object:
+  `game.assets.sprites`, `meshes` and `materials` are `BrioAssetMap`s, still plain `Map`s by name.
+- A bound object keeps `flip`, `castShadow`, `receiveShadow` and its asset ids in its ECS slot; a direct write
+  such as `transform.flip.x = true` now also redraws a cached `"static"` layer.
+
+### Deprecated
+
+- `game.createCheckPoint()` / `restoreCheckPoint()`: use `createCheckpoint()` / `restoreCheckpoint()`.
+- `ModelLimitError`: use `BrioModelLimitError`, the same class, so `instanceof` checks keep working.
+- The default export (`import Brio from "@brio-js/core"`): use named imports, which tree-shake. The default object now
+  reaches every value export, keyed by its name without the `Brio` prefix (`Brio.CharacterBody2D`, `Brio.Profiler`
+  and the other members it lacked are added), and its prefixed keys `BrioAssetIdTable`, `BrioVec2`, `BrioVec3` and
+  `BrioQuat` are deprecated in favor of `AssetIdTable`, `Vec2`, `Vec3` and `Quat`.
+- `BrioUtils.timedAnimation()` and `BrioUtils.wait()`: they run on `requestAnimationFrame` and `setTimeout`, so
+  they ignore `game.pause()`, `game.step()` and replays, and take milliseconds. Use `game.timer.after()`,
+  `game.timer.every()` and `game.timer.tween()`, in seconds of game time.
+- These deprecated names are removed in 1.0.
+- The `"webgl1"` backend type: BrioJS has no WebGL1 backend and does not plan one (ADR 0001, decision DL-03). The
+  automatic cascade is now `webgpu -> webgl2 -> canvas2d`; a backend registered for `"webgl1"` is used only when
+  asked for explicitly. The type member is removed in 1.0.
+- `SpatialOctree3D`: use `SpatialHash3D`. The grid is uniform, not an octree; the old name is an alias of the same
+  class and will be removed in a later minor version.
 
 ### Fixed
 
+- Turning on the debugging grid or axis rulers in a WebGL2 game threw on every frame, because the sprite renderer
+  drew them on a 2D context the game does not have. They are now skipped there.
+- `BrioMath.smoothstep(value, edge, edge)` with equal edges returned `0` for every value; it is now a step, `0` below
+  the edge and `1` at or above it.
+- `set(key, undefined)` on the `local` and `session` tiers stored the text `"undefined"`, read back as that string.
+  Storing `undefined` now deletes the key on every tier (`state`, `session`, `local`, `db`).
+- An `.mtl` value that is not a number (`Kd x 0 0`, `d half`) gave colors like `#NaN00ff` and a `NaN` opacity. It
+  now takes its default (`1` for a color channel and `d`, `0` for `Tr`) and is reported in the `warnings` of
+  `OBJLoader.parse` (or once through `BrioConsole.report()` when `parseMTL` is called alone); opacity is clamped to
+  `[0, 1]`.
+- `BrioSerializer.restoreSnapshot()` and `fromJSON()` accepted an `activeCount` that did not match the alive flags,
+  leaving the world with a wrong entity count; they now reject it without changing the world.
+- `BrioAudio.play()` after `dispose()` still played through a new element clone, and in `HTMLAudioElement` fallback
+  mode the clones of `play()` kept playing after `stop()` and `dispose()`. A disposed audio now ignores every play
+  method until `load()` runs again (warning once), and `stop()` stops the clones.
+- A glTF mesh drawn by several nodes renders at every node, not only at the first (D-03), and glTF meshes that share
+  a name no longer replace each other in the mesh registry (the later ones get a `_<n>` suffix).
+- The Canvas2D backend culls the front faces of mirrored objects (negative scale) no longer: like WebGL2, it flips
+  its winding test when the world matrix mirrors. Baking a mirroring glTF node also reverses the triangle winding.
+- OBJ files with relative (negative) face indices no longer reuse earlier vertices for later faces, and
+  `maxAccessorComponents` also caps the triangle indices of each OBJ group.
+- glTF triangle strips and fans load as triangle lists in the specification's vertex order; point and line
+  primitives, and primitives whose `POSITION` is not a `VEC3`, are skipped with a warning instead of drawing
+  scrambled triangles or throwing.
+- `BrioSerializer.toJSON` and `fromJSON` reject corrupt entity counts and fields with an error naming the field
+  before allocating, instead of trying to allocate gigabytes.
+- `BrioInputMap.replay()` rejects malformed recorded events up front instead of throwing on every frame.
+- Without Web Audio, pausing the game pauses the `HTMLAudioElement` fallback too, and resuming restarts only the
+  sounds that were playing.
+- A touch shorter than one frame reaches `BrioInputMap` touch bindings: the touch controller latches the start of a
+  touch until the end of the frame.
+- `BrioStorage.db` writes resolve once the transaction has committed, not when the request succeeds, and a
+  connection closes on `versionchange` so other tabs can upgrade (D-15). A full store no longer throws into game
+  code: writes return `{ ok: false, reason: "quota" }`, or throw `BrioStorageQuotaError` with
+  `BrioStorage.quotaPolicy = "throw"`. `set` on every tier now returns that result instead of `undefined`.
+- glTF accessors decode correctly (D-02): signed bytes and shorts keep their sign, `normalized` components use the
+  glTF formulas, `sparse` accessors are applied, byte and short matrices honor column padding, and quantized
+  positions, normals and texture coordinates (`KHR_mesh_quantization`) load as floats instead of being dropped.
 - 2D culling stays on with a rotated camera, any `game.scale` and parallax layers (D-12).
 - Assigning the current sprite again no longer redraws `"static"` layers (D-14).
 - A `BrioCamera3D` without objects clears its viewport to its clear color.
 - `BrioCamera3D.viewProjectionMatrix` is cached; `BrioTransform3D` rotation sync, the WebGL2 draw sort and the
   collision event sweep no longer allocate per frame.
+- The 3D path no longer allocates per object per frame (about 52 bytes per rotating cube before; P-1 of
+  `docs/plans/PERFORMANCE_FOLLOWUPS.md`): numeric private fields have initializers, so V8 keeps them in a
+  floating-point representation instead of boxing every write; `BrioVec2`/`BrioVec3`/`BrioQuat` call a listener
+  declared without parameters with no arguments; the Euler and quaternion sync passes objects; the WebGL2 backend's
+  draw lists keep their storage between frames. `e2e/heap.spec.ts` now checks the 3D scenario too.
 
 ## [0.2.0] - 2026-11-04
 
@@ -237,6 +486,7 @@ First public release.
 
 See [`docs/ROADMAP.md`](./docs/ROADMAP.md#known-issues).
 
-[Unreleased]: https://github.com/glgreg/brio-js/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/glgreg/brio-js/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/glgreg/brio-js/releases/tag/v0.3.0
 [0.2.0]: https://github.com/glgreg/brio-js/releases/tag/v0.2.0
 [0.1.0]: https://github.com/glgreg/brio-js/releases/tag/v0.1.0

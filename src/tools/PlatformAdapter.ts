@@ -1,3 +1,5 @@
+import type { BrioFileHooks } from "../storage/BrioFileStorage";
+
 /**
  * Runtime host platform type detected by `PlatformAdapter`.
  */
@@ -38,6 +40,17 @@ export interface PlatformCapabilities {
 export class PlatformAdapter {
     /** Cached result of the last capability probe (probing creates WebGL contexts, which browsers cap at ~16). */
     static #cachedCapabilities?: PlatformCapabilities;
+
+    /**
+     * Native file dialogs of a desktop or mobile shell (Electron, Capacitor), used by `BrioStorage.file` before the
+     * browser's own paths. `undefined` in a plain browser.
+     *
+     * @example
+     * ```ts
+     * PlatformAdapter.fileHooks = { exportFile: (name, data) => window.desktop.saveFile(name, data) };
+     * ```
+     */
+    public static fileHooks: BrioFileHooks | undefined = undefined;
     /**
      * Detects the host runtime platform (`"browser"`, `"electron"`, `"capacitor"`, or `"headless"`).
      *
@@ -47,12 +60,18 @@ export class PlatformAdapter {
         if (typeof window === "undefined" || typeof document === "undefined") {
             return "headless";
         }
-        const win = window as unknown as Record<string, unknown>;
-        if (win.Capacitor !== undefined) {
+        if ("Capacitor" in window && window.Capacitor !== undefined) {
             return "capacitor";
         }
         const ua = typeof navigator !== "undefined" ? navigator.userAgent.toLowerCase() : "";
-        if (ua.includes("electron") || (win.process as Record<string, unknown>)?.type) {
+        const processInfo: unknown = "process" in window ? window.process : undefined;
+        if (
+            ua.includes("electron") ||
+            (typeof processInfo === "object" &&
+                processInfo !== null &&
+                "type" in processInfo &&
+                Boolean(processInfo.type))
+        ) {
             return "electron";
         }
         if (ua.includes("jsdom") || ua.includes("happy-dom")) {
@@ -89,9 +108,7 @@ export class PlatformAdapter {
             (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true;
         const supportsSharedArrayBuffer = typeof SharedArrayBuffer !== "undefined" && isIsolated;
         const supportsWebGPU =
-            typeof navigator !== "undefined" &&
-            "gpu" in navigator &&
-            (navigator as unknown as { gpu?: unknown }).gpu !== undefined;
+            typeof navigator !== "undefined" && "gpu" in navigator && navigator.gpu !== undefined;
 
         let supportsWebGL2 = false;
         let supportsWebGL1 = false;

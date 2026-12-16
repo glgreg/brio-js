@@ -1,3 +1,4 @@
+import type { BrioInputListener, BrioKeyboardInputEvent } from "./BrioInputEvents";
 import { BrioConsole } from "../debugging/BrioConsole";
 import { KeyboardKey } from "../tools/base_types";
 
@@ -19,6 +20,46 @@ export function otherLetterCase(key: string): string | undefined {
     if (lower !== key) return lower;
     const upper = key.toUpperCase();
     return upper !== key ? upper : undefined;
+}
+
+/** `<input>` types that do not take typed text, so keys pressed on them still reach the game. */
+const NON_TEXT_INPUTS = new Set([
+    "button",
+    "checkbox",
+    "color",
+    "file",
+    "image",
+    "radio",
+    "range",
+    "reset",
+    "submit",
+]);
+
+/**
+ * Whether a key event goes to an element that takes typed text: a text `<input>`, a `<textarea>`, a `<select>`
+ * or an editable element. The game ignores those key presses, so typing a name in a menu does not move the player.
+ *
+ * @param target The event target (the focused element)
+ * @returns `true` for an editable target
+ * @example
+ * ```ts
+ * window.addEventListener("keydown", (e) => {
+ *     if (!isEditableTarget(e.target)) handleKey(e.key);
+ * });
+ * ```
+ */
+export function isEditableTarget(target: EventTarget | null): boolean {
+    if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;
+    if (target.isContentEditable) return true;
+    switch (target.tagName) {
+        case "TEXTAREA":
+        case "SELECT":
+            return true;
+        case "INPUT":
+            return !NON_TEXT_INPUTS.has((target as HTMLInputElement).type);
+        default:
+            return false;
+    }
 }
 
 /**
@@ -67,6 +108,7 @@ export class BrioKeyboard {
     #attached: boolean = false;
     #console: BrioConsole;
 
+    #inputListener?: BrioInputListener;
     readonly #onKeyDown: (event: KeyboardEvent) => void;
     readonly #onKeyUp: (event: KeyboardEvent) => void;
     readonly #onBlur: () => void;
@@ -109,43 +151,20 @@ export class BrioKeyboard {
         this.#keyboardPrevState = keyboardPrevStateMap;
 
         this.#onKeyDown = (event: KeyboardEvent) => {
+            // Typing into a text field belongs to the page, not the game (key releases still apply, so a key held
+            // before the field took focus does not stay down)
+            if (isEditableTarget(event.target)) return;
             // DOM boundary: `event.key` may hold values outside the `KeyboardKey` union ("Dead", "ç"...)
-            const key = event.key as KeyboardKey;
-            if (this.preventDefaultKeys.has(key)) {
+            if (this.preventDefaultKeys.has(event.key as KeyboardKey)) {
                 event.preventDefault();
             }
-
-            // OS key repeat sends keydown again while held: only the first one is a press edge
-            if (this.#keyboardState.get(event.key) !== true) {
-                this.#pressedEdges.add(event.key);
-            }
-            this.#keyboardState.set(event.key, true);
-            BrioKeyboard.#globalKeyDown(event.key);
-
-            const customHandler = this.#customEventMaps.get(key);
-            if (customHandler) {
-                customHandler();
-            }
+            this.#keyDown(event.key);
         };
         this.#onKeyUp = (event: KeyboardEvent) => {
             if (this.preventDefaultKeys.has(event.key as KeyboardKey)) {
                 event.preventDefault();
             }
-
-            if (this.#keyboardState.get(event.key) === true) {
-                this.#keyboardState.set(event.key, false);
-                this.#releasedEdges.add(event.key);
-            }
-            BrioKeyboard.#globalKeyUp(event.key);
-
-            // Shift toggled while a letter is held changes its `key` ("w" down, "W" up): release the other
-            // case too, otherwise the original one stays stuck down
-            const other = otherLetterCase(event.key);
-            if (other !== undefined && this.#keyboardState.get(other) === true) {
-                this.#keyboardState.set(other, false);
-                this.#releasedEdges.add(other);
-                BrioKeyboard.#globalKeyUp(other);
-            }
+            this.#keyUp(event.key);
         };
         this.#onBlur = () => {
             this.releaseAll();
@@ -168,11 +187,69 @@ export class BrioKeyboard {
         this.attach();
     }
 
+    /**
+     * Applies a key event without a DOM event, exactly as a real `keydown` or `keyup` would (edges, global state,
+     * `onKey` handlers). `game.input.inject()` and replays use it.
+     *
+     * @param event Key event to apply
+     * @example
+     * ```ts
+     * game.keyboard.inject({ device: "keyboard", type: "down", key: " " });
+     * ```
+     */
+    public inject(event: BrioKeyboardInputEvent): void {
+        if (event.type === "down") this.#keyDown(event.key);
+        else this.#keyUp(event.key);
+    }
+
+    /**
+     * Receives every key event this controller applies (DOM or injected), for input recording.
+     *
+     * @internal
+     */
+    public set inputListener(listener: BrioInputListener | undefined) {
+        this.#inputListener = listener;
+    }
+
+    #keyDown(key: string): void {
+        this.#inputListener?.({ device: "keyboard", type: "down", key });
+        // OS key repeat sends keydown again while held: only the first one is a press edge
+        if (this.#keyboardState.get(key) !== true) {
+            this.#pressedEdges.add(key);
+        }
+        this.#keyboardState.set(key, true);
+        BrioKeyboard.#globalKeyDown(key);
+
+        const customHandler = this.#customEventMaps.get(key as KeyboardKey);
+        if (customHandler) {
+            customHandler();
+        }
+    }
+
+    #keyUp(key: string): void {
+        this.#inputListener?.({ device: "keyboard", type: "up", key });
+        if (this.#keyboardState.get(key) === true) {
+            this.#keyboardState.set(key, false);
+            this.#releasedEdges.add(key);
+        }
+        BrioKeyboard.#globalKeyUp(key);
+
+        // Shift toggled while a letter is held changes its `key` ("w" down, "W" up): release the other
+        // case too, otherwise the original one stays stuck down
+        const other = otherLetterCase(key);
+        if (other !== undefined && this.#keyboardState.get(other) === true) {
+            this.#keyboardState.set(other, false);
+            this.#releasedEdges.add(other);
+            BrioKeyboard.#globalKeyUp(other);
+        }
+    }
+
     static #ensureGlobalListener(): void {
         if (this.#globalInitialized || typeof window === "undefined") return;
         this.#globalInitialized = true;
 
         window.addEventListener("keydown", (event: KeyboardEvent) => {
+            if (isEditableTarget(event.target)) return;
             BrioKeyboard.#globalKeyDown(event.key);
         });
         window.addEventListener("keyup", (event: KeyboardEvent) => {
@@ -284,14 +361,14 @@ export class BrioKeyboard {
      *
      * @example
      * ```ts
-     * game.keyboard.removeListener();
+     * game.keyboard.detach();
      * game.keyboard.attach();
      * ```
      */
     public attach(): void {
         if (this.#attached || typeof window === "undefined") return;
         const previous = BrioKeyboard.#activeByState.get(this.#keyboardState);
-        if (previous && previous !== this) previous.removeListener();
+        if (previous && previous !== this) previous.detach();
 
         window.addEventListener("keydown", this.#onKeyDown);
         window.addEventListener("keyup", this.#onKeyUp);
@@ -305,15 +382,25 @@ export class BrioKeyboard {
     }
 
     /**
+     * Same as `detach()`.
+     *
+     * @deprecated Use `detach()`, the counterpart of `attach()` and `isAttached`; `removeListener()` reads like
+     * removing one event listener and will be removed before 1.0.
+     */
+    public removeListener(): void {
+        this.detach();
+    }
+
+    /**
      * Removes the `keydown`, `keyup`, `blur` and `visibilitychange` listeners. Idempotent.
      *
      * @example
      * ```ts
      * game.useKeyboard();
-     * game.keyboard.removeListener();
+     * game.keyboard.detach();
      * ```
      */
-    public removeListener(): void {
+    public detach(): void {
         if (!this.#attached) return;
         window.removeEventListener("keydown", this.#onKeyDown);
         window.removeEventListener("keyup", this.#onKeyUp);

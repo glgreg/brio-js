@@ -1,6 +1,16 @@
+import { BrioAssetIdTable } from "../ecs/BrioAssetIdTable";
+import {
+    type ComponentStorage,
+    VISUAL_ASSET_OFFSET,
+    VISUAL_FLAGS_OFFSET,
+    VISUAL_MATERIAL_OFFSET,
+    VisualFlag,
+    type VisualSlotOwner,
+} from "../ecs/ComponentStorage";
 import { CollisionListener, CollisionListeners } from "../physics/BrioCollisionEvents";
 import { Vec3 } from "../math/vec3";
-import { CollisionColliderType } from "./BrioObject2D";
+import { captureBody, CollisionColliderType } from "./BrioObject2D";
+import { BrioRigidBody, type BrioRigidBodyState } from "../physics/BrioRigidBody";
 import { BrioTransform3D } from "./BrioTransform3D";
 
 /**
@@ -22,6 +32,11 @@ export interface Collision3DType {
     pos: Vec3;
     /** Dimensions `{ x, y, z }` of the collider (for `"sphere"`, `size.x` stores the diameter). */
     size: Vec3;
+    /**
+     * Collision groups this collider belongs to, as bit flags (defaults to `1` when omitted). Queries such as
+     * `game.physics.raycast3D` only report colliders that share a bit with their `groups` option.
+     */
+    groups?: number;
 }
 
 /**
@@ -29,10 +44,17 @@ export interface Collision3DType {
  * child parts). Captured by checkpoints next to the ECS bytes.
  */
 export interface BrioObject3DState {
+    /** Mesh name. */
     readonly mesh: string;
+    /** Material name. */
     readonly material: string;
+    /** Free-form `tag`. */
     readonly tag: string;
+    /** A copy of the collider, or `undefined` without one. */
     readonly collision: Collision3DType | undefined;
+    /** The rigid body and its gravity, or `undefined` without one (its other values live in the ECS slot). */
+    readonly body?: BrioRigidBodyState;
+    /** Child parts at capture time. */
     readonly children: readonly BrioObject3D[];
 }
 
@@ -45,6 +67,7 @@ function copyCollision3D(collision: Collision3DType | undefined): Collision3DTyp
         colliderType: collision.colliderType,
         pos: { x: collision.pos.x, y: collision.pos.y, z: collision.pos.z },
         size: { x: collision.size.x, y: collision.size.y, z: collision.size.z },
+        ...(collision.groups !== undefined ? { groups: collision.groups } : {}),
     };
 }
 
@@ -57,14 +80,18 @@ function copyCollision3D(collision: Collision3DType | undefined): Collision3DTyp
  * @example
  * ```ts
  * const crate = new BrioObject3D("obj_crate", "mesh_box", "mat_wood");
- * crate.transform.position.set(0, 1, -5);
+ * crate.transform.position = { x: 0, y: 1, z: -5 };
  * crate.addCollider3D("box", "solid", { x: 0, y: 0, z: 0 }, { x: 2, y: 2, z: 2 });
  * ```
  */
-export class BrioObject3D {
+export class BrioObject3D implements VisualSlotOwner {
     #name: string;
     #mesh: string;
     #material: string;
+    #meshId: number = 0;
+    #materialId: number = 0;
+    #castShadow: boolean = true;
+    #receiveShadow: boolean = true;
     #transform: BrioTransform3D = new BrioTransform3D();
     #entityId: number = -1;
     #parent?: BrioObject3D;
@@ -76,10 +103,24 @@ export class BrioObject3D {
      * objects apart in collision callbacks without parsing names.
      */
     public tag: string = "";
+
     /** Whether this object casts shadows from a shadow-casting directional light (defaults to `true`). */
-    public castShadow: boolean = true;
+    public get castShadow(): boolean {
+        return this.#castShadow;
+    }
+    public set castShadow(value: boolean) {
+        this.#castShadow = value;
+        this.#writeFlags();
+    }
+
     /** Whether shadows are drawn on this object (defaults to `true`). */
-    public receiveShadow: boolean = true;
+    public get receiveShadow(): boolean {
+        return this.#receiveShadow;
+    }
+    public set receiveShadow(value: boolean) {
+        this.#receiveShadow = value;
+        this.#writeFlags();
+    }
 
     /** Collision listeners of this object (`undefined` until one is registered). */
     #collisionListeners?: CollisionListeners<BrioObject3D>;
@@ -164,6 +205,11 @@ export class BrioObject3D {
     /** Optional 3D collider configuration. */
     public collision?: Collision3DType;
 
+    #body: BrioRigidBody | undefined;
+    /** Storage and slot the transform is bound to, so a body attached later binds to the same slot. */
+    #slotStorage: ComponentStorage | undefined;
+    #slotEntity: number = -1;
+
     static #emptyInstance?: BrioObject3D;
 
     /**
@@ -182,7 +228,10 @@ export class BrioObject3D {
         this.#name = name;
         this.#mesh = mesh;
         this.#material = material;
+        this.#meshId = BrioAssetIdTable.shared.intern(mesh);
+        this.#materialId = BrioAssetIdTable.shared.intern(material);
         this.#transform.depth = Math.round(Math.abs(depth));
+        this.#transform.attachVisualOwner(this);
     }
 
     /** Unique identifier of this `BrioObject3D`. */
@@ -201,6 +250,17 @@ export class BrioObject3D {
     }
     public set mesh(value: string) {
         this.#mesh = value;
+        this.#meshId = BrioAssetIdTable.shared.intern(value);
+        const visual = this.#transform.visualBuffer;
+        if (visual) visual[this.#transform.visualOffset + VISUAL_ASSET_OFFSET] = this.#meshId;
+    }
+
+    /**
+     * Id of `mesh` in `BrioAssetIdTable.shared` (`0` for no mesh). The render path resolves the mesh through it, and
+     * a bound object keeps it in its ECS `visual` slot.
+     */
+    public get meshId(): number {
+        return this.#meshId;
     }
 
     /** Name of the 3D `BrioMaterial` asset attached to this entity. */
@@ -209,6 +269,98 @@ export class BrioObject3D {
     }
     public set material(value: string) {
         this.#material = value;
+        this.#materialId = BrioAssetIdTable.shared.intern(value);
+        const visual = this.#transform.visualBuffer;
+        if (visual)
+            visual[this.#transform.visualOffset + VISUAL_MATERIAL_OFFSET] = this.#materialId;
+    }
+
+    /** Id of `material` in `BrioAssetIdTable.shared` (`0` for no material), kept like `meshId`. */
+    public get materialId(): number {
+        return this.#materialId;
+    }
+
+    /**
+     * Writes the mesh and material ids and the shadow flags into the ECS `visual` slot this object's transform was
+     * bound to.
+     *
+     * @internal
+     */
+    public writeVisualSlot(visual: Uint32Array, offset: number): void {
+        visual[offset + VISUAL_ASSET_OFFSET] = this.#meshId;
+        visual[offset + VISUAL_MATERIAL_OFFSET] = this.#materialId;
+        visual[offset + VISUAL_FLAGS_OFFSET] = this.#flagBits(visual[offset + VISUAL_FLAGS_OFFSET]);
+    }
+
+    /**
+     * Binds the rigid body to the slot the transform was just bound to.
+     *
+     * @internal
+     */
+    public bindSlot(storage: ComponentStorage, entityId: number, adopt: boolean): void {
+        this.#slotStorage = storage;
+        this.#slotEntity = entityId;
+        this.#body?.bindECS(storage, entityId, adopt);
+    }
+
+    /**
+     * Detaches the rigid body from the slot the transform is leaving.
+     *
+     * @internal
+     */
+    public unbindSlot(): void {
+        this.#body?.unbindECS();
+        this.#slotStorage = undefined;
+        this.#slotEntity = -1;
+    }
+
+    /**
+     * Rigid body simulated by the game in the fixed phase, or `undefined` (the default). The game integrates the
+     * body and pushes it out of solid `"box"` and `"sphere"` colliders, with `restitution` deciding the bounce.
+     * Only objects registered with the game or a scene are simulated, not child parts. While the object is
+     * registered, the body is a view of its ECS slot, so checkpoints and saves carry it. One body belongs to one
+     * object.
+     *
+     * @example
+     * ```ts
+     * crate.body = new BrioRigidBody({ gravity: { x: 0, y: -9.8, z: 0 }, restitution: 0.2 });
+     * crate.addCollider3D("box", "solid", { x: 0, y: 0, z: 0 }, { x: 1, y: 1, z: 1 });
+     * ```
+     */
+    public get body(): BrioRigidBody | undefined {
+        return this.#body;
+    }
+    public set body(body: BrioRigidBody | undefined) {
+        this.#setBody(body, false);
+    }
+
+    /** Attaches `body` (binding it to the current slot; `adopt` reads the slot into it) and releases the old one. */
+    #setBody(body: BrioRigidBody | undefined, adopt: boolean): void {
+        if (body === this.#body) return;
+        body?.attachTo(this);
+        const previous = this.#body;
+        if (previous) {
+            previous.unbindECS();
+            previous.attachTo(undefined);
+        }
+        this.#body = body;
+        if (body && this.#slotStorage) body.bindECS(this.#slotStorage, this.#slotEntity, adopt);
+    }
+
+    #flagBits(current: number): number {
+        const shadowBits = VisualFlag.CAST_SHADOW | VisualFlag.RECEIVE_SHADOW;
+        return (
+            (current & ~shadowBits) |
+            (this.#castShadow ? VisualFlag.CAST_SHADOW : 0) |
+            (this.#receiveShadow ? VisualFlag.RECEIVE_SHADOW : 0)
+        );
+    }
+
+    #writeFlags(): void {
+        const visual = this.#transform.visualBuffer;
+        if (!visual) return;
+        const at = this.#transform.visualOffset + VISUAL_FLAGS_OFFSET;
+        visual[at] = this.#flagBits(visual[at]);
     }
 
     /** Numeric entity ID allocated in `ECSWorld` (`-1` if unbound). */
@@ -267,6 +419,7 @@ export class BrioObject3D {
             source.#transform.depth,
         );
         copy.tag = source.tag;
+        copy.body = source.#body?.clone();
         copy.castShadow = source.castShadow;
         copy.receiveShadow = source.receiveShadow;
         copy.transform.position = {
@@ -288,23 +441,7 @@ export class BrioObject3D {
         copy.transform.visibility = source.transform.visibility;
         copy.transform.opacity = source.transform.opacity;
 
-        if (source.collision) {
-            copy.collision = {
-                enabled: source.collision.enabled,
-                shape: source.collision.shape,
-                colliderType: source.collision.colliderType,
-                pos: {
-                    x: source.collision.pos.x,
-                    y: source.collision.pos.y,
-                    z: source.collision.pos.z,
-                },
-                size: {
-                    x: source.collision.size.x,
-                    y: source.collision.size.y,
-                    z: source.collision.size.z,
-                },
-            };
-        }
+        copy.collision = copyCollision3D(source.collision);
         for (const child of source.#children) {
             const childName = child.#name.startsWith(source.#name)
                 ? name + child.#name.slice(source.#name.length)
@@ -331,6 +468,7 @@ export class BrioObject3D {
             material: this.#material,
             tag: this.tag,
             collision: copyCollision3D(this.collision),
+            body: captureBody(this.#body),
             children: this.#children.slice(),
         };
     }
@@ -342,10 +480,15 @@ export class BrioObject3D {
      * @param state State captured from this object
      */
     public restoreState(state: BrioObject3DState): void {
-        this.#mesh = state.mesh;
-        this.#material = state.material;
+        this.mesh = state.mesh;
+        this.material = state.material;
         this.tag = state.tag;
         this.collision = copyCollision3D(state.collision);
+        this.#setBody(state.body?.body, true);
+        if (state.body) {
+            const g = state.body.gravity;
+            state.body.body.gravity.set(g.x, g.y, g.z);
+        }
         for (let i = this.#children.length - 1; i >= 0; i--) {
             const child = this.#children[i];
             if (!state.children.includes(child)) this.removeChild(child);

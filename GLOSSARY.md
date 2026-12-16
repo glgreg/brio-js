@@ -5,8 +5,24 @@ BrioJS is an educational and rapid-prototyping 2D and 3D web game engine that br
 ## Core Lifecycle & World
 
 **Game (`BrioGame`)**:
-The central application entrypoint that manages the host container, dimension preset (`"2d"` or `"3d"`) or advanced configuration object, global subsystems, and scene orchestration.
+The central application entrypoint that manages the host container, dimension **Preset** (`"2d"`, `"3d"` or `"hybrid"`) or advanced configuration object, global subsystems, and scene orchestration.
 _Avoid_: App, Engine, Context, Stage
+
+**Preset**:
+The dimension a game is created for: `"2d"` (the default; no 3D transform buffer, `BrioObject3D` rejected), `"3d"` or `"hybrid"` (both). Presets are the only configuration values with aliases.
+_Avoid_: Mode, Profile, Template
+
+**Fixed Step (`fixedUpdate()`, `fixedTimestep`)**:
+Simulation run at a constant rate (`1 / 60` by default) a whole number of times per frame, at most `maxFixedSteps`, independent of the display rate; scenes join it with `onFixedUpdate()` and systems with the `"fixed"` phase.
+_Avoid_: Physics Tick, Fixed Frame
+
+**Interpolation (`interpolate: true`)**:
+Drawing each object between its last two fixed-step states (position, rotation, scale) by the fraction of a step left over, then restoring the simulated values, so motion looks smooth while the simulation stays fixed.
+_Avoid_: Extrapolation, Smoothing (for this)
+
+**Timer (`BrioTimer`)**:
+The game-time scheduler of a game or scene (`game.timer`, `scene.timer`): delayed, repeating and progress tasks that stop while the game is paused and follow `game.step()`.
+_Avoid_: Clock, Scheduler (for the class), setTimeout
 
 **Scene (`BrioScene`)**:
 An isolated, self-contained game stage (such as a main menu, playable level, or game-over screen) that owns its lifecycle phases (`preload`, `load`, `update`), active objects, layers, and cameras.
@@ -40,9 +56,41 @@ _Avoid_: Type, Category, Group (for this label)
 The spatial state of a 3D object, encompassing 3D position, scale, quaternion/Euler rotation, visibility, opacity, and local-to-world parent-child hierarchy.
 _Avoid_: Coordinates3D, Placement3D
 
+**Hierarchy Pass**:
+The loop that computes the world matrix of every 3D transform bound to a storage, parents before children, into `storage.worldMatrix3D`. It runs once per drawn frame, before the 3D passes; between passes, `transform.worldMatrix` stays exact on its own.
+_Avoid_: Scene Graph Update, Transform Sync
+
+**Asset Id**:
+The small integer that `BrioAssetIdTable.shared` assigns to an asset name (sprite, mesh, material), stored in an entity's `visual` slot and used by the render path to find the asset without a string lookup. `0` means none.
+_Avoid_: Asset Handle, Asset Index
+
+**System (`BrioSystem`)**:
+Per-frame logic that the game runs in a named phase of every frame (`preFixed`, `fixed`, `update`, `postUpdate`, `preRender`) and in a fixed order; registered with `game.systems.add()`.
+_Avoid_: Job, Processor, Behaviour
+
+**Command Buffer (`ECSCommandBuffer`)**:
+The queue of structural changes (create, destroy, add and remove components) of an `ECSWorld`, recorded during iteration and applied at once by `playback()`.
+_Avoid_: Deferred Queue, Pending Changes
+
 **Snapshot**:
 A high-speed binary capture of a scene's complete entity and component state at a specific moment in time, used for instant checkpoints, scene restarts, or translation to persistent storage.
 _Avoid_: Cache, Dump, StringifiedState
+
+**Checkpoint**:
+An in-memory capture of a game or scene: its **Snapshot** bytes plus what lives outside the ECS (each object's sprite, flip, parent, tag, collider and text, 3D parts, tile map contents, the `game.random` state, positional sounds), restored by `restoreCheckPoint()` and used by `restart()`.
+_Avoid_: Save (for the in-memory capture), Savepoint
+
+**Save (`game.saves`)**:
+A **Checkpoint** written to storage as a `.briosave` file in a named slot, with the state stores and registered participants, so it can be restored after a page reload. Objects are recorded by name and matched to the live objects of the rebuilt game.
+_Avoid_: Savegame, Save state, Persisted checkpoint
+
+**Storage Tier**:
+One place `BrioStorage` keeps data: `state` (memory), `session`, `local` (Web Storage), `db` (IndexedDB), `opfs` (origin private file system) or `file` (user-visible files).
+_Avoid_: Backend, Store (for the tier itself)
+
+**Storage Namespace (`BrioStorage.namespace(name)`)**:
+The storage tiers of one game, isolated from other games on the same origin by key prefix, database name and folder.
+_Avoid_: Profile, Bucket
 
 ## Rendering, Cameras & Composition
 
@@ -54,6 +102,10 @@ _Avoid_: Label, TextSprite, Caption (as class names)
 Custom GLSL hooks attached to a material (`surface()` per pixel, `vertex()` per vertex) that change what the built-in pipeline computes; lighting, shadows, fog and tone mapping still apply.
 _Avoid_: Program, Effect (for the asset)
 
+**Error Material**:
+The solid magenta material the WebGL2 backend draws in place of a built-in shader program that failed to compile or link, so a broken variant is visible instead of missing. A failed `BrioShader` falls back to the built-in shader instead.
+_Avoid_: Fallback Shader, Missing Material
+
 **Tone Mapping (`camera.toneMapping`)**:
 The curve that maps lit colors, which can exceed 1 in linear light, to displayable colors (`"aces"`, `"agx"`, `"neutral"`, `"reinhard"`), after `exposure`.
 _Avoid_: Color Grading, HDR (for the curve itself)
@@ -62,9 +114,25 @@ _Avoid_: Color Grading, HDR (for the curve itself)
 The number of canvas pixels per logical pixel. Game code, cameras and input always use logical pixels; the backing store is scaled by the pixel ratio (device pixel ratio times the fit scale).
 _Avoid_: Resolution, DPI, Zoom (for this factor)
 
+**Render Backend (`RenderBackend`)**:
+The graphics API implementation that draws the 3D passes (`WebGL2Backend`, the `Canvas2DBackend` software fallback, WebGPU planned), chosen by the backend cascade of `BrioRenderer` and loaded on demand. 2D content is drawn on the canvas 2D context, not by a backend.
+_Avoid_: Renderer (for the backend), Driver, Storage Backend (a storage tier is not a backend)
+
+**Compositor (`BrioCompositor`)**:
+The per-frame stage that draws the game, then the active scene: 2D passes per 2D camera, 3D passes per 3D camera, then every `ui` layer on top.
+_Avoid_: Render Loop, Pipeline (for the frame composition)
+
+**Render List (`RenderList`)**:
+The draws a backend queued for one pass, pooled and split into opaque (sorted by a packed state key, then front-to-back) and transparent (back-to-front). It makes no graphics API call, so every GPU backend shares it.
+_Avoid_: Draw Queue, Command Buffer (for the list itself)
+
 **Layer (`BrioLayer`)**:
 A discrete rendering plane with a defined update policy (`static`, `parallax`, `dynamic`, or `ui`) and ordering index, used to isolate redraw costs and stack gameplay graphics, dialogue boxes, and HUD overlays.
 _Avoid_: Z-Index, Depth, Priority
+
+**Light (`BrioLight`)**:
+A light of a scene's 3D passes: `"ambient"`, `"hemisphere"`, `"directional"` (optionally casting shadows), `"point"` or `"spot"`. Without lights, a default rig is used.
+_Avoid_: Lamp, LightSource
 
 **Viewport**:
 A normalized rectangular region of the screen assigned to a camera, enabling full-screen views, minimaps, or local multiplayer split-screen layouts.
@@ -99,8 +167,20 @@ _Current state_: a `BrioSprite` loads its own image from a source URI and draws 
 _Avoid_: Graphic, ImageElement, Frame
 
 **Animation (`BrioAnimation`)**:
-A time-based sequence of sprite frames or property transitions applied to an object over elapsed scene time.
+A sprite clip: a time-based sequence of sprite frames with a frame rate, looping and ping-pong settings.
 _Avoid_: Render, Draw, Loop
+
+**Sprite Animator (`BrioSpriteAnimator`)**:
+The per-object playback of a sprite clip (current frame, speed, pause), so several objects can play one clip independently; a `BrioSystem` in the `update` phase.
+_Avoid_: Animation Controller, Animation State
+
+**Tween (`BrioTween`)**:
+A timed change of numeric properties from their current values to target values along an easing curve, driven by a `BrioTimer` and chainable in steps.
+_Avoid_: Transition, Lerp Animation
+
+**Easing (`BrioEasing`)**:
+A curve that maps normalized time to progress, such as `cubicOut` or `bounceIn`, used by tweens.
+_Avoid_: Interpolator, Timing Function
 
 **TileMap (`BrioTileMap`)**:
 A grid-based 2D spatial map composed of reusable visual cells from a spritesheet (its **tileset**) and automatically merged static collision boundaries. It is drawn by the layer that holds it in cached **chunks** of tiles; maps can be imported from Tiled JSON.
@@ -113,6 +193,14 @@ _Avoid_: Geometry, Shape3D
 **Material (`BrioMaterial`)**:
 The surface appearance definition of a 3D mesh, specifying color, textures, shading mode, and opacity.
 _Avoid_: Skin, ShaderConfig
+
+**Model (`BrioModel`)**:
+A loaded 3D file (glTF 2.0, GLB, OBJ) whose meshes and materials are registered under `"<model>/<name>"` and turned into objects with `instantiate()`.
+_Avoid_: Scene (for the file), Asset Pack, Prefab (for the loaded file)
+
+**Model Extension (`BrioModel.registerExtension`)**:
+A handler that rewrites a glTF document using an extension (a compressed buffer, a compressed mesh) into core glTF before the loader reads it. `KHR_mesh_quantization` is built in; decoders are plugins.
+_Avoid_: Loader Plugin, Codec (for the handler)
 
 ## Physics & Collision
 
@@ -134,11 +222,116 @@ A notification dispatched by the engine once per frame, after `update()`, when t
 _Avoid_: Hit, Callback (as the concept), OnTrigger
 
 **RigidBody (`BrioRigidBody`)**:
-An optional physical simulation profile attached to an object that governs velocity, acceleration, gravity, mass, friction, and restitution.
+An optional physical simulation profile attached to an object as `object.body` that governs velocity, acceleration, gravity, mass, friction, and restitution. The game steps attached bodies in the fixed phase (the physics step) and keeps their values in the object's ECS `rigidBody` slot.
 _Avoid_: PhysicsBody, Mover
+
+**Physics Step**:
+The pass the game runs once per fixed step, after the game's own fixed code, while any rigid body is registered: it integrates every dynamic body and separates it from the solid colliders it overlaps. It is not a contact solver.
+_Avoid_: Physics tick, Simulation loop, Solver
+
+**Collision Group (`collision.groups`)**:
+Bit flags on a collider (`1` when omitted) naming the groups it belongs to. A query reports a collider only when it shares a bit with the query's `groups` option (all bits by default).
+_Avoid_: Layer (reserved for render layers), Category, Mask (as the collider's own field)
+
+**Query**:
+A question asked of the colliders at one instant through `game.physics` (raycast, overlap test, shape cast) or `game.pick`, answered without moving anything; results go into reused or caller-provided records.
+_Avoid_: Trace, Probe, Physics test
+
+**Character Body (`BrioCharacterBody2D`, `BrioCharacterBody3D`)**:
+A kinematic controller for a player or creature: the game sets its `velocity` and calls `moveAndSlide(dt)`, and the body moves the object along it through shape casts, sliding along what it touches and reporting floors, walls and ceilings. It is not simulated by the physics step.
+_Avoid_: Kinematic body, Player controller, Rigid body (a `BrioRigidBody` is simulated)
+
+**Camera Controls (`BrioOrbitControls`, `BrioFirstPersonControls`, `BrioThirdPersonControls`)**:
+Objects that turn and place a `BrioCamera3D` from the mouse each frame (`controls.update(dt)`): around a point (orbit), from a character's eyes (first person) or on an arm behind it (third person).
+_Avoid_: Camera rig, Camera controller (a controller moves characters), Camera manager
+
+**One-Way Platform (`collision.oneWay`)**:
+A 2D solid collider that blocks a character body only when it comes down onto its top; the character passes through it from below and from the sides.
+_Avoid_: Jump-through platform, Semi-solid
+
+## Audio
+
+**Bus**:
+A named mixing stage of `BrioAudioMixer` (`master`, `bgm`, `sfx`, and those added with `addBus`) with its own volume and mute; every audio feeds one bus, and each bus feeds its parent up to `master`.
+_Avoid_: Channel, Track
+
+**Audio Emitter (`BrioAudioEmitter`)**:
+One playing positional sound, at a fixed world point (`game.audio.playAt`) or following an object (`game.audio.playOn`), whose panning and gain follow its distance and direction from the **Audio Listener**. Directional emitters shape the sound with cones around their forward axis.
+_Avoid_: Sound Source, Speaker, 3D Sound
+
+**Ducking**:
+Lowering one bus while another plays, such as music under dialogue or effects (`BrioAudioMixer.duck`). The gain ramps down over the attack when the first voice of the trigger bus starts and back up over the release after its last voice.
+
+**Voice Budget**:
+The most sounds that play through a source node at once (`BrioAudioMixer.voiceBudget`, 32 by default). Over it, the sounds of lowest priority and then lowest audibility become **Virtual Voices**.
+_Avoid_: Channel Limit, Polyphony
+
+**Virtual Voice**:
+A playing sound over the **Voice Budget**: it keeps its place in time without a source node and plays again from there when it ranks within the budget.
+_Avoid_: Muted Voice, Paused Voice
+
+**Music Player (`game.music`)**:
+Plays one music track at a time, crossfading between tracks and looping a region after an optional intro.
+_Avoid_: Jukebox, Soundtrack Manager
+
+**Audio Listener**:
+The pose (position, forward, up) positional sound is heard from: a camera by default (`game.audio.listener`), or a pose set by code such as an XR head.
+_Avoid_: Ear, Microphone
+
+## Interface
+
+**State Store (`BrioStateStore`)**:
+Named values the game publishes for its interface (`game.state.define(name, { defaults })`), read with `get` and as immutable snapshots (`getSnapshot`), with listeners called at most once per frame after `update()`. A store can persist in a storage tier.
+_Avoid_: Model, Reactive State, Observable
+
+**Request**:
+A named, plain-data message from the interface to the game (`game.ui.send(name, payload)`), handled by the game's `game.ui.onRequest` handler at the start of the next frame. Gameplay input is an **Action**, not a request.
+_Avoid_: Command, UI Event, Action (for this)
+
+**DOM Root (`BrioDOMRoot`)**:
+An HTML element over the canvas (`game.ui.mount(name)`) where the interface is built with markup or a framework, sized so that one CSS pixel is one logical game pixel; it talks to the game only through state stores, requests and notices.
+_Avoid_: Overlay, HTML Layer, UI Layer (a **Layer** is a canvas rendering plane)
+
+**Dialogue Runner (`BrioDialogue`)**:
+Runs a dialogue script given as plain data (nodes of lines, then choices, with conditions over flags) and reports lines and choices as events, with no rendering of its own. Its position is plain data, so it is saved and replayed.
+_Avoid_: Dialogue System, Conversation Manager
+
+**Text Reveal (`BrioTextReveal`)**:
+Shows a line character by character over game time, pausing after punctuation and where the markup says, and can skip to the end.
+_Avoid_: Typewriter (in code), Text Animation
+
+**Notice**:
+A named, plain-data, transient message from the game to the interface (`game.ui.notify(name, payload)`), delivered after `update()` to `game.ui.onNotice` listeners; for things that are not state, such as a toast.
+_Avoid_: Event, Signal, Broadcast
 
 ## Input
 
 **Action**:
 A named gameplay intent (`"jump"`, `"left"`) bound to one or more inputs (keys, mouse buttons, gamepad buttons or axes, touch) in the **Input Map** (`game.input`, `BrioInputMap`). Gameplay code queries actions instead of devices, so controls can be rebound and saved.
 _Avoid_: Command, Control, Keybind (for the action itself)
+
+**Input Injection**:
+Applying an input event (`game.input.inject(event)`, a `BrioInputEvent`) through the same path a DOM event takes, without the device: for tests, bots and replays.
+_Avoid_: Fake Input, Simulated Event
+
+**Virtual Control (`BrioVirtualStick`, `BrioVirtualButton`)**:
+An on-screen stick or button in a **DOM Root** that reports a named control of `game.input.virtual`, bound to actions with `{ device: "virtual", control }` like a key or a gamepad button.
+_Avoid_: Virtual Joystick, Touch Button, On-Screen Gamepad
+
+**Input Recording (`BrioInputRecording`)**:
+The time of each frame and the input events applied before it, captured by `game.input.record()` and fed back by `replay()`; with the same seed and starting state, a replay reproduces the run.
+_Avoid_: Demo, Macro, Input Log
+
+## Debugging
+
+**Profiler (`game.debugging.profile`)**:
+The per-frame timing of the parts of a step (fixed, update, collisions, render, the whole frame), of each system and, where the browser allows it, of the GPU, smoothed over frames. It runs only while the **Stats Overlay** is on.
+_Avoid_: Tracer, Benchmark (for the in-game timing)
+
+**Stats Overlay (`game.debugging.stats`)**:
+The panel drawn over the canvas with the **Profiler** times, draw counts and the slowest systems.
+_Avoid_: HUD, Performance Monitor
+
+**Frame Capture (`game.captureFrame()`)**:
+The canvas encoded as an image (PNG by default) as the last step drew it, with every backend; DOM roots are not part of it.
+_Avoid_: Screenshot (for the engine call; screenshots of the page include DOM roots)

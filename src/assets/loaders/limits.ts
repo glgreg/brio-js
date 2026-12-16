@@ -13,15 +13,37 @@ export interface ModelLoaderLimits {
     maxImageDimension: number;
     /** Maximum glTF node hierarchy depth (defaults to 128). */
     maxNodeDepth: number;
+    /** Maximum number of glTF nodes (defaults to 65,536). */
+    maxNodes: number;
+    /** Maximum number of glTF skins (defaults to 1,024). */
+    maxSkins: number;
+    /** Maximum number of joints in one glTF skin (defaults to 1,024). */
+    maxJoints: number;
+    /** Maximum bytes that glTF extension handlers may decode for one model (defaults to 512 MiB). */
+    maxDecodedBytes: number;
 }
 
 /** Error thrown when a model exceeds a `ModelLoaderLimits` value or references data outside its buffers. */
-export class ModelLimitError extends Error {
+export class BrioModelLimitError extends Error {
+    /**
+     * Creates the error with `name` set to `"BrioModelLimitError"`.
+     *
+     * @param message Description of the exceeded limit
+     */
     constructor(message: string) {
         super(message);
-        this.name = "ModelLimitError";
+        this.name = "BrioModelLimitError";
     }
 }
+
+/**
+ * Former name of `BrioModelLimitError`, the same class, so `instanceof` checks keep working.
+ *
+ * @deprecated Use `BrioModelLimitError`. This alias is removed in 1.0.
+ */
+export const ModelLimitError = BrioModelLimitError;
+/** @deprecated Use `BrioModelLimitError`. This alias is removed in 1.0. */
+export type ModelLimitError = BrioModelLimitError;
 
 const DEFAULT_LIMITS: ModelLoaderLimits = {
     maxFileBytes: 256 * 1024 * 1024,
@@ -29,6 +51,10 @@ const DEFAULT_LIMITS: ModelLoaderLimits = {
     maxAccessorComponents: 64 * 1024 * 1024,
     maxImageDimension: 8192,
     maxNodeDepth: 128,
+    maxNodes: 65536,
+    maxSkins: 1024,
+    maxJoints: 1024,
+    maxDecodedBytes: 512 * 1024 * 1024,
 };
 
 const activeLimits: ModelLoaderLimits = { ...DEFAULT_LIMITS };
@@ -44,7 +70,7 @@ export function getModelLoaderLimits(): Readonly<ModelLoaderLimits> {
 
 /**
  * Overrides some loader limits (e.g. raise `maxImageDimension` for a trusted desktop build), or restores the
- * defaults when called without arguments.
+ * defaults when called without arguments. Limits not named in `limits` keep their current value.
  *
  * @param limits Partial limits to apply
  * @example
@@ -57,7 +83,7 @@ export function configureModelLoaderLimits(limits?: Partial<ModelLoaderLimits>):
 }
 
 /**
- * Throws a `ModelLimitError` when `byteLength` exceeds `limit`.
+ * Throws a `BrioModelLimitError` when `byteLength` exceeds `limit`.
  *
  * @param what Description used in the error message
  * @param byteLength Size to check
@@ -65,7 +91,9 @@ export function configureModelLoaderLimits(limits?: Partial<ModelLoaderLimits>):
  */
 export function assertByteLimit(what: string, byteLength: number, limit: number): void {
     if (!(byteLength <= limit)) {
-        throw new ModelLimitError(`${what} is ${byteLength} bytes, above the ${limit}-byte limit.`);
+        throw new BrioModelLimitError(
+            `${what} is ${byteLength} bytes, above the ${limit}-byte limit.`,
+        );
     }
 }
 

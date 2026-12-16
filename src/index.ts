@@ -9,6 +9,9 @@ import { BrioAtlas as Atlas } from "./assets/BrioAtlas";
 import { BrioTexture as Texture, TextureRegistry } from "./assets/BrioTexture";
 import { BrioSpriteSheet as SpriteSheet } from "./assets/BrioSpriteSheet";
 import { BrioAnimation as Animation } from "./assets/BrioAnimation";
+import { BrioSpriteAnimator as SpriteAnimator } from "./animation/BrioSpriteAnimator";
+import { BrioTween as Tween } from "./animation/BrioTween";
+import { BrioEasing as Easing } from "./animation/BrioEasing";
 import { BrioMesh as Mesh } from "./assets/BrioMesh";
 import { BrioMaterial as Material } from "./assets/BrioMaterial";
 import { BrioShader as Shader } from "./assets/BrioShader";
@@ -30,28 +33,57 @@ import { BrioUtils as Utils } from "./tools/BrioUtils";
 import { PlatformAdapter } from "./tools/PlatformAdapter";
 import { BrioCamera2D as Camera2D } from "./cameras/BrioCamera2D";
 import { BrioCamera3D as Camera3D } from "./cameras/BrioCamera3D";
+import {
+    BrioOrbitControls,
+    BrioFirstPersonControls,
+    BrioThirdPersonControls,
+} from "./cameras/BrioCameraControls";
 import { BrioAudio as Audio } from "./assets/BrioAudio";
 import { BrioAudioMixer as AudioMixer } from "./audio/BrioAudioMixer";
+import {
+    BrioSpatialAudio as SpatialAudio,
+    BrioAudioEmitter as AudioEmitter,
+} from "./audio/BrioSpatialAudio";
+import { BrioMusicPlayer as MusicPlayer } from "./audio/BrioMusicPlayer";
 import { BrioLight as Light } from "./objects/BrioLight";
+import { BrioUI as UI } from "./ui/BrioUI";
+import { BrioStateStore as StateStore } from "./ui/BrioStateStore";
+import { BrioStateRegistry as StateRegistry } from "./ui/BrioStateRegistry";
+import { BrioDOMRoot as DOMRoot } from "./ui/BrioDOMRoot";
+import {
+    BrioVirtualStick as VirtualStick,
+    BrioVirtualButton as VirtualButton,
+} from "./ui/BrioVirtualControls";
+import { BrioVirtualInput as VirtualInput } from "./input/BrioVirtualInput";
+import { BrioDialogue as Dialogue } from "./ui/BrioDialogue";
+import { BrioTextReveal as TextReveal } from "./ui/BrioTextReveal";
+import { parseTextMarkup } from "./ui/BrioTextMarkup";
 import { BrioRandom as Random } from "./math/BrioRandom";
 import {
     configureModelLoaderLimits,
     getModelLoaderLimits,
+    BrioModelLimitError,
     ModelLimitError,
 } from "./assets/loaders/limits";
 import { BrioCollision as Collision } from "./math/BrioCollision";
+import { BrioSaveFileError } from "./storage/BrioSaveFile";
+import { BrioProfiler } from "./debugging/BrioProfiler";
 import { BrioRigidBody as RigidBody } from "./physics/BrioRigidBody";
+import { BrioCharacterBody2D, BrioCharacterBody3D } from "./physics/BrioCharacterBody";
 import { SpatialHash2D } from "./physics/SpatialHash2D";
-import { SpatialOctree3D } from "./physics/SpatialOctree3D";
+import { SpatialHash3D, SpatialOctree3D } from "./physics/SpatialHash3D";
 import { ECSWorld } from "./ecs/ECSWorld";
 import {
     ComponentStorage,
     ComponentMask,
     DirtyFlag,
     StorageLayoutFlag,
+    VisualFlag,
 } from "./ecs/ComponentStorage";
+import { BrioAssetIdTable } from "./ecs/BrioAssetIdTable";
 import { BrioSerializer as Serializer } from "./storage/BrioSerializer";
 import { BrioStorage as Storage } from "./storage/BrioStorage";
+import { BrioStorageQuotaError as StorageQuotaError } from "./storage/BrioStorageErrors";
 import { BrioRenderer as Renderer } from "./rendering/BrioRenderer";
 import { Canvas2DBackend } from "./rendering/Canvas2DBackend";
 import { WebGL2Backend } from "./rendering/WebGL2Backend";
@@ -69,6 +101,7 @@ export type {
     PreloadAsset,
     FullScreenMode,
     LoadProgress,
+    BrioCaptureOptions,
 } from "./game/BrioGame";
 export type { ComponentStorageLayout } from "./ecs/ComponentStorage";
 export type { ViewportPreset } from "./core/BrioViewport";
@@ -78,6 +111,9 @@ export type { CanvasBackground } from "./game/BrioCanvasBackground";
 export type { CanvasFPSPosition } from "./game/BrioSpriteRenderer";
 export type { UpdaterObjectParam } from "./game/BrioUpdater";
 export type { BrioAssets } from "./game/BrioAssetManager";
+export type { BrioAssetMap } from "./game/BrioAssetMap";
+export type { BrioSystem, BrioSystemPhase, BrioSystemScheduler } from "./game/BrioSystems";
+export type { ECSCommandBuffer } from "./ecs/ECSCommandBuffer";
 export type { SpriteType, SpriteProperties, SpriteSourceRect } from "./assets/BrioSprite";
 export type { Atlas as AtlasData } from "./assets/BrioAtlas";
 export type {
@@ -91,19 +127,89 @@ export type { TextureFilter, TextureWrap } from "./assets/BrioTexture";
 export type { BrioShaderOptions } from "./assets/BrioShader";
 export type { BrioShadowOptions } from "./objects/BrioLight";
 export type { BrioModelOptions, ModelFormat, ModelBoundingBox } from "./assets/BrioModel";
-export type { ParsedModelData, OBJLoaderOptions } from "./assets/loaders/OBJLoader";
+export type {
+    ParsedModelData,
+    ParsedModelNode,
+    OBJLoaderOptions,
+} from "./assets/loaders/OBJLoader";
 export type {
     StartingTime,
     IterationTypes,
     PlayTogetherConfig,
     BrioAudioOptions,
 } from "./assets/BrioAudio";
-export type { AudioBusName } from "./audio/BrioAudioMixer";
+export type {
+    AudioBusName,
+    BrioBusOptions,
+    BrioDuckOptions,
+    BrioVoiceCounts,
+    BrioVoiceStats,
+} from "./audio/BrioAudioMixer";
+export type { BrioMusicOptions } from "./audio/BrioMusicPlayer";
+export type {
+    BrioSpatialSoundOptions,
+    BrioAudioListenerPose,
+    BrioAudioListenerSource,
+    BrioSpatialTarget,
+} from "./audio/BrioSpatialAudio";
 export type { BrioLightType, BrioLightOptions } from "./objects/BrioLight";
+export type {
+    BrioRequestHandler,
+    BrioNoticeListener,
+    BrioRequestOptions,
+    BrioUIOwner,
+    BrioFocusNavigation,
+} from "./ui/BrioUI";
+export type { BrioDOMRootOptions } from "./ui/BrioDOMRoot";
+export type {
+    BrioVirtualControl,
+    BrioVirtualControlOptions,
+    BrioVirtualControlVisibility,
+    BrioVirtualStickOptions,
+    BrioVirtualButtonOptions,
+} from "./ui/BrioVirtualControls";
+export type {
+    BrioDialogueCondition,
+    BrioDialogueEffects,
+    BrioDialogueLine,
+    BrioDialogueChoice,
+    BrioDialogueNode,
+    BrioDialogueScript,
+    BrioDialogueFlags,
+    BrioDialogueLineEvent,
+    BrioDialogueOption,
+    BrioDialogueEndEvent,
+    BrioDialogueEvents,
+    BrioDialogueListener,
+    BrioDialogueStatus,
+    BrioDialogueSave,
+    BrioDialogueStateValues,
+    BrioDialogueOptions,
+} from "./ui/BrioDialogue";
+export type {
+    BrioTextTarget,
+    BrioTextRevealTarget,
+    BrioTextRevealOptions,
+} from "./ui/BrioTextReveal";
+export type {
+    BrioTextStyle,
+    BrioTextSpan,
+    BrioTextPause,
+    BrioParsedText,
+} from "./ui/BrioTextMarkup";
+export type {
+    BrioStateTier,
+    BrioStateValues,
+    BrioStateMigrations,
+    BrioStateStoreOptions,
+    BrioStateListener,
+    BrioStateFrameListener,
+} from "./ui/BrioStateStore";
 export type { LightingEnvironment } from "./rendering/lighting";
 export type { BrioRandomSeed } from "./math/BrioRandom";
 export type { RandomSource } from "./math/BrioMath";
 export type { ModelLoaderLimits } from "./assets/loaders/limits";
+export type { BrioModelDocument, BrioModelExtensionHandler } from "./assets/loaders/extensions";
 export type { SceneContent, BrioSceneState } from "./core/BrioScene";
 export type {
     KeyActions,
@@ -124,6 +230,7 @@ export type {
     GamepadButtonBinding,
     GamepadAxisBinding,
     TouchBinding,
+    VirtualBinding,
     InputDevice,
     InputMapControllers,
     InputMapJSON,
@@ -132,17 +239,58 @@ export type {
     InputCaptureOptions,
 } from "./input/BrioInputMap";
 export type { InputLogicalSize } from "./input/InputSpace";
+export type {
+    BrioInputEvent,
+    BrioKeyboardInputEvent,
+    BrioMouseInputEvent,
+    BrioTouchInputEvent,
+    BrioGamepadInputEvent,
+    BrioRequestInputEvent,
+    BrioVirtualInputEvent,
+    BrioInputListener,
+    BrioInputRecording,
+} from "./input/BrioInputEvents";
 export type { SnapshotInfo } from "./storage/BrioSerializer";
+export type {
+    BrioSaves,
+    BrioSaveParticipant,
+    BrioSaveData,
+    BrioSaveMigrator,
+    BrioSavesOptions,
+    BrioSaveOptions,
+    BrioSaveInfo,
+    BrioSaveLoadResult,
+} from "./game/BrioSaves";
 // Types referenced by the public API (so the generated reference can link them); they are covered by the
 // public surface review planned before 1.0 (docs/ROADMAP.md)
-export type { AsyncDatabaseStorage, SyncStorageAdapter } from "./storage/BrioStorage";
+export type {
+    AsyncDatabaseStorage,
+    SyncStorageAdapter,
+    BrioStorageNamespace,
+} from "./storage/BrioStorage";
+export type {
+    BrioStorageWriteResult,
+    BrioStorageFailureReason,
+    BrioStorageQuotaPolicy,
+} from "./storage/BrioStorageErrors";
+export type { BrioOPFSStorage, BrioOPFSBackend, BrioFileData } from "./storage/BrioOPFSStorage";
+export type {
+    BrioFileStorage,
+    BrioFileExportMethod,
+    BrioFileExportOptions,
+    BrioFileImportOptions,
+    BrioFileHooks,
+} from "./storage/BrioFileStorage";
 export type { BrioAnimationOptions } from "./assets/BrioAnimation";
+export type { BrioSpriteAnimatorPlayOptions } from "./animation/BrioSpriteAnimator";
+export type { BrioTweenEase } from "./animation/BrioTween";
+export type { BrioEasingFunction, BrioEasingName } from "./animation/BrioEasing";
 export type { BrioRegistry } from "./core/BrioRegistry";
 export type { BrioTimerHandle } from "./core/BrioTimer";
 export type { BrioUpdater } from "./game/BrioUpdater";
 export type { CollisionListeners } from "./physics/BrioCollisionEvents";
 export type { CompositorSource } from "./rendering/BrioCompositor";
-export type { GLTFBinaryBuffers } from "./assets/loaders/GLBLoader";
+export type { GLTFBinaryBuffers, GLTFLoadOptions } from "./assets/loaders/GLBLoader";
 export type { MaterialShadingMode } from "./assets/BrioMaterial";
 export type { PendingTexture } from "./assets/loaders/OBJLoader";
 export type { SpriteSheetCellRect } from "./assets/BrioSpriteSheet";
@@ -153,15 +301,37 @@ export type {
     SquareCollisionType,
     CircleCollisionType,
 } from "./math/BrioCollision";
-export type { BrioRigidBodyOptions } from "./physics/BrioRigidBody";
+export type { BrioRigidBodyOptions, BrioRigidBodyState } from "./physics/BrioRigidBody";
+export type {
+    BrioPhysics,
+    BrioQueryOptions,
+    BrioRaycastHit2D,
+    BrioRaycastHit3D,
+    BrioPickOptions,
+    BrioPickHit,
+} from "./physics/BrioPhysics";
+export type {
+    BrioCharacterBodyOptions,
+    BrioCharacterBody2DOptions,
+    BrioCharacterBody3DOptions,
+    BrioCharacterContactKind,
+    BrioCharacterContact2D,
+    BrioCharacterContact3D,
+} from "./physics/BrioCharacterBody";
 export type { CameraBounds2D, CameraScreenSpace2D } from "./cameras/BrioCamera2D";
 export type {
     CameraProjection3D,
     BrioCamera3DOptions,
+    BrioCameraFollow3DOptions,
     BrioRay3D,
     ToneMappingMode,
     BrioFog,
 } from "./cameras/BrioCamera3D";
+export type {
+    BrioOrbitControlsOptions,
+    BrioFirstPersonControlsOptions,
+    BrioThirdPersonControlsOptions,
+} from "./cameras/BrioCameraControls";
 export type { LayerPolicy, BrioLayerOptions } from "./core/BrioLayer";
 export type { ViewportRect } from "./core/BrioViewport";
 export type { MouseButton } from "./input/BrioMouse";
@@ -179,7 +349,9 @@ export type {
     DebugGridProperties,
     DebugFPSOverlayProperties,
     DebugRenderProperties,
+    DebugStatsProperties,
 } from "./debugging/BrioDebugger";
+export type { BrioProfileSection, BrioSystemTiming } from "./debugging/BrioProfiler";
 export type {
     AnyCSSString,
     CSSPosition,
@@ -216,6 +388,9 @@ export {
     TextureRegistry,
     SpriteSheet as BrioSpriteSheet,
     Animation as BrioAnimation,
+    SpriteAnimator as BrioSpriteAnimator,
+    Tween as BrioTween,
+    Easing as BrioEasing,
     Mesh as BrioMesh,
     Material as BrioMaterial,
     Shader as BrioShader,
@@ -239,29 +414,54 @@ export {
     InputMap as BrioInputMap,
     Camera2D as BrioCamera2D,
     Camera3D as BrioCamera3D,
+    BrioOrbitControls,
+    BrioFirstPersonControls,
+    BrioThirdPersonControls,
     Audio as BrioAudio,
     AudioMixer as BrioAudioMixer,
+    SpatialAudio as BrioSpatialAudio,
+    AudioEmitter as BrioAudioEmitter,
+    MusicPlayer as BrioMusicPlayer,
+    UI as BrioUI,
+    StateStore as BrioStateStore,
+    StateRegistry as BrioStateRegistry,
+    DOMRoot as BrioDOMRoot,
+    VirtualStick as BrioVirtualStick,
+    VirtualButton as BrioVirtualButton,
+    VirtualInput as BrioVirtualInput,
+    Dialogue as BrioDialogue,
+    TextReveal as BrioTextReveal,
+    parseTextMarkup,
     Light as BrioLight,
     Random as BrioRandom,
     configureModelLoaderLimits,
     getModelLoaderLimits,
+    BrioModelLimitError,
     ModelLimitError,
     Collision as BrioCollision,
     RigidBody as BrioRigidBody,
+    BrioCharacterBody2D,
+    BrioCharacterBody3D,
     SpatialHash2D,
+    SpatialHash3D,
     SpatialOctree3D,
     ECSWorld,
     ComponentStorage,
     ComponentMask,
     DirtyFlag,
     StorageLayoutFlag,
+    VisualFlag,
+    BrioAssetIdTable,
     Serializer as BrioSerializer,
+    BrioSaveFileError,
     Storage as BrioStorage,
+    StorageQuotaError as BrioStorageQuotaError,
     Renderer as BrioRenderer,
     Canvas2DBackend,
     WebGL2Backend,
     Console as BrioConsole,
     Debugger as BrioDebugger,
+    BrioProfiler,
     BrioVec2,
     Vector2,
     BrioVec3,
@@ -273,9 +473,12 @@ export {
 };
 
 /**
- * Default namespace object bundling all core BrioJS classes and math utilities.
- * Individual named imports (`import { BrioGame, BrioObject2D } from "@brio-js/core"`) are recommended for optimal
- * tree-shaking.
+ * Default namespace object bundling every value export of BrioJS, keyed by its name without the `Brio` prefix
+ * (`Brio.Game` is `BrioGame`). `tests/base/DefaultExport.test.ts` keeps it in step with the named exports.
+ *
+ * @deprecated Use named imports (`import { BrioGame, BrioObject2D } from "@brio-js/core"`), which tree-shake. The
+ * default object keeps every export in the bundle and is removed in 1.0. The prefixed keys `BrioAssetIdTable`,
+ * `BrioVec2`, `BrioVec3` and `BrioQuat` are deprecated as well: use `AssetIdTable`, `Vec2`, `Vec3` and `Quat`.
  */
 const Brio = {
     Game,
@@ -291,6 +494,9 @@ const Brio = {
     TextureRegistry,
     SpriteSheet,
     Animation,
+    SpriteAnimator,
+    Tween,
+    Easing,
     Mesh,
     Material,
     Shader,
@@ -314,32 +520,67 @@ const Brio = {
     Camera3D,
     Audio,
     AudioMixer,
+    SpatialAudio,
+    AudioEmitter,
+    MusicPlayer,
+    UI,
+    StateStore,
+    StateRegistry,
+    DOMRoot,
+    VirtualStick,
+    VirtualButton,
+    VirtualInput,
+    Dialogue,
+    TextReveal,
+    parseTextMarkup,
     Light,
     Random,
     Collision,
     RigidBody,
     SpatialHash2D,
+    SpatialHash3D,
     SpatialOctree3D,
     ECSWorld,
     ComponentStorage,
     ComponentMask,
     DirtyFlag,
     StorageLayoutFlag,
+    VisualFlag,
+    AssetIdTable: BrioAssetIdTable,
+    BrioAssetIdTable,
     Serializer,
     Storage,
+    StorageQuotaError,
     Renderer,
     Canvas2DBackend,
     WebGL2Backend,
     Console,
     Debugger,
+    Profiler: BrioProfiler,
+    Vec2: BrioVec2,
     BrioVec2,
     Vector2,
+    Vec3: BrioVec3,
     BrioVec3,
     Vector3,
+    Quat: BrioQuat,
     BrioQuat,
     Quaternion,
     Matrix4,
     Math,
+    DEFAULT_LAYER_NAME,
+    TILE_MAP_LIMITS,
+    GAMEPAD_BUTTON_NAMES,
+    MOUSE_BUTTON_NAMES,
+    OrbitControls: BrioOrbitControls,
+    FirstPersonControls: BrioFirstPersonControls,
+    ThirdPersonControls: BrioThirdPersonControls,
+    configureModelLoaderLimits,
+    getModelLoaderLimits,
+    ModelLimitError: BrioModelLimitError,
+    CharacterBody2D: BrioCharacterBody2D,
+    CharacterBody3D: BrioCharacterBody3D,
+    SaveFileError: BrioSaveFileError,
 };
 
 export default Brio;

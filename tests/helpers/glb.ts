@@ -1,3 +1,39 @@
+import type { GLTFDocument } from "../../src/assets/loaders/GLBLoader";
+
+/** An entry of one of the arrays of a glTF document (`GLTFItem<"accessors">` is an accessor). */
+export type GLTFItem<K extends GLTFArrayKey> = NonNullable<GLTFDocument[K]>[number];
+
+/** A glTF document with meshes and no nodes: the loader reads its meshes directly. */
+export type GLTFMeshFixture = GLTFDocument &
+    Pick<GLTFFixture, "asset" | "buffers" | "bufferViews" | "accessors" | "meshes">;
+
+/** The members of a glTF document that are arrays of objects. */
+type GLTFArrayKey =
+    | "buffers"
+    | "bufferViews"
+    | "accessors"
+    | "nodes"
+    | "scenes"
+    | "skins"
+    | "materials"
+    | "meshes"
+    | "textures"
+    | "images";
+
+/**
+ * A glTF document built by a test: the core arrays are present, so a test can rewrite `json.accessors[0]` without
+ * checking for them first. It is still a `GLTFDocument`, so the loaders read it as they read a file.
+ */
+export interface GLTFFixture extends GLTFDocument {
+    asset: { version: string };
+    buffers: GLTFItem<"buffers">[];
+    bufferViews: GLTFItem<"bufferViews">[];
+    accessors: GLTFItem<"accessors">[];
+    meshes: GLTFItem<"meshes">[];
+    nodes: GLTFItem<"nodes">[];
+    scenes: GLTFItem<"scenes">[];
+}
+
 /**
  * Packs a glTF JSON document and its binary buffer into a GLB 2.0 container (header + JSON chunk + BIN chunk).
  *

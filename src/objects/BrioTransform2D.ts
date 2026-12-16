@@ -1,7 +1,93 @@
-import { ComponentStorage, DirtyFlag, VISUAL_VISIBILITY_OFFSET } from "../ecs/ComponentStorage";
+import {
+    ComponentStorage,
+    DirtyFlag,
+    VISUAL_FLAGS_OFFSET,
+    VISUAL_VISIBILITY_OFFSET,
+    VisualFlag,
+    type VisualSlotOwner,
+} from "../ecs/ComponentStorage";
 import { clamp } from "../math/BrioMath";
 import type { Vec2, Vec2Bool } from "../math/index";
 import { BrioVec2, create } from "../math/vec2";
+
+/**
+ * Mirror flags of a `BrioTransform2D`. While the transform is bound to an ECS slot, the flags live as
+ * `VisualFlag.FLIP_X` and `VisualFlag.FLIP_Y` bits in the slot's `visual` buffer, so direct writes such as
+ * `transform.flip.x = true` reach the buffer and mark the transform dirty.
+ */
+class BrioFlip2D implements Vec2Bool {
+    // Own enumerable accessors (defined in the constructor with shared functions), so `toEqual({ x, y })` and
+    // spreading keep working as they did with the plain object this class replaces
+    declare x: boolean;
+    declare y: boolean;
+
+    #x: boolean = false;
+    #y: boolean = false;
+    #visual?: Uint32Array;
+    #offset: number = 0;
+    readonly #onChange: () => void;
+
+    static readonly #descriptors: PropertyDescriptorMap = {
+        x: {
+            get(this: BrioFlip2D): boolean {
+                return this.#read(VisualFlag.FLIP_X);
+            },
+            set(this: BrioFlip2D, value: boolean) {
+                this.#write(VisualFlag.FLIP_X, value);
+            },
+            enumerable: true,
+        },
+        y: {
+            get(this: BrioFlip2D): boolean {
+                return this.#read(VisualFlag.FLIP_Y);
+            },
+            set(this: BrioFlip2D, value: boolean) {
+                this.#write(VisualFlag.FLIP_Y, value);
+            },
+            enumerable: true,
+        },
+    };
+
+    constructor(onChange: () => void) {
+        this.#onChange = onChange;
+        Object.defineProperties(this, BrioFlip2D.#descriptors);
+    }
+
+    /** Moves the flags into `visual[offset]`, keeping the other bits of that slot. */
+    public bind(visual: Uint32Array, offset: number): void {
+        const x = this.x;
+        const y = this.y;
+        this.#visual = visual;
+        this.#offset = offset;
+        const others = visual[offset] & ~(VisualFlag.FLIP_X | VisualFlag.FLIP_Y);
+        visual[offset] = others | (x ? VisualFlag.FLIP_X : 0) | (y ? VisualFlag.FLIP_Y : 0);
+    }
+
+    /** Copies the flags back out of the buffer. */
+    public unbind(): void {
+        if (!this.#visual) return;
+        this.#x = this.x;
+        this.#y = this.y;
+        this.#visual = undefined;
+    }
+
+    #read(bit: VisualFlag): boolean {
+        if (this.#visual) return (this.#visual[this.#offset] & bit) !== 0;
+        return bit === VisualFlag.FLIP_X ? this.#x : this.#y;
+    }
+
+    #write(bit: VisualFlag, value: boolean): void {
+        if (this.#visual) {
+            const flags = this.#visual[this.#offset];
+            this.#visual[this.#offset] = value ? flags | bit : flags & ~bit;
+        } else if (bit === VisualFlag.FLIP_X) {
+            this.#x = value;
+        } else {
+            this.#y = value;
+        }
+        this.#onChange();
+    }
+}
 
 /**
  * Contract representing a 2D spatial transform component with local and world hierarchy support.
@@ -58,7 +144,9 @@ export class BrioTransform2D implements Transform2D {
     #scale: BrioVec2;
     #pivot: BrioVec2;
     #skew: BrioVec2;
-    #flip: Vec2Bool = { x: false, y: false };
+    readonly #flip: BrioFlip2D = new BrioFlip2D(() => {
+        this.#markDirty();
+    });
     #visibility: boolean = true;
     #opacity: number = 1;
     #depth: number = 1;
@@ -67,6 +155,7 @@ export class BrioTransform2D implements Transform2D {
     #children: BrioTransform2D[] = [];
     #ecsStorage?: ComponentStorage;
     #entityId: number = -1;
+    #visualOwner?: VisualSlotOwner;
 
     /**
      * Creates a new `BrioTransform2D` instance.
@@ -138,6 +227,8 @@ export class BrioTransform2D implements Transform2D {
         this.#skew.bindBuffer(buf, base + 8, adopt);
         this.#renderSize.bindBuffer(buf, base + 10, adopt);
         const vis = storage.getVisualOffset(entityId) + VISUAL_VISIBILITY_OFFSET;
+        // The object's own state stays authoritative for the flags until snapshots carry names (WP-10)
+        this.#flip.bind(storage.visual, storage.getVisualOffset(entityId) + VISUAL_FLAGS_OFFSET);
         if (adopt) {
             this.#rotation = buf[base + 12];
             this.#opacity = buf[base + 13];
@@ -149,6 +240,8 @@ export class BrioTransform2D implements Transform2D {
             buf[base + 14] = this.#depth;
             storage.visual[vis] = this.#visibility ? 1 : 0;
         }
+        this.#visualOwner?.writeVisualSlot(storage.visual, storage.getVisualOffset(entityId));
+        this.#visualOwner?.bindSlot?.(storage, entityId, adopt);
         return this;
     }
 
@@ -164,6 +257,7 @@ export class BrioTransform2D implements Transform2D {
      */
     public unbindECS(): this {
         if (!this.#ecsStorage || this.#entityId < 0) return this;
+        this.#visualOwner?.unbindSlot?.();
         const base = this.#ecsStorage.getTransform2DOffset(this.#entityId);
         const buf = this.#ecsStorage.transform2D;
         this.#rotation = buf[base + 12];
@@ -174,6 +268,7 @@ export class BrioTransform2D implements Transform2D {
                 this.#ecsStorage.getVisualOffset(this.#entityId) + VISUAL_VISIBILITY_OFFSET
             ] !== 0;
 
+        this.#flip.unbind();
         this.#position.unbindBuffer();
         this.#size.unbindBuffer();
         this.#scale.unbindBuffer();
@@ -183,6 +278,36 @@ export class BrioTransform2D implements Transform2D {
         this.#ecsStorage = undefined;
         this.#entityId = -1;
         return this;
+    }
+
+    /**
+     * Registers the object whose asset ids and flags share this transform's `visual` slot; its `writeVisualSlot`
+     * runs on every `bindECS`.
+     *
+     * @internal
+     */
+    public attachVisualOwner(owner: VisualSlotOwner): void {
+        this.#visualOwner = owner;
+    }
+
+    /**
+     * `visual` buffer of the slot this transform is bound to (`undefined` while unbound).
+     *
+     * @internal
+     */
+    public get visualBuffer(): Uint32Array | undefined {
+        return this.#entityId >= 0 ? this.#ecsStorage?.visual : undefined;
+    }
+
+    /**
+     * Start index of this transform's slot in `visualBuffer` (`-1` while unbound).
+     *
+     * @internal
+     */
+    public get visualOffset(): number {
+        return this.#ecsStorage && this.#entityId >= 0
+            ? this.#ecsStorage.getVisualOffset(this.#entityId)
+            : -1;
     }
 
     /** Whether this transform is currently bound to an ECS slot. */
@@ -201,6 +326,27 @@ export class BrioTransform2D implements Transform2D {
      */
     public markDirty(): void {
         this.#markDirty();
+    }
+
+    /**
+     * `transform2D` buffer of the slot this transform is bound to (`undefined` while unbound). The physics step
+     * writes positions here (at `ecsOffset`) and then calls `markDirty()`.
+     *
+     * @internal
+     */
+    public get ecsBuffer(): Float32Array | undefined {
+        return this.#entityId >= 0 ? this.#ecsStorage?.transform2D : undefined;
+    }
+
+    /**
+     * Index of this transform's slot in `ecsBuffer` (`-1` while unbound).
+     *
+     * @internal
+     */
+    public get ecsOffset(): number {
+        return this.#ecsStorage && this.#entityId >= 0
+            ? this.#ecsStorage.getTransform2DOffset(this.#entityId)
+            : -1;
     }
 
     /**
@@ -244,13 +390,39 @@ export class BrioTransform2D implements Transform2D {
      * game.update(() => sword.transform.getWorldPosition(hand));
      * ```
      */
-    public getWorldPosition(out: { x: number; y: number }): { x: number; y: number } {
-        out.x = this.#position.x;
-        out.y = this.#position.y;
+    public getWorldPosition(out: { x: number; y: number }): {
+        /** World x of the top-left corner. */
+        x: number;
+        /** World y of the top-left corner. */
+        y: number;
+    } {
+        this.copyPosition(out);
         let parent = this.#parent;
         while (parent) {
             parent.#toParentFrame(out);
             parent = parent.#parent;
+        }
+        return out;
+    }
+
+    /**
+     * Writes the local position into `out`. A bound transform is read from its ECS slot directly: the accessors of
+     * a bound `BrioVec2` are not inlined by V8 and box every fractional value they return, so the per-object loops
+     * of the engine (culling, collision events, sprite drawing) read positions through this.
+     *
+     * @param out Receives the local position
+     * @returns `out`
+     * @internal
+     */
+    public copyPosition(out: { x: number; y: number }): { x: number; y: number } {
+        const storage = this.#ecsStorage;
+        if (storage && this.#entityId >= 0) {
+            const base = storage.getTransform2DOffset(this.#entityId);
+            out.x = storage.transform2D[base];
+            out.y = storage.transform2D[base + 1];
+        } else {
+            out.x = this.#position.x;
+            out.y = this.#position.y;
         }
         return out;
     }
@@ -367,12 +539,12 @@ export class BrioTransform2D implements Transform2D {
     }
 
     /**
-     * Horizontal (`x`) and vertical (`y`) mirror flags.
+     * Horizontal (`x`) and vertical (`y`) mirror flags. While bound to an ECS slot they live in the `visual` buffer
+     * (`VisualFlag`), and direct writes such as `flip.x = true` mark the transform dirty too.
      */
     public set flip(flip: Vec2Bool) {
         this.#flip.x = flip.x;
         this.#flip.y = flip.y;
-        this.#markDirty();
     }
     public get flip(): Vec2Bool {
         return this.#flip;

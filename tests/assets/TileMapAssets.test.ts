@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BrioSpriteSheet } from "../../src/assets/BrioSpriteSheet";
 import { BrioTileMap, TILE_MAP_LIMITS } from "../../src/assets/BrioTileMap";
+import { fake } from "../helpers/fake";
 
 interface TiledLayerFixture {
     type?: string;
@@ -166,9 +167,7 @@ describe("BrioTileMap grid, helpers and snapshots", () => {
         expect(map.getChunkVersion(0)).not.toBe(chunk);
 
         expect(() => map.restoreTiles(new Uint32Array(3))).toThrow(Error);
-        expect(() => map.restoreTiles([1, 2, 3, 4] as unknown as Uint32Array)).toThrow(
-            /Uint32Array/,
-        );
+        expect(() => map.restoreTiles(fake<Uint32Array>([1, 2, 3, 4]))).toThrow(/Uint32Array/);
         expect(map.getTile(0, 0)).toBe(5);
     });
 });

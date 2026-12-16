@@ -68,10 +68,15 @@ export interface SnapshotInfo {
     activeCount: number;
     /** Floats (or words) per entity of each section: 2D transform, 3D transform, collider, rigid body, visual. */
     strides: {
+        /** Floats per entity of the 2D transform section. */
         transform2D: number;
+        /** Floats per entity of the 3D transform section. */
         transform3D: number;
+        /** Floats per entity of the collider section. */
         collider: number;
+        /** Floats per entity of the rigid body section. */
         rigidBody: number;
+        /** Words per entity of the visual section. */
         visual: number;
     };
     /** Whether this engine version can restore the snapshot (possibly migrating its strides). */
@@ -98,6 +103,35 @@ function copyStrided(
     for (let e = 0; e < count; e++) {
         target.set(source.subarray(e * strideFrom, e * strideFrom + common), e * strideTo);
     }
+}
+
+/**
+ * Byte length a snapshot must have for the counts and strides its header declares (header, free list, alive
+ * flags padded to 4 bytes, masks, then every component section the layout holds).
+ */
+function requiredSnapshotBytes(
+    headerWords: number,
+    layout: number,
+    count: number,
+    freeListLength: number,
+    strides: SnapshotInfo["strides"],
+): number {
+    if (count === 0) return headerWords * 4 + freeListLength * 4;
+    const has2D = (layout & StorageLayoutFlag.TRANSFORM_2D) !== 0;
+    const has3D = (layout & StorageLayoutFlag.TRANSFORM_3D) !== 0;
+    const componentWords =
+        (has2D ? strides.transform2D : 0) +
+        (has3D ? strides.transform3D : 0) +
+        strides.collider +
+        strides.rigidBody +
+        strides.visual;
+    return (
+        headerWords * 4 +
+        freeListLength * 4 +
+        Math.ceil(count / 4) * 4 +
+        count * 4 +
+        count * componentWords * 4
+    );
 }
 
 /**
@@ -318,6 +352,27 @@ export class BrioSerializer {
      * ```
      */
     public static restoreSnapshot(world: ECSWorld, snapshot: Uint8Array): void {
+        BrioSerializer.#read(world, snapshot, true);
+    }
+
+    /**
+     * Runs every check of `restoreSnapshot()` (header, version, capacity, layout, body length, free-list ids)
+     * without touching `world`, so a caller can reject a snapshot before it changes anything else.
+     *
+     * @param world `ECSWorld` the snapshot would be restored into
+     * @param snapshot Binary snapshot
+     * @throws {Error} The error `restoreSnapshot()` would throw
+     * @example
+     * ```ts
+     * BrioSerializer.validateSnapshot(world, savedBytes);
+     * ```
+     */
+    public static validateSnapshot(world: ECSWorld, snapshot: Uint8Array): void {
+        BrioSerializer.#read(world, snapshot, false);
+    }
+
+    /** Validates `snapshot` against `world` and, with `apply`, restores it. */
+    static #read(world: ECSWorld, snapshot: Uint8Array, apply: boolean): void {
         if (snapshot.byteLength < HEADER_V1_UINT32_COUNT * 4 || snapshot.byteLength % 4 !== 0) {
             throw new Error("Invalid BrioSnapshot: buffer is too small to contain header.");
         }
@@ -395,7 +450,19 @@ export class BrioSerializer {
         const rbLen = count * sRB;
         const visOffset = rbOffset + rbLen * 4;
         const visLen = count * sVis;
-        const requiredBytes = count > 0 ? visOffset + visLen * 4 : aliveOffset;
+        const requiredBytes = requiredSnapshotBytes(
+            headerWords,
+            snapshotLayout,
+            count,
+            freeListLength,
+            {
+                transform2D: s2D,
+                transform3D: s3D,
+                collider: sCol,
+                rigidBody: sRB,
+                visual: sVis,
+            },
+        );
 
         if (alignedBuffer.byteLength < requiredBytes) {
             throw new Error(
@@ -420,6 +487,15 @@ export class BrioSerializer {
             }
         }
 
+        let alive = 0;
+        for (let i = 0; i < count; i++) if (aliveView[i] !== 0) alive++;
+        if (alive !== activeCount) {
+            throw new Error(
+                `Invalid BrioSnapshot: activeCount (${activeCount}) does not match the ${alive} alive entities.`,
+            );
+        }
+
+        if (!apply) return;
         world.clear();
 
         if (count > 0) {
@@ -492,6 +568,30 @@ export class BrioSerializer {
     public static toJSON(snapshot: Uint8Array): string {
         const info = this.inspect(snapshot);
         const layout = info.layout;
+        // The temporary world is sized by the header: check that the body can hold that many entities
+        // before allocating it, so a corrupt or hostile count fails like restoreSnapshot does
+        const headerWords = headerWordsOf(info.version);
+        if (headerWords === 0) {
+            throw new Error(
+                `Unsupported BrioSnapshot version: ${info.version} (this engine reads versions 1 to ${BRIO_SNAPSHOT_VERSION}).`,
+            );
+        }
+        const freeListLength =
+            snapshot.byteLength >= 20
+                ? new DataView(snapshot.buffer, snapshot.byteOffset, 20).getUint32(16, true)
+                : 0;
+        const requiredBytes = requiredSnapshotBytes(
+            headerWords,
+            layout,
+            info.highWaterMark,
+            freeListLength,
+            info.strides,
+        );
+        if (snapshot.byteLength < requiredBytes) {
+            throw new Error(
+                `Invalid BrioSnapshot: body is truncated (${snapshot.byteLength} bytes, header requires ${requiredBytes}).`,
+            );
+        }
         const tempWorld = new ECSWorld(Math.max(1, info.highWaterMark || 1), false, {
             transform2D: (layout & StorageLayoutFlag.TRANSFORM_2D) !== 0,
             transform3D: (layout & StorageLayoutFlag.TRANSFORM_3D) !== 0,
@@ -534,6 +634,45 @@ export class BrioSerializer {
         const parsed = JSON.parse(json) as SerializedSnapshotJSON;
         const count = parsed.highWaterMark;
         const layout = parsed.layout ?? LEGACY_LAYOUT_FLAGS;
+        // The temporary world is sized by highWaterMark: every array is checked against it before
+        // allocating, so a corrupt count or field fails with an Error naming it
+        if (!Number.isInteger(count) || count < 0) {
+            throw new Error(
+                `Invalid BrioSnapshot JSON: highWaterMark (${count}) is not a non-negative integer.`,
+            );
+        }
+        if (!Array.isArray(parsed.aliveFlags) || parsed.aliveFlags.length !== count) {
+            throw new Error(
+                `Invalid BrioSnapshot JSON: highWaterMark (${count}) does not match the aliveFlags length.`,
+            );
+        }
+        if (!Array.isArray(parsed.freeList)) {
+            throw new Error("Invalid BrioSnapshot JSON: freeList is not an array.");
+        }
+        let alive = 0;
+        for (let i = 0; i < count; i++) if (parsed.aliveFlags[i] !== 0) alive++;
+        if (parsed.activeCount !== alive) {
+            throw new Error(
+                `Invalid BrioSnapshot JSON: activeCount (${parsed.activeCount}) does not match the ${alive} alive entities.`,
+            );
+        }
+        const sections: [keyof SerializedSnapshotJSON, number, boolean][] = [
+            ["componentMasks", 1, true],
+            ["transform2D", TRANSFORM_2D_STRIDE, (layout & StorageLayoutFlag.TRANSFORM_2D) !== 0],
+            ["transform3D", TRANSFORM_3D_STRIDE, (layout & StorageLayoutFlag.TRANSFORM_3D) !== 0],
+            ["collider", COLLIDER_STRIDE, true],
+            ["rigidBody", RIGIDBODY_STRIDE, true],
+            ["visual", VISUAL_STRIDE, true],
+        ];
+        for (const [field, stride, present] of sections) {
+            if (!present) continue;
+            const values = parsed[field];
+            if (!Array.isArray(values) || values.length > count * stride) {
+                throw new Error(
+                    `Invalid BrioSnapshot JSON: ${field} is not an array of at most ${count * stride} values.`,
+                );
+            }
+        }
         const tempWorld = new ECSWorld(Math.max(1, count), false, {
             transform2D: (layout & StorageLayoutFlag.TRANSFORM_2D) !== 0,
             transform3D: (layout & StorageLayoutFlag.TRANSFORM_3D) !== 0,

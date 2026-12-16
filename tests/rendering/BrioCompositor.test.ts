@@ -11,6 +11,9 @@ import { BrioCamera3D } from "../../src/cameras/BrioCamera3D";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioMaterial } from "../../src/assets/BrioMaterial";
 import { createRecordingContext, RecordedCall } from "../helpers/recordingContext";
+import { must } from "../helpers/fake";
+import { stubCanvasContext } from "../helpers/canvas";
+import { argsOf } from "../helpers/spies";
 
 type Recorder = ReturnType<typeof createRecordingContext>;
 
@@ -22,10 +25,10 @@ describe("BrioCompositor integration in BrioGame", () => {
         container = document.createElement("div");
         contexts = [];
         // Every canvas (game canvas, static layer caches) gets its own recording context
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => {
+        stubCanvasContext(() => {
             const rec = createRecordingContext();
             contexts.push(rec);
-            return rec.ctx as any;
+            return rec.ctx;
         });
     });
 
@@ -75,7 +78,7 @@ describe("BrioCompositor integration in BrioGame", () => {
         expect(sortSpy).not.toHaveBeenCalled();
 
         // Changing a depth is detected without any notification and triggers exactly one re-sort
-        game.gameObjects.get("obj_0")!.transform.depth = 0;
+        must(game.gameObjects.get("obj_0")).transform.depth = 0;
         game.renderFrame();
         expect(sortSpy).toHaveBeenCalledTimes(1);
     });
@@ -110,7 +113,7 @@ describe("BrioCompositor integration in BrioGame", () => {
         ]);
         expect(main.count("clip")).toBe(2);
         expect(main.count("drawImage")).toBe(2);
-        expect(game.cameras2D.get("cam_p1")!.size).toEqual({ x: 640, y: 240 });
+        expect(must(game.cameras2D.get("cam_p1")).size).toEqual({ x: 640, y: 240 });
     });
 
     it("draws ui layers once, after every viewport, in screen space", () => {
@@ -196,7 +199,7 @@ describe("BrioCompositor integration in BrioGame", () => {
         game.renderFrame();
         expect(cache.count("drawImage")).toBe(2);
 
-        cam.pos.x = 10;
+        cam.position.x = 10;
         game.renderFrame();
         expect(cache.count("drawImage")).toBe(3);
 
@@ -225,10 +228,36 @@ describe("BrioCompositor integration in BrioGame", () => {
             }),
         );
 
-        const renderMesh = vi.spyOn(game.renderBackend!, "renderMesh3D");
+        const renderMesh = vi.spyOn(must(game.renderBackend), "renderMesh3D");
         game.renderFrame();
         expect(renderMesh).toHaveBeenCalledTimes(2);
         expect(renderMesh.mock.calls[0][1].name).toBe("mat_red");
+    });
+
+    it("resolves meshes and materials by asset id, without a string lookup per object (WP-07)", async () => {
+        const game = new BrioGame(640, 480, container, "3d");
+        game.preload(() => [
+            BrioMesh.createBox("mesh_box", 1, 1, 1),
+            new BrioMaterial("mat_red", { color: "#ff0000" }),
+            new BrioMaterial("mat_blue", { color: "#0000ff" }),
+        ]);
+        await game.ready();
+        const crate = game.addObject(new BrioObject3D("obj_crate", "mesh_box", "mat_red"));
+        game.addCamera(new BrioCamera3D("cam_3d", { position: { x: 0, y: 0, z: 5 } }));
+        game.renderFrame();
+
+        const renderMesh = vi.spyOn(must(game.renderBackend), "renderMesh3D");
+        const mapGet = vi.spyOn(Map.prototype, "get");
+        game.renderFrame();
+        const keys = argsOf(mapGet);
+        mapGet.mockRestore();
+        expect(renderMesh).toHaveBeenCalledTimes(1);
+        expect(keys).not.toContain("mesh_box");
+        expect(keys).not.toContain("mat_red");
+
+        crate.material = "mat_blue";
+        game.renderFrame();
+        expect(renderMesh.mock.calls[1][1].name).toBe("mat_blue");
     });
 
     it("composes the active BrioScene after the game content", () => {

@@ -16,10 +16,10 @@ for (const id of GAMES) {
     test(`${id} runs its attract mode on WebGL2`, async ({ page }) => {
         const errors = watchErrors(page);
         await page.goto(`/games/${id}/index.html?demo=1`);
-        await page.waitForFunction(() => (window as any).brioGame?.renderBackend !== undefined, null, { timeout: 30_000 });
-        expect(await page.evaluate(() => (window as any).brioGame.renderBackend.backendType)).toBe("webgl2");
+        await page.waitForFunction(() => window.brioGame?.renderBackend !== undefined, null, { timeout: 30_000 });
+        expect(await page.evaluate(() => window.brioGame?.renderBackend?.backendType)).toBe("webgl2");
         await page.waitForTimeout(2500);
-        const drawn = await page.evaluate(() => (window as any).brioGame.renderStats.objects3DDrawn);
+        const drawn = await page.evaluate(() => window.brioGame?.renderStats.objects3DDrawn ?? 0);
         expect(drawn).toBeGreaterThan(3);
         expect(errors).toEqual([]);
     });

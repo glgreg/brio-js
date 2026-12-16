@@ -1,5 +1,6 @@
 import { CanvasFPSPosition } from "../game/BrioSpriteRenderer";
 import { BrioConsole } from "./BrioConsole";
+import { BrioProfiler } from "./BrioProfiler";
 
 /**
  * Configuration options for `game.debugging.console`.
@@ -57,6 +58,23 @@ export interface DebugRenderProperties {
     showCollisionBounds: boolean;
     /** Real-time FPS counter overlay configuration. */
     fpsOverlay: DebugFPSOverlayProperties;
+    /** Draws every 3D mesh as edges in one flat color, whatever its material. */
+    wireframe3D: boolean;
+    /** Outlines the local bounding box of every drawn 3D mesh. */
+    showBounds3D: boolean;
+}
+
+/**
+ * Configuration of the statistics overlay (`game.debugging.stats`): frame and part times, per-system time, GPU time,
+ * draw calls, triangles and culled objects.
+ */
+export interface DebugStatsProperties {
+    /** Times every frame (`game.debugging.profile`) and draws the overlay. Off costs one check per frame and phase. */
+    enabled: boolean;
+    /** Corner of the overlay. */
+    position: CanvasFPSPosition;
+    /** Systems listed, slowest first. */
+    systems: number;
 }
 
 /**
@@ -73,15 +91,19 @@ export interface DebugRenderProperties {
  * ```
  */
 export class BrioDebugger {
-    #console: BrioConsole;
     #consoleConfig: DebugConsoleProperties = {
         enabled: false,
         showStackTrace: false,
         showInternalStackTrace: false,
     };
+    readonly #profiler = new BrioProfiler();
+    #statsConfig: DebugStatsProperties = { enabled: false, position: "left-top", systems: 5 };
+    #statsView: DebugStatsProperties;
     #renderConfig: DebugRenderProperties = {
         showRenderBounds: false,
         showCollisionBounds: false,
+        wireframe3D: false,
+        showBounds3D: false,
         fpsOverlay: {
             enabled: false,
             position: "right-top",
@@ -109,11 +131,34 @@ export class BrioDebugger {
      * @param consoleInstance The `BrioConsole` controlled by this debugger
      */
     constructor(consoleInstance: BrioConsole) {
-        this.#console = consoleInstance;
         const config = this.#consoleConfig;
         const gridConfig = this.#renderConfig.grid;
         const fpsConfig = this.#renderConfig.fpsOverlay;
         const renderConfig = this.#renderConfig;
+        const statsConfig = this.#statsConfig;
+        const profiler = this.#profiler;
+
+        this.#statsView = {
+            set enabled(shouldEnable: boolean) {
+                statsConfig.enabled = shouldEnable;
+                profiler.enabled = shouldEnable;
+            },
+            get enabled() {
+                return statsConfig.enabled;
+            },
+            set position(canvasPosition: CanvasFPSPosition) {
+                statsConfig.position = canvasPosition;
+            },
+            get position() {
+                return statsConfig.position;
+            },
+            set systems(count: number) {
+                statsConfig.systems = Math.max(0, Math.floor(count));
+            },
+            get systems() {
+                return statsConfig.systems;
+            },
+        };
 
         this.#consoleView = {
             set enabled(shouldEnable: boolean) {
@@ -233,6 +278,18 @@ export class BrioDebugger {
             get fpsOverlay() {
                 return fpsOverlayView;
             },
+            set wireframe3D(shouldEnable: boolean) {
+                renderConfig.wireframe3D = shouldEnable;
+            },
+            get wireframe3D() {
+                return renderConfig.wireframe3D;
+            },
+            set showBounds3D(shouldEnable: boolean) {
+                renderConfig.showBounds3D = shouldEnable;
+            },
+            get showBounds3D() {
+                return renderConfig.showBounds3D;
+            },
         };
     }
 
@@ -260,5 +317,23 @@ export class BrioDebugger {
      */
     public get render(): DebugRenderProperties {
         return this.#renderView;
+    }
+
+    /**
+     * Statistics overlay configuration view.
+     *
+     * @example
+     * ```ts
+     * game.debugging.stats.enabled = true;
+     * game.debugging.stats.position = "right-bottom";
+     * ```
+     */
+    public get stats(): DebugStatsProperties {
+        return this.#statsView;
+    }
+
+    /** Frame, part and system times measured while `stats.enabled` is on. */
+    public get profile(): BrioProfiler {
+        return this.#profiler;
     }
 }

@@ -22,8 +22,9 @@ docs/api/
 playwright-report/
 test-results/
 
-# local academic notes
-docs/tcc/
+# benchmark output (benchmarks/run.mjs); CI keeps it as an artifact
+benchmarks/results/
+benchmarks/.bundle-out/
 
 # local visual validation screenshots
 proofs/

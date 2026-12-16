@@ -7,13 +7,13 @@
  * @param items Array to sort in place
  * @param count Number of leading elements to sort
  * @param compare Comparator (negative when `a` goes first)
- * @param scratch Reusable buffer owned by the caller
+ * @param scratch Reusable buffer owned by the caller (emptied before returning)
  */
-export function sortInPlace<T>(
+export function sortInPlace<T extends object>(
     items: T[],
     count: number,
     compare: (a: T, b: T) => number,
-    scratch: T[],
+    scratch: (T | undefined)[],
 ): void {
     if (count < 2) return;
     // Short runs are insertion-sorted first (fast and allocation-free), then merged pairwise
@@ -32,8 +32,8 @@ export function sortInPlace<T>(
     }
     if (count <= RUN) return;
     if (scratch.length < count) scratch.length = count;
-    let source = items;
-    let target = scratch;
+    let source: (T | undefined)[] = items;
+    let target: (T | undefined)[] = scratch;
     for (let width = RUN; width < count; width *= 2) {
         for (let left = 0; left < count; left += width * 2) {
             const mid = Math.min(left + width, count);
@@ -42,18 +42,33 @@ export function sortInPlace<T>(
             let j = mid;
             let k = left;
             while (i < mid && j < right) {
-                target[k++] = compare(source[j], source[i]) < 0 ? source[j++] : source[i++];
+                const a = at(source, i);
+                const b = at(source, j);
+                if (compare(b, a) < 0) {
+                    target[k++] = b;
+                    j++;
+                } else {
+                    target[k++] = a;
+                    i++;
+                }
             }
-            while (i < mid) target[k++] = source[i++];
-            while (j < right) target[k++] = source[j++];
+            while (i < mid) target[k++] = at(source, i++);
+            while (j < right) target[k++] = at(source, j++);
         }
         const swap = source;
         source = target;
         target = swap;
     }
     if (source !== items) {
-        for (let i = 0; i < count; i++) items[i] = source[i];
+        for (let i = 0; i < count; i++) items[i] = at(source, i);
     }
     // Drop references so the scratch buffer does not keep released objects alive
-    for (let i = 0; i < count; i++) scratch[i] = undefined as unknown as T;
+    for (let i = 0; i < count; i++) scratch[i] = undefined;
+}
+
+/** `list[index]`, which the merge passes always fill: a hole means the sort itself is broken. */
+function at<T extends object>(list: readonly (T | undefined)[], index: number): T {
+    const value = list[index];
+    if (value === undefined) throw new Error(`sortInPlace: slot ${index} is empty.`);
+    return value;
 }

@@ -1,5 +1,7 @@
 import { BrioViewport } from "../core/BrioViewport";
 import { BrioVec3, Mat4, Matrix4, Vec3, Vector3 } from "../math/index";
+import { ScratchVec3 } from "../math/scratch";
+import type { BrioObject3D } from "../objects/BrioObject3D";
 
 /**
  * 3D projection mode supported by `BrioCamera3D`.
@@ -17,9 +19,6 @@ export interface BrioRay3D {
 }
 
 /**
- * Configuration options for creating a `BrioCamera3D`.
- */
-/**
  * Tone mapping operator applied to the lit (linear, unbounded) color before display:
  * - `"none"`: values above 1 clip (the default, like BrioJS 0.2);
  * - `"reinhard"`: simple and soft;
@@ -36,6 +35,7 @@ export type ToneMappingMode = "none" | "reinhard" | "aces" | "agx" | "neutral";
  * - `"exponential2"`: `1 - e^(-(density * distance)^2)`, clear near the camera and thick far away.
  */
 export interface BrioFog {
+    /** Falloff curve of the fog with distance (see the modes above). */
     mode: "linear" | "exponential" | "exponential2";
     /** Fog color (defaults to the camera `clearColor`, or `"#c8d2dc"`). */
     color?: string;
@@ -47,6 +47,25 @@ export interface BrioFog {
     density?: number;
 }
 
+/** Options of `BrioCamera3D.follow`. */
+export interface BrioCameraFollow3DOptions {
+    /** Camera position relative to the target's world position (defaults to `{ x: 0, y: 3, z: 8 }`). */
+    offset?: Vec3;
+    /**
+     * Point looked at, relative to the target's world position (defaults to `{ x: 0, y: 0, z: 0 }`); `null` leaves
+     * `camera.target` alone, so the camera keeps its own aim.
+     */
+    lookOffset?: Vec3 | null;
+    /**
+     * Fraction of the remaining distance covered per 60 Hz frame, the same at any frame rate (defaults to `1`:
+     * no smoothing).
+     */
+    lerp?: number;
+}
+
+/**
+ * Configuration options for creating a `BrioCamera3D`.
+ */
 export interface BrioCamera3DOptions {
     /** Projection mode (`"perspective"` or `"orthographic"`, defaults to `"perspective"`). */
     projection?: CameraProjection3D;
@@ -60,11 +79,11 @@ export interface BrioCamera3DOptions {
     fov?: number;
     /** Viewport aspect ratio `width / height` (defaults to `640 / 480`). */
     aspect?: number;
-    /** Near clipping plane distance (defaults to `0.1`). */
+    /** Near clipping plane distance (defaults to `0.1`; raised to at least `1e-4`). */
     near?: number;
-    /** Far clipping plane distance (defaults to `1000`). */
+    /** Far clipping plane distance (defaults to `1000`; raised to at least `near + 1`). */
     far?: number;
-    /** Half-height in world units for `"orthographic"` projection (defaults to `10`). */
+    /** Half-height in world units for `"orthographic"` projection (defaults to `10`; raised to at least `0.01`). */
     orthoSize?: number;
     /** Normalized screen `BrioViewport` (defaults to full-screen). */
     viewport?: BrioViewport;
@@ -72,7 +91,7 @@ export interface BrioCamera3DOptions {
     clearColor?: string;
     /** Tone mapping operator of this camera's passes (defaults to `"none"`). */
     toneMapping?: ToneMappingMode;
-    /** Exposure multiplier applied before tone mapping (defaults to `1`). */
+    /** Exposure multiplier applied before tone mapping (defaults to `1`; negative values become `0`). */
     exposure?: number;
     /** Distance fog of this camera's passes (none by default). */
     fog?: BrioFog;
@@ -101,11 +120,11 @@ export class BrioCamera3D {
     readonly #target: BrioVec3;
     readonly #up: BrioVec3;
 
-    #fov: number;
-    #aspect: number;
-    #near: number;
-    #far: number;
-    #orthoSize: number;
+    #fov: number = 0;
+    #aspect: number = 0;
+    #near: number = 0;
+    #far: number = 0;
+    #orthoSize: number = 0;
     #viewport: BrioViewport;
 
     /** Optional CSS color used by `BrioGame` to clear this camera's viewport before rendering (transparent when `undefined`). */
@@ -122,7 +141,11 @@ export class BrioCamera3D {
      * ```
      */
     public toneMapping: ToneMappingMode;
-    /** Exposure multiplier applied before tone mapping. */
+    /**
+     * Exposure multiplier applied before tone mapping.
+     *
+     * @default 1
+     */
     public exposure: number;
     /**
      * Distance fog of this camera's passes (`undefined` for none). Match `color` with `clearColor` so distant
@@ -140,6 +163,9 @@ export class BrioCamera3D {
     readonly #projectionMatrix: Mat4 = Matrix4.create();
     readonly #viewProjectionMatrix: Mat4 = Matrix4.create();
     readonly #inverseViewProjection: Mat4 = Matrix4.create();
+    /** Scratch points of `ndcToRay`, so a ray written into `out` does not allocate. */
+    readonly #ndcScratch: Vec3 = { x: 0, y: 0, z: 0 };
+    readonly #farScratch: Vec3 = { x: 0, y: 0, z: 0 };
     #viewDirty: boolean = true;
     #projDirty: boolean = true;
     /** Whether the view or the projection changed since `viewProjectionMatrix` was last multiplied. */
@@ -147,6 +173,24 @@ export class BrioCamera3D {
     /** Six normalized frustum planes `(a, b, c, d)` in world space: left, right, bottom, top, near, far. */
     readonly #frustumPlanes: Float64Array = new Float64Array(24);
     #planesDirty: boolean = true;
+
+    /**
+     * Random source of `shake` (`Math.random` when unset). `BrioGame.addCamera()` and the active scene assign
+     * `game.random`, so shakes are reproducible with a fixed seed.
+     */
+    public random?: { next(): number };
+    #followTarget: BrioObject3D | undefined;
+    readonly #followOffset = new ScratchVec3();
+    readonly #followLook = new ScratchVec3();
+    #followLooks: boolean = true;
+    #followLerp: number = 1;
+    #shakeIntensity: number = 0;
+    #shakeDuration: number = 0;
+    #shakeElapsed: number = 0;
+    /** Current shake displacement, added to the eye and the target when the view matrix is built. */
+    readonly #shakeOffset = new ScratchVec3();
+    readonly #shakenEye = new ScratchVec3();
+    readonly #shakenTarget = new ScratchVec3();
 
     /**
      * Creates a new `BrioCamera3D` instance.
@@ -206,7 +250,10 @@ export class BrioCamera3D {
         this.#viewProjDirty = true;
     }
 
-    /** Camera world position `{ x, y, z }`. */
+    /**
+     * Camera world position `{ x, y, z }`. The returned vector is live: writing its components (or assigning a new
+     * value) marks the view matrix for recomputation.
+     */
     public get position(): Vec3 {
         return this.#position;
     }
@@ -214,7 +261,7 @@ export class BrioCamera3D {
         this.#position.set(value.x, value.y, value.z);
     }
 
-    /** World target point `{ x, y, z }` the camera looks toward. */
+    /** World target point `{ x, y, z }` the camera looks toward (live vector, like `position`). */
     public get target(): Vec3 {
         return this.#target;
     }
@@ -222,7 +269,7 @@ export class BrioCamera3D {
         this.#target.set(value.x, value.y, value.z);
     }
 
-    /** Camera up vector `{ x, y, z }`. */
+    /** Camera up vector `{ x, y, z }` (live vector, like `position`). */
     public get up(): Vec3 {
         return this.#up;
     }
@@ -241,7 +288,7 @@ export class BrioCamera3D {
         this.#viewProjDirty = true;
     }
 
-    /** Viewport aspect ratio (`width / height`). */
+    /** Viewport aspect ratio (`width / height`); assigned values are raised to at least `1e-4`. */
     public get aspect(): number {
         return this.#aspect;
     }
@@ -252,7 +299,7 @@ export class BrioCamera3D {
         this.#viewProjDirty = true;
     }
 
-    /** Near clipping plane distance. */
+    /** Near clipping plane distance; assigned values are raised to at least `1e-4`. */
     public get near(): number {
         return this.#near;
     }
@@ -263,7 +310,7 @@ export class BrioCamera3D {
         this.#viewProjDirty = true;
     }
 
-    /** Far clipping plane distance. */
+    /** Far clipping plane distance; assigned values are raised to at least `near + 1e-3`. */
     public get far(): number {
         return this.#far;
     }
@@ -274,7 +321,9 @@ export class BrioCamera3D {
         this.#viewProjDirty = true;
     }
 
-    /** Half-height in world units for `"orthographic"` projection. */
+    /**
+     * Half-height in world units for `"orthographic"` projection; assigned values are raised to at least `1e-3`.
+     */
     public get orthoSize(): number {
         return this.#orthoSize;
     }
@@ -306,12 +355,129 @@ export class BrioCamera3D {
         this.#target.set(targetPos.x, targetPos.y, targetPos.z);
     }
 
+    /** Object followed by the camera (see `follow`), if any. */
+    public get followTarget(): BrioObject3D | undefined {
+        return this.#followTarget;
+    }
+
+    /**
+     * Makes the camera follow `target` from `offset`, looking at it (or at `lookOffset` from it), on each `update`.
+     * The game updates its cameras and the active scene's after the update callbacks, so the camera ends each frame
+     * where the target was drawn. Following overrides `position` (and `target`, unless `lookOffset` is `null`);
+     * do not combine it with orbit or first-person controls on the same camera.
+     *
+     * @param target Object to follow, or `undefined` to stop following
+     * @param options Offset, look offset and smoothing
+     * @example
+     * ```ts
+     * camera.follow(player, { offset: { x: 0, y: 4, z: 10 }, lookOffset: { x: 0, y: 1, z: 0 }, lerp: 0.1 });
+     * ```
+     */
+    public follow(target: BrioObject3D | undefined, options: BrioCameraFollow3DOptions = {}): void {
+        this.#followTarget = target;
+        const offset = options.offset ?? { x: 0, y: 3, z: 8 };
+        this.#followOffset.x = offset.x;
+        this.#followOffset.y = offset.y;
+        this.#followOffset.z = offset.z;
+        const look = options.lookOffset === undefined ? { x: 0, y: 0, z: 0 } : options.lookOffset;
+        this.#followLooks = look !== null;
+        this.#followLook.x = look?.x ?? 0;
+        this.#followLook.y = look?.y ?? 0;
+        this.#followLook.z = look?.z ?? 0;
+        this.#followLerp = Math.min(Math.max(options.lerp ?? 1, 0.001), 1);
+    }
+
+    /**
+     * Starts a decaying shake of `intensity` world units for `durationSeconds`: the view moves by a random offset
+     * (from `random`) on each `update`, shrinking to nothing. `position` and `target` are not changed.
+     *
+     * @param intensity Largest displacement on each axis, in world units
+     * @param durationSeconds How long the shake lasts
+     * @example
+     * ```ts
+     * camera.shake(0.3, 0.4);
+     * ```
+     */
+    public shake(intensity: number, durationSeconds: number): void {
+        this.#shakeIntensity = Math.max(0, intensity);
+        this.#shakeDuration = Math.max(0, durationSeconds);
+        this.#shakeElapsed = 0;
+    }
+
+    /**
+     * Advances following and shake by `dt` seconds. The game calls it for its cameras and the active scene's each
+     * frame; call it yourself for a camera you drive outside them.
+     *
+     * @param dt Elapsed time in seconds
+     */
+    public update(dt: number): void {
+        const target = this.#followTarget;
+        if (target) {
+            const world = target.transform.worldMatrix;
+            const t =
+                this.#followLerp >= 1
+                    ? 1
+                    : 1 - Math.pow(1 - this.#followLerp, Math.max(0, dt) * 60);
+            const position = this.#position;
+            const offset = this.#followOffset;
+            position.set(
+                position.x + (world[12] + offset.x - position.x) * t,
+                position.y + (world[13] + offset.y - position.y) * t,
+                position.z + (world[14] + offset.z - position.z) * t,
+            );
+            if (this.#followLooks) {
+                const aim = this.#target;
+                const look = this.#followLook;
+                aim.set(
+                    aim.x + (world[12] + look.x - aim.x) * t,
+                    aim.y + (world[13] + look.y - aim.y) * t,
+                    aim.z + (world[14] + look.z - aim.z) * t,
+                );
+            }
+        }
+
+        const shake = this.#shakeOffset;
+        if (this.#shakeDuration > 0) {
+            this.#shakeElapsed += dt;
+            if (this.#shakeElapsed >= this.#shakeDuration) {
+                this.#shakeDuration = 0;
+                shake.x = 0;
+                shake.y = 0;
+                shake.z = 0;
+            } else {
+                const magnitude =
+                    this.#shakeIntensity * (1 - this.#shakeElapsed / this.#shakeDuration);
+                const random = this.random;
+                shake.x = ((random ? random.next() : Math.random()) * 2 - 1) * magnitude;
+                shake.y = ((random ? random.next() : Math.random()) * 2 - 1) * magnitude;
+                shake.z = ((random ? random.next() : Math.random()) * 2 - 1) * magnitude;
+            }
+            this.#viewDirty = true;
+            this.#planesDirty = true;
+            this.#viewProjDirty = true;
+        }
+    }
+
     /**
      * Lazily computed 4x4 View Matrix (`Mat4`).
      */
     public get viewMatrix(): Mat4 {
         if (this.#viewDirty) {
-            Matrix4.lookAt(this.#viewMatrix, this.#position, this.#target, this.#up);
+            const shake = this.#shakeOffset;
+            if (shake.x === 0 && shake.y === 0 && shake.z === 0) {
+                Matrix4.lookAt(this.#viewMatrix, this.#position, this.#target, this.#up);
+            } else {
+                // The shake moves the eye and the target together, so the view translates without turning
+                const eye = this.#shakenEye;
+                const target = this.#shakenTarget;
+                eye.x = this.#position.x + shake.x;
+                eye.y = this.#position.y + shake.y;
+                eye.z = this.#position.z + shake.z;
+                target.x = this.#target.x + shake.x;
+                target.y = this.#target.y + shake.y;
+                target.z = this.#target.z + shake.z;
+                Matrix4.lookAt(this.#viewMatrix, eye, target, this.#up);
+            }
             this.#viewDirty = false;
         }
         return this.#viewMatrix;
@@ -383,18 +549,28 @@ export class BrioCamera3D {
      *
      * @param ndcX Horizontal NDC coordinate
      * @param ndcY Vertical NDC coordinate
-     * @returns Ray with origin on the near plane and unit direction
+     * @param out Optional ray to write into instead of allocating one
+     * @returns Ray with origin on the near plane and unit direction (`out` when given)
      * @example
      * ```ts
      * const ray = camera3D.ndcToRay(0, 0); // through the viewport center
      * ```
      */
-    public ndcToRay(ndcX: number, ndcY: number): BrioRay3D {
+    public ndcToRay(ndcX: number, ndcY: number, out?: BrioRay3D): BrioRay3D {
         const inverse = Matrix4.invert(this.#inverseViewProjection, this.viewProjectionMatrix);
-        const near = Matrix4.transformPoint(Vector3.create(), { x: ndcX, y: ndcY, z: -1 }, inverse);
-        const far = Matrix4.transformPoint(Vector3.create(), { x: ndcX, y: ndcY, z: 1 }, inverse);
-        const direction = Vector3.normalizeSelf(Vector3.subtract(Vector3.create(), far, near));
-        return { origin: near, direction };
+        const ndc = this.#ndcScratch;
+        ndc.x = ndcX;
+        ndc.y = ndcY;
+        ndc.z = -1;
+        const near = Matrix4.transformPoint(out ? out.origin : Vector3.create(), ndc, inverse);
+        ndc.z = 1;
+        const far = Matrix4.transformPoint(this.#farScratch, ndc, inverse);
+        const direction = out ? out.direction : Vector3.create();
+        direction.x = far.x - near.x;
+        direction.y = far.y - near.y;
+        direction.z = far.z - near.z;
+        Vector3.normalizeSelf(direction);
+        return out ?? { origin: near, direction };
     }
 
     /**
@@ -405,7 +581,8 @@ export class BrioCamera3D {
      * @param screenY Canvas Y in pixels (top = `0`)
      * @param canvasWidth Canvas width in pixels (`game.width`)
      * @param canvasHeight Canvas height in pixels (`game.height`)
-     * @returns Ray with origin on the near plane and unit direction
+     * @param out Optional ray to write into instead of allocating one
+     * @returns Ray with origin on the near plane and unit direction (`out` when given)
      * @example
      * ```ts
      * const ray = camera3D.screenToRay(game.mouse.position.x, game.mouse.position.y, game.width, game.height);
@@ -416,6 +593,7 @@ export class BrioCamera3D {
         screenY: number,
         canvasWidth: number,
         canvasHeight: number,
+        out?: BrioRay3D,
     ): BrioRay3D {
         const vp = this.#viewport;
         const left = vp.x * canvasWidth;
@@ -424,7 +602,7 @@ export class BrioCamera3D {
         const height = Math.max(1e-6, vp.height * canvasHeight);
         const ndcX = ((screenX - left) / width) * 2 - 1;
         const ndcY = 1 - ((screenY - top) / height) * 2;
-        return this.ndcToRay(ndcX, ndcY);
+        return this.ndcToRay(ndcX, ndcY, out);
     }
 
     /**

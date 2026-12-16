@@ -9,6 +9,7 @@ import { SHADOW_CAST, SHADOW_RECEIVE } from "../../src/rendering/contracts/Rende
 import { Matrix4 } from "../../src/math/index";
 import { createFakeWebGL2 } from "../helpers/fakeWebGL2";
 import { createRecordingContext } from "../helpers/recordingContext";
+import { stubCanvasContext } from "../helpers/canvas";
 
 const FULL = { x: 0, y: 0, width: 1, height: 1 };
 const PASS = {
@@ -34,8 +35,7 @@ describe("directional shadows", () => {
     beforeEach(() => {
         fake = createFakeWebGL2();
         const rec = createRecordingContext();
-        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((type: string) =>
-            type === "webgl2" ? fake.gl : rec.ctx) as any);
+        stubCanvasContext((type) => (type === "webgl2" ? fake.gl : rec.ctx));
     });
 
     afterEach(() => {
@@ -101,6 +101,11 @@ describe("directional shadows", () => {
         drawScene(backend);
         expect(fake.count("createFramebuffer")).toBe(0);
         expect(fake.count("drawElements")).toBe(3);
+        // Both receivers share the shadow program: its matrix goes up once per shadow map render, not per draw
+        const shadowMatrices = fake
+            .callsOf("uniformMatrix4fv")
+            .filter((args) => (args[0] as { uniform: string }).uniform === "uShadowMatrix");
+        expect(shadowMatrices).toHaveLength(1);
     });
 
     it("skips the shadow pass without a shadow-casting light or without casters", async () => {

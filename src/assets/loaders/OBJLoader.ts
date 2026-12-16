@@ -1,6 +1,8 @@
 import { BrioMesh } from "../BrioMesh";
+import { BrioConsole } from "../../debugging/BrioConsole";
 import { BrioMaterial } from "../BrioMaterial";
 import { CSSColor } from "../../tools/base_types";
+import type { Quat, Vec3 } from "../../math/index";
 import { assertByteLimit, fetchLimited, getModelLoaderLimits } from "./limits";
 import { computeOBJFlatNormals, parseOBJGeometry } from "./objGeometry";
 
@@ -31,6 +33,37 @@ export interface ParsedModelData {
     pendingTextures?: PendingTexture[];
     /** Non-fatal problems found while loading (e.g. textures that failed to decode). */
     warnings?: string[];
+    /**
+     * Scene tree of the model (glTF), parents before children. Absent for formats without nodes (OBJ) and for
+     * glTF models loaded with `bake: true`, whose node transforms are baked into the mesh vertices instead.
+     */
+    nodes?: ParsedModelNode[];
+}
+
+/**
+ * One node of a model's scene tree. Its local transform is `T * R * S`; a node with a `matrix` in the source
+ * file is decomposed into that form (a mirroring matrix gets a negative x scale).
+ */
+export interface ParsedModelNode {
+    /** Source node name, or `node_<index>` when the file gives none. */
+    name: string;
+    /** Index of the parent in `ParsedModelData.nodes`, or `-1` for a root of the model. */
+    parent: number;
+    /** Local translation. */
+    translation: Vec3;
+    /** Local rotation (unit quaternion). */
+    rotation: Quat;
+    /** Local scale (negative on one axis for a mirroring node). */
+    scale: Vec3;
+    /** Indices into `ParsedModelData.meshes` this node draws (one per primitive); shared between nodes. */
+    meshes: number[];
+    /**
+     * Skin index of a skinned mesh node. glTF ignores the transform of such a node, so it is a root with an
+     * identity transform, and its children hang from its source parent instead.
+     */
+    skin?: number;
+    /** Whether the node is a joint of a skin. */
+    joint: boolean;
 }
 
 /**
@@ -68,9 +101,16 @@ export class OBJLoader {
      *
      * @param mtlText Raw `.mtl` file content
      * @param namePrefix Optional prefix added to every material name (`OBJLoader.parse` passes `"<model>/"`)
+     * @param warnings Optional list that receives one message per value that is not a number; such a value takes its
+     * default (`1` for a `Kd` channel and for `d`, `0` for `Tr`). Without the list, the first one is reported through
+     * `BrioConsole.report()`.
      * @returns Array of parsed `BrioMaterial` instances
      */
-    public static parseMTL(mtlText: string, namePrefix: string = ""): BrioMaterial[] {
+    public static parseMTL(
+        mtlText: string,
+        namePrefix: string = "",
+        warnings?: string[],
+    ): BrioMaterial[] {
         const materials: BrioMaterial[] = [];
         let currentName = "";
         let currentColor: CSSColor = "#ffffff";
@@ -88,6 +128,25 @@ export class OBJLoader {
             }
         };
 
+        let reported = false;
+        // A token that is absent takes the default silently; one that is present and not a number is reported
+        const read = (token: string | undefined, fallback: number, line: number): number => {
+            if (token === undefined) return fallback;
+            const value = parseFloat(token);
+            if (Number.isFinite(value)) return value;
+            const message = `OBJLoader: MTL line ${line} has '${token}' where a number belongs; using ${fallback}.`;
+            if (warnings) warnings.push(message);
+            else if (!reported) {
+                reported = true;
+                BrioConsole.report("warn", message);
+            }
+            return fallback;
+        };
+        const channel = (token: string | undefined, line: number): number =>
+            Math.min(255, Math.max(0, Math.round(read(token, 1, line) * 255)));
+        const unit = (token: string | undefined, fallback: number, line: number): number =>
+            Math.min(1, Math.max(0, read(token, fallback, line)));
+
         const lines = mtlText.split(/\r?\n/);
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i].trim();
@@ -102,23 +161,14 @@ export class OBJLoader {
                 currentColor = "#ffffff";
                 currentOpacity = 1;
             } else if (keyword === "kd") {
-                const r = Math.min(
-                    255,
-                    Math.max(0, Math.round(parseFloat(tokens[1] || "1") * 255)),
-                );
-                const g = Math.min(
-                    255,
-                    Math.max(0, Math.round(parseFloat(tokens[2] || "1") * 255)),
-                );
-                const b = Math.min(
-                    255,
-                    Math.max(0, Math.round(parseFloat(tokens[3] || "1") * 255)),
-                );
+                const r = channel(tokens[1], i + 1);
+                const g = channel(tokens[2], i + 1);
+                const b = channel(tokens[3], i + 1);
                 currentColor = `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
             } else if (keyword === "d") {
-                currentOpacity = parseFloat(tokens[1] || "1");
+                currentOpacity = unit(tokens[1], 1, i + 1);
             } else if (keyword === "tr") {
-                currentOpacity = 1 - parseFloat(tokens[1] || "0");
+                currentOpacity = 1 - unit(tokens[1], 0, i + 1);
             }
         }
 
@@ -135,7 +185,7 @@ export class OBJLoader {
      * @param mtlText Optional raw `.mtl` text content
      * @param modelName Optional model identifier prefix
      * @returns Decoded `ParsedModelData`
-     * @throws {ModelLimitError} When the text or a group exceeds `ModelLoaderLimits`
+     * @throws {BrioModelLimitError} When the text or a group exceeds `ModelLoaderLimits`
      */
     public static parse(
         objText: string,
@@ -145,8 +195,9 @@ export class OBJLoader {
         const maxBytes = getModelLoaderLimits().maxFileBytes;
         assertByteLimit("OBJ text", objText.length, maxBytes);
         if (mtlText) assertByteLimit("MTL text", mtlText.length, maxBytes);
+        const warnings: string[] = [];
         const materials: BrioMaterial[] = mtlText
-            ? OBJLoader.parseMTL(mtlText, `${modelName}/`)
+            ? OBJLoader.parseMTL(mtlText, `${modelName}/`, warnings)
             : [];
         const materialNames = new Set(materials.map((m) => m.name));
 
@@ -154,7 +205,6 @@ export class OBJLoader {
         const usedNames = new Set<string>();
         const meshes: BrioMesh[] = [];
         const meshMaterials: string[] = [];
-        const warnings: string[] = [];
         const missing = new Set<string>();
 
         for (let i = 0; i < groups.length; i++) {

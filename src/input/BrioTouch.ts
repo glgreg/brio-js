@@ -1,3 +1,4 @@
+import type { BrioInputListener, BrioTouchInputEvent } from "./BrioInputEvents";
 import { Vec2 } from "../math/vec2";
 import { InputLogicalSize, mapClientToTarget } from "./InputSpace";
 
@@ -39,8 +40,13 @@ export class BrioTouch {
     readonly #touches = new Map<number, TouchPoint>();
     readonly #mapped: { x: number; y: number } = { x: 0, y: 0 };
     #attached: boolean = false;
+    /** A touch started since the last `endFrame()` (kept even when it already ended). */
+    #startedEdge: boolean = false;
+    /** A touch ended since the last `endFrame()`. */
+    #endedEdge: boolean = false;
     #logicalSize: InputLogicalSize | undefined = undefined;
 
+    #inputListener?: BrioInputListener;
     readonly #onTouchStart: (e: TouchEvent) => void;
     readonly #onTouchMove: (e: TouchEvent) => void;
     readonly #onTouchEnd: (e: TouchEvent) => void;
@@ -64,13 +70,7 @@ export class BrioTouch {
             for (let i = 0; i < e.changedTouches.length; i++) {
                 const t = e.changedTouches[i];
                 mapClientToTarget(this.#target, this.#logicalSize, t.clientX, t.clientY, pt);
-                this.#touches.set(t.identifier, {
-                    id: t.identifier,
-                    x: pt.x,
-                    y: pt.y,
-                    startX: pt.x,
-                    startY: pt.y,
-                });
+                this.#apply("start", t.identifier, pt.x, pt.y);
             }
         };
 
@@ -78,27 +78,16 @@ export class BrioTouch {
             const pt = this.#mapped;
             for (let i = 0; i < e.changedTouches.length; i++) {
                 const t = e.changedTouches[i];
-                const existing = this.#touches.get(t.identifier);
                 mapClientToTarget(this.#target, this.#logicalSize, t.clientX, t.clientY, pt);
-                if (existing) {
-                    existing.x = pt.x;
-                    existing.y = pt.y;
-                } else {
-                    this.#touches.set(t.identifier, {
-                        id: t.identifier,
-                        x: pt.x,
-                        y: pt.y,
-                        startX: pt.x,
-                        startY: pt.y,
-                    });
-                }
+                this.#apply("move", t.identifier, pt.x, pt.y);
             }
         };
 
         this.#onTouchEnd = (e: TouchEvent) => {
             for (let i = 0; i < e.changedTouches.length; i++) {
                 const t = e.changedTouches[i];
-                this.#touches.delete(t.identifier);
+                const existing = this.#touches.get(t.identifier);
+                this.#apply("end", t.identifier, existing?.x ?? 0, existing?.y ?? 0);
             }
         };
 
@@ -145,14 +134,14 @@ export class BrioTouch {
      *
      * @example
      * ```ts
-     * game.touch.removeListener();
+     * game.touch.detach();
      * game.touch.attach();
      * ```
      */
     public attach(): void {
         if (this.#attached) return;
         const previous = BrioTouch.#activeByTarget.get(this.#target);
-        if (previous && previous !== this) previous.removeListener();
+        if (previous && previous !== this) previous.detach();
 
         this.#target.addEventListener("touchstart", this.#onTouchStart as EventListener, {
             passive: true,
@@ -183,6 +172,33 @@ export class BrioTouch {
         this.#touches.clear();
     }
 
+    /**
+     * Whether a touch started during the current frame. Latched until `endFrame()`, so a tap shorter than one frame
+     * (start and end between two frames) is still reported once.
+     */
+    public get isPressed(): boolean {
+        return this.#startedEdge;
+    }
+
+    /** Whether a touch ended during the current frame (latched like `isPressed`). */
+    public get isReleased(): boolean {
+        return this.#endedEdge;
+    }
+
+    /**
+     * Consumes the latched `isPressed` and `isReleased` edges. Must run once per frame after game code; `BrioGame`
+     * does it.
+     *
+     * @example
+     * ```ts
+     * touch.endFrame(); // at the end of a custom frame loop
+     * ```
+     */
+    public endFrame(): void {
+        this.#startedEdge = false;
+        this.#endedEdge = false;
+    }
+
     /** Indicates whether at least one finger is currently touching the screen. */
     public get isTouching(): boolean {
         return this.#touches.size > 0;
@@ -205,14 +221,24 @@ export class BrioTouch {
     }
 
     /**
+     * Same as `detach()`.
+     *
+     * @deprecated Use `detach()`, the counterpart of `attach()` and `isAttached`; `removeListener()` reads like
+     * removing one event listener and will be removed before 1.0.
+     */
+    public removeListener(): void {
+        this.detach();
+    }
+
+    /**
      * Detaches all touch event listeners. Idempotent.
      *
      * @example
      * ```ts
-     * game.touch.removeListener();
+     * game.touch.detach();
      * ```
      */
-    public removeListener(): void {
+    public detach(): void {
         if (!this.#attached) return;
         this.#target.removeEventListener("touchstart", this.#onTouchStart as EventListener);
         this.#target.removeEventListener("touchmove", this.#onTouchMove as EventListener);
@@ -225,6 +251,45 @@ export class BrioTouch {
         this.#attached = false;
         if (BrioTouch.#activeByTarget.get(this.#target) === this) {
             BrioTouch.#activeByTarget.delete(this.#target);
+        }
+    }
+
+    /**
+     * Applies a touch event without a DOM event, exactly as a real one would, at a logical position (the space of
+     * `touches`). `game.input.inject()` and replays use it.
+     *
+     * @param event Touch event to apply
+     * @example
+     * ```ts
+     * game.touch.inject({ device: "touch", type: "start", id: 1, x: 40, y: 300 });
+     * ```
+     */
+    public inject(event: BrioTouchInputEvent): void {
+        this.#apply(event.type, event.id, event.x, event.y);
+    }
+
+    /**
+     * Receives every touch event this controller applies (DOM or injected), for input recording.
+     *
+     * @internal
+     */
+    public set inputListener(listener: BrioInputListener | undefined) {
+        this.#inputListener = listener;
+    }
+
+    #apply(type: "start" | "move" | "end", id: number, x: number, y: number): void {
+        this.#inputListener?.({ device: "touch", type, id, x, y });
+        if (type === "end") {
+            if (this.#touches.delete(id)) this.#endedEdge = true;
+            return;
+        }
+        const existing = this.#touches.get(id);
+        if (existing === undefined) this.#startedEdge = true;
+        if (existing && type === "move") {
+            existing.x = x;
+            existing.y = y;
+        } else {
+            this.#touches.set(id, { id, x, y, startX: x, startY: y });
         }
     }
 }

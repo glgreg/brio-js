@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { BrioAudio } from "../../src/assets/BrioAudio";
 import { BrioAudioMixer } from "../../src/audio/BrioAudioMixer";
-import { FakeAudioContext, FakeBufferSource } from "../helpers/fakeWebAudio";
+import { FakeAudioContext, FakeBufferSource, FakeGain } from "../helpers/fakeWebAudio";
+import { fake, must } from "../helpers/fake";
 
 function ctx(): FakeAudioContext {
-    return BrioAudioMixer.context as unknown as FakeAudioContext;
+    return fake<FakeAudioContext>(BrioAudioMixer.context);
 }
 
 async function loadedAudio(name: string, options = {}): Promise<BrioAudio> {
@@ -40,15 +41,20 @@ describe("BrioAudio over the Web Audio API", () => {
         expect(sfx.usesWebAudio).toBe(true);
         expect(sfx.duration).toBe(10);
 
-        const master = BrioAudioMixer.busInput("master")!;
-        const bgm = BrioAudioMixer.busInput("bgm")!;
-        expect((master as any).connections).toContain(ctx().destination);
-        expect((bgm as any).connections).toContain(master);
+        const master = must(BrioAudioMixer.busInput("master"));
+        const bgm = must(BrioAudioMixer.busInput("bgm"));
+        expect(master).toBeInstanceOf(FakeGain);
+        expect(bgm).toBeInstanceOf(FakeGain);
+        if (!(master instanceof FakeGain) || !(bgm instanceof FakeGain)) return;
+        expect(master.connections).toContain(ctx().destination);
+        expect(bgm.connections).toContain(master);
 
         music.playLoop();
         const source = ctx().sources[0];
         expect(source.loop).toBe(true);
-        const audioGain = source.connections[0] as any;
+        const audioGain = source.connections[0];
+        expect(audioGain).toBeInstanceOf(FakeGain);
+        if (!(audioGain instanceof FakeGain)) return;
         expect(audioGain.gain.value).toBe(0.5);
         expect(audioGain.connections).toContain(bgm);
         expect(music.isPaused).toBe(false);
@@ -57,7 +63,7 @@ describe("BrioAudio over the Web Audio API", () => {
 
     it("applies bus volumes and mutes to the gain nodes", async () => {
         BrioAudioMixer.setVolume("sfx", 0.25);
-        const sfxGain = BrioAudioMixer.busInput("sfx")!;
+        const sfxGain = must(BrioAudioMixer.busInput("sfx"));
         expect(sfxGain.gain.value).toBe(0.25);
         BrioAudioMixer.mute("sfx");
         expect(sfxGain.gain.value).toBe(0);
@@ -96,7 +102,7 @@ describe("BrioAudio over the Web Audio API", () => {
         expect(ctx().sources[0].stopped).toBe(true);
 
         audio.resume();
-        expect(ctx().sources[1].started!.offset).toBeCloseTo(3.5);
+        expect(must(ctx().sources[1].started).offset).toBeCloseTo(3.5);
         expect(audio.isPaused).toBe(false);
 
         ctx().sources[1].finish();
@@ -106,13 +112,13 @@ describe("BrioAudio over the Web Audio API", () => {
     it("pausing a loop wraps the offset inside the buffer duration", async () => {
         const audio = await loadedAudio("aud_loop");
         audio.playLoop(2);
-        expect(ctx().sources[0].started!.offset).toBe(2);
+        expect(must(ctx().sources[0].started).offset).toBe(2);
         ctx().currentTime = 21;
         audio.pause();
         audio.resume();
         const resumed = ctx().sources[1];
         expect(resumed.loop).toBe(true);
-        expect(resumed.started!.offset).toBeCloseTo(3);
+        expect(must(resumed.started).offset).toBeCloseTo(3);
     });
 
     it("playMany chains the requested number of plays", async () => {

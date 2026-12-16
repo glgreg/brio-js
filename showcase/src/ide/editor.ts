@@ -7,7 +7,7 @@ import JsonWorker from "monaco-editor/language/json/json.worker?worker";
 import CssWorker from "monaco-editor/language/css/css.worker?worker";
 import HtmlWorker from "monaco-editor/language/html/html.worker?worker";
 
-(self as unknown as { MonacoEnvironment: monaco.Environment }).MonacoEnvironment = {
+self.MonacoEnvironment = {
     getWorker(_id: string, label: string) {
         if (label === "typescript" || label === "javascript") return new TsWorker();
         if (label === "json") return new JsonWorker();

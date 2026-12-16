@@ -4,7 +4,7 @@ import { RenderBackend, RenderBackendType } from "./contracts/RenderBackend";
 /**
  * Multi-backend graphics selector and factory (`BrioRenderer`).
  * Resolves the highest-priority graphics API that is both **supported by the runtime** and
- * **implemented by BrioJS**, following the cascade `WebGPU -> WebGL2 -> WebGL1 -> Canvas2D` (ADR-0001).
+ * **implemented by BrioJS**, following the cascade `WebGPU -> WebGL2 -> Canvas2D` (ADR-0001).
  * Backends that are not implemented yet are never selected, so the result can always be instantiated
  * through `createBackend()`. `initBackend()` walks the same cascade at runtime: when a backend fails to
  * initialize (blocklisted driver, context limit, `requestAdapter()` returning `null`), the **next** one is tried.
@@ -81,7 +81,7 @@ export class BrioRenderer {
      * @returns Distinct `RenderBackendType` candidates in the order `initBackend()` tries them
      * @example
      * ```ts
-     * BrioRenderer.backendCandidates("auto"); // ["webgl2", "canvas2d"]
+     * BrioRenderer.backendCandidates("auto"); // ["webgl2", "canvas2d"] in a browser with WebGL2
      * ```
      */
     public static backendCandidates(
@@ -100,7 +100,7 @@ export class BrioRenderer {
      * Resolves the optimal `RenderBackendType` based on `preferred`, runtime capabilities, and implemented backends.
      * A `preferred` backend that is unsupported or not implemented falls back to the cascade.
      *
-     * @param preferred Preferred backend or `"auto"` for cascade selection (`webgpu -> webgl2 -> webgl1 -> canvas2d`)
+     * @param preferred Preferred backend or `"auto"` for cascade selection (`webgpu -> webgl2 -> canvas2d`)
      * @returns Selected `RenderBackendType` (always instantiable via `createBackend`)
      * @example
      * ```ts
@@ -128,13 +128,15 @@ export class BrioRenderer {
         preferred: RenderBackendType | "auto" = "auto",
     ): Promise<RenderBackend> {
         const type = this.selectBestBackendType(preferred);
-        return this.#factories.get(type)!();
+        const factory = this.#factories.get(type);
+        if (!factory) throw new Error(`BrioRenderer: no backend is registered for '${type}'.`);
+        return factory();
     }
 
     /**
      * Creates and initializes the first backend of `backendCandidates(preferred)` whose `init(surface)` succeeds.
      * A backend whose `init()` resolves `false` or throws is disposed and the **next** candidate is tried
-     * (`webgpu -> webgl2 -> webgl1 -> canvas2d`), instead of jumping straight to `"canvas2d"`.
+     * (`webgpu -> webgl2 -> canvas2d`), instead of jumping straight to `"canvas2d"`.
      *
      * @param surface Target rendering surface
      * @param preferred Preferred backend or `"auto"`
@@ -188,4 +190,4 @@ async function loadCanvas2DBackend(): Promise<RenderBackend> {
 }
 
 /** Cascade priority order of all backend identifiers (ADR-0001). */
-const BACKEND_CASCADE: RenderBackendType[] = ["webgpu", "webgl2", "webgl1", "canvas2d"];
+const BACKEND_CASCADE: RenderBackendType[] = ["webgpu", "webgl2", "canvas2d"];
