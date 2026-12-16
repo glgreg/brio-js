@@ -13,10 +13,11 @@ packages it cites is in [`docs/plans/ENGINE_COMPLETION_PLAN.md`](./plans/ENGINE_
 engineering checklist lives in [`TODO.md`](../TODO.md); architecture decisions are in
 [`docs/adr/`](./adr/).
 
-The "Planned for v0.3" and "Later" lists below predate the current plan; the plan's order of work replaces them until
-the maintainers choose the scope of v0.3. Items already merged into `develop` are listed under "Done on `develop`".
+The "Planned next" and "Later" lists below predate the current plan; the plan's order of work replaces them until
+the maintainers choose the scope of the next version. Items merged into `develop` after a release are listed under
+"Done on `develop`".
 
-Last updated: 2026-12-10 (v0.2.0 and `develop`).
+Last updated: 2026-12-16 (v0.3.0).
 
 ## Known issues
 
@@ -46,13 +47,12 @@ Last updated: 2026-12-10 (v0.2.0 and `develop`).
   classes from their bundle (a `@brio-js/core/3d` subpath or an injected 3D module).
 - **Visual regression for every example in Firefox and WebKit in CI** (they run opt-in today).
 
-## Planned for v0.3
+## Planned next
 
 - **WebGPU backend** with hand-written WGSL variants, `createRenderPipelineAsync` pipeline cache, and per-frequency
   bind groups, sharing a `GpuResourceCache` with WebGL2 (plan in
   [`RENDERING_STUDY_THREEJS.md`](./architecture/RENDERING_STUDY_THREEJS.md)).
 - **UI widgets** on the `"ui"` layer (buttons, panels, bars) with keyboard/gamepad focus, built on `BrioText`.
-- **Ready-made camera controllers** (orbit, first-person with Pointer Lock) and engine-level 3D picking.
 - **Unified render stats** across backends (programs and GPU memory; 3D draw calls and triangles are in
   `game.renderStats` on `develop`).
 - **Particles** (2D first).
@@ -61,7 +61,7 @@ Last updated: 2026-12-10 (v0.2.0 and `develop`).
 
 - Image-based lighting, cascaded shadow maps and shadows from point and spot lights, and GPU sprite batching.
 - glTF skinning and animation (`BrioAnimator3D`) and animation state machines.
-- Physics queries (raycasts, overlaps), a character controller and mesh colliders (P-02 to P-04).
+- Mesh colliders and joints (P-04).
 - Particles and scene transitions.
 - Declarative scene documents (`BrioSceneDocument`) and the MCP server for agentic game authoring
   ([ADR-0006](./adr/0006-mcp-agentic-game-authoring.md)).
@@ -70,7 +70,11 @@ Last updated: 2026-12-10 (v0.2.0 and `develop`).
 
 ## Done on `develop` (unreleased)
 
-The details are under `[Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md).
+Nothing yet: the details of each change go under `[Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md).
+
+## Done in v0.3.0
+
+The details are under `[0.3.0]` in [`CHANGELOG.md`](../CHANGELOG.md).
 
 - 3D look: point and spot lights, metallic-roughness (`"standard"`) shading with emissive materials, directional
   shadow maps, tone mapping, exposure and fog per camera, custom GLSL hooks (`BrioShader`), texture filter and wrap
@@ -85,8 +89,15 @@ The details are under `[Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md).
 - Storage v2: per-game namespaces, OPFS files, file export and import, batched IndexedDB access and quota handling.
 - Tools: input injection, recording and replay, a profiler with a stats overlay, 3D wireframe and bounds views, frame
   capture on every backend, and scripted benchmarks (`npm run bench`).
-- glTF: correct accessor decoding (signed, normalized, sparse), `KHR_mesh_quantization`, and extension decoders
-  through `BrioModel.registerExtension()`.
+- glTF: correct accessor decoding (signed, normalized, sparse), `KHR_mesh_quantization`, extension decoders
+  through `BrioModel.registerExtension()`, and the scene tree (nodes and hierarchy) with load limits.
+- Physics: rigid bodies simulated in the ECS fixed phase (`object.body`), queries (`game.physics` raycasts, overlaps
+  and shape casts, `game.pick`) and character bodies (`BrioCharacterBody2D` / `BrioCharacterBody3D`).
+- Cameras: orbit, first-person and third-person controllers, 3D follow and shake.
+- Saves: `game.saves` with slots, migrators, `.briosave` files and restore after a reload.
+- Rendering core: a shared render list with packed sort keys.
+- Quality: `BrioConsole` diagnostics, prefixed public names with deprecated aliases, and a type gate that rejects
+  `any` and checker bypasses in the engine, tests, end-to-end specs and showcase.
 
 ## Done in v0.2.0
 

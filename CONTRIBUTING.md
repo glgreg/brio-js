@@ -91,9 +91,17 @@ Releases are automatic: every push to `main` runs `.github/workflows/release.yml
 matching `## [<version>]` section of `CHANGELOG.md`. A push whose version is already on npm and on GitHub does
 nothing. To release:
 
-1. On `develop`, run `npm version <x.y.z> --no-git-tag-version` and rename `## [Unreleased]` in `CHANGELOG.md` to
+1. On `develop` (through a `release/<x.y.z>` branch and its pull request), run
+   `npm version <x.y.z> --no-git-tag-version` and rename `## [Unreleased]` in `CHANGELOG.md` to
    `## [<x.y.z>] - <date>` (keep an empty `## [Unreleased]` above it and update the links at the bottom).
-2. Merge `develop` into `main`.
+2. Open a pull request from `develop` into `main` and merge it when CI is green.
+
+Every merge into `main` is a release, so `main` accepts changes only through pull requests, and a pull request into
+`main` must bring a new version: the "Release version" CI job (`scripts/check-release-version.mjs`) fails when the
+version in `package.json` is not greater than the one on `main`, when its tag exists, when `CHANGELOG.md` has no
+`## [<x.y.z>]` section and link, or when `[Unreleased]` still has entries. While the major version is `0`, a version
+with new features or breaking changes bumps the minor number (`0.2.0` to `0.3.0`) and a version with fixes only bumps
+the patch number.
 
 Versions with a prerelease suffix (`0.3.0-beta.1`) are published under the `next` dist-tag. The workflow needs the
 `NPM_TOKEN` repository secret (an npm granular access token with publish rights on `@brio-js/core`).

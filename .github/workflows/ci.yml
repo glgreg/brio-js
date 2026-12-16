@@ -45,6 +45,20 @@ jobs:
             console.log(`${files.length} files, ${pkg.size} bytes packed`);
           '
 
+  release-version:
+    # Every merge into main publishes a release (release.yml): a pull request into main must bring a new version
+    name: Release version (pull requests into main)
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # main and the tags
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/check-release-version.mjs origin/main
+
   e2e:
     name: Browser end-to-end tests (Chromium)
     runs-on: ubuntu-latest
