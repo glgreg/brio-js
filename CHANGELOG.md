@@ -6,6 +6,16 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `@brio-js/core/meshopt` (R-11, second slice): `registerMeshoptDecoder()` lets `BrioModel` read glTF files
+  compressed with meshoptimizer (`EXT_meshopt_compression` and `KHR_meshopt_compression`, as written by
+  `gltfpack -c` or `gltf-transform meshopt`): vertex codec versions 0 and 1, triangle and index-sequence codecs, and
+  the `OCTAHEDRAL`, `QUATERNION`, `EXPONENTIAL` and `COLOR` filters. The decoder is plain TypeScript (no WebAssembly,
+  no worker, about 3.6 KB gzipped) in its own entry point, so games that do not import it do not download it. It
+  checks the extension data from the file, decodes within `maxDecodedBytes`, and rejects malformed or truncated data
+  with an error instead of reading out of bounds.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

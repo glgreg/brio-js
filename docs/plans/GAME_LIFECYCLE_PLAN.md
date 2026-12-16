@@ -346,6 +346,16 @@ and a new limit, `maxDecodedBytes` (512 MiB), caps the bytes a handler adds per 
 name; before, such a model failed later with an unrelated error or loaded broken geometry. `load()` awaits asynchronous handlers (decoders loaded with
 `import()` or WebAssembly) and `parse()` rejects them, since it is synchronous.
 
+Done (slice 2, branch `feat/r-11-meshopt`): `@brio-js/core/meshopt` exports `registerMeshoptDecoder()`, which
+registers one synchronous handler for `EXT_meshopt_compression` and `KHR_meshopt_compression`. The decoder is a
+TypeScript port of meshoptimizer 1.3 (MIT, notice recorded): vertex codec v0 and v1, index codecs, and the four
+filters (`COLOR` only under the KHR name). It was chosen over the npm package's WebAssembly decoder so the plugin
+works in `parse()`, needs no `wasm` MIME type or worker, and stays small (8.7 KB minified, 3.6 KB gzipped). The
+`meshoptimizer` package is a devDependency: tests round-trip its encoder output, compare the filters with its
+decoder, and re-encode the KayKit models of the showcase; an e2e test renders a compressed tree pixel-identical to
+the original (and within tolerance with 8-bit octahedral normals). A test walks the imports of `src/index.ts` to
+check that the core never reaches the plugin.
+
 #### R-12 Lights at scale `[ ]`
 
 P1, M. Depends on R-01, F-04. Design: WP-16 remainder. Stones: `objects`, `rendering`, `ecs`.
