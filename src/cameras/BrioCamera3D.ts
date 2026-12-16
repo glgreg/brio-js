@@ -1,4 +1,4 @@
-import { BrioViewport } from "../core/BrioViewport";
+import { BrioViewport, type ViewportRect } from "../core/BrioViewport";
 import { BrioVec3, Mat4, Matrix4, Vec3, Vector3 } from "../math/index";
 import { ScratchVec3 } from "../math/scratch";
 import type { BrioObject3D } from "../objects/BrioObject3D";
@@ -45,6 +45,20 @@ export interface BrioFog {
     far?: number;
     /** Density of exponential fog (defaults to `0.04`). */
     density?: number;
+}
+
+/**
+ * A view of a `BrioCamera3D` whose matrices come from outside the camera: one eye of a headset (`@brio-js/xr`), a
+ * custom projection rig, a mirror. The arrays are read when the view is rendered, so a provider updates them in place
+ * every frame.
+ */
+export interface BrioCameraView {
+    /** World-to-view matrix, column-major (16 numbers): the inverse of the eye's world transform. */
+    readonly viewMatrix: ArrayLike<number>;
+    /** Projection matrix, column-major, with OpenGL clip space (`z` in `[-w, w]`), as WebXR gives it. */
+    readonly projectionMatrix: ArrayLike<number>;
+    /** Region of the render target this view draws into, normalized `[0, 1]` with the origin at the top-left. */
+    readonly viewport: ViewportRect;
 }
 
 /** Options of `BrioCamera3D.follow`. */
@@ -173,6 +187,19 @@ export class BrioCamera3D {
     /** Six normalized frustum planes `(a, b, c, d)` in world space: left, right, bottom, top, near, far. */
     readonly #frustumPlanes: Float64Array = new Float64Array(24);
     #planesDirty: boolean = true;
+    /** Whether the matrices hold a view from `views` (set by `useView()`), not the ones built from the fields. */
+    #viewActive: boolean = false;
+    /** Eye position of the active view, from the inverse of its view matrix. */
+    readonly #viewEye: Vec3 = { x: 0, y: 0, z: 0 };
+    readonly #viewInverse: Mat4 = Matrix4.create();
+
+    /**
+     * Views whose matrices come from outside the camera (see `BrioCameraView`). Empty by default: the camera renders
+     * one pass in `viewport` with the matrices built from `position`, `target`, `up` and the projection fields. With
+     * views, it renders one pass per view instead, each into the view's viewport with the view's matrices, and frustum
+     * culling and lighting use the view. `@brio-js/xr` fills it with the eyes of the headset during a session.
+     */
+    public readonly views: BrioCameraView[] = [];
 
     /**
      * Random source of `shake` (`Math.random` when unset). `BrioGame.addCamera()` and the active scene assign
@@ -456,6 +483,45 @@ export class BrioCamera3D {
             this.#planesDirty = true;
             this.#viewProjDirty = true;
         }
+    }
+
+    /**
+     * Makes the matrices of this camera those of `view` (the compositor calls it before rendering each entry of
+     * `views`), or, with `undefined`, returns to the matrices built from the camera fields.
+     *
+     * @internal
+     * @param view View to render, or `undefined`
+     */
+    public useView(view: BrioCameraView | undefined): void {
+        if (!view) {
+            if (!this.#viewActive) return;
+            this.#viewActive = false;
+            this.#viewDirty = true;
+            this.#projDirty = true;
+            this.#viewProjDirty = true;
+            this.#planesDirty = true;
+            return;
+        }
+        this.#viewMatrix.set(view.viewMatrix);
+        this.#projectionMatrix.set(view.projectionMatrix);
+        Matrix4.multiply(this.#viewProjectionMatrix, this.#projectionMatrix, this.#viewMatrix);
+        const inverse = Matrix4.invert(this.#viewInverse, this.#viewMatrix);
+        this.#viewEye.x = inverse[12];
+        this.#viewEye.y = inverse[13];
+        this.#viewEye.z = inverse[14];
+        this.#viewDirty = false;
+        this.#projDirty = false;
+        this.#viewProjDirty = false;
+        this.#planesDirty = true;
+        this.#viewActive = true;
+    }
+
+    /**
+     * Position the current pass is seen from: the eye of the view being rendered (see `views`), otherwise `position`.
+     * Specular highlights and fog distances are computed from it.
+     */
+    public get eyePosition(): Vec3 {
+        return this.#viewActive ? this.#viewEye : this.#position;
     }
 
     /**

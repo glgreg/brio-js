@@ -1127,7 +1127,7 @@ Done: `inject()` on `game.input` and on each controller, `record()`, `stopRecord
 
 Decision DL-11 is Confirmed (2026-12-15): XR is the separate package `@brio-js/xr`. Only the study runs until its phase 3 report sets the core hooks.
 
-#### V-00 XR study `[ ]`
+#### V-00 XR study `[~]`
 
 P2, M. No dependencies; needs a headset (the maintainer's Meta Quest 3S). Plan: [`XR_STUDY_PLAN.md`](./XR_STUDY_PLAN.md).
 
@@ -1135,6 +1135,14 @@ P2, M. No dependencies; needs a headset (the maintainer's Meta Quest 3S). Plan: 
 - Then the remaining phases, as the packages they depend on exist.
 
 Accept: `docs/architecture/XR_STUDY.md` with measured capabilities and budgets of the device, ADR 0009 proposed, and track V filled with packages that replace the draft of the study plan, section 6.
+
+Progress (2026-12-16, on the maintainer's request to build the module before the device phases): phase 3 and phase 9 were done against an emulated WebXR runtime, not on the Quest 3S. Phases 0 to 2 (device loop, capability probe, budget spike) are still open, so no budget in the plan comes from a measurement yet.
+
+- Core hooks, general-purpose and proposed for maintainer review as the phase 3 output: `game.frameDriver` (`BrioFrameDriver`), `BrioCamera3D.views` with `useView()` and `eyePosition` (`BrioCameraView`), and `WebGL2Backend.setPresentationTarget()` with the `context` getter (`WebGL2PresentationTarget`). Contracts are in the game, cameras and rendering stones.
+- `packages/xr` (`@brio-js/xr`, `private: true`, peer `@brio-js/core`): `BrioXR` with `enterVR()` / `exit()`, reference-space fallback, `origin` / `worldScale` rig, `head` pose and session events. Stone: `packages/xr/.stone.xr.md`.
+- Tests: unit tests with a fake session (`packages/xr/tests`), the core hooks (`tests/game/XRHooks.test.ts`) and `e2e/xr.spec.ts`, which installs a small hand-written WebXR emulation (`e2e/tools/fakeXR.ts`, no dependency) and checks the stereo image: eye disparity, head rotation, origin movement and exit back to the page.
+- R-01 review notes: each view is a full compositor pass, so culling, the render list sort and the shadow map run once per eye. Slice 2 should let views of one camera share the shadow map and the culled list (union frustum), and multiview stays a later option.
+- Not done: controllers and hands (phase 4), interface in the world, audio listener from the head pose (S-04 hook exists in the plan), mixed reality, WebGPU, and publishing the package.
 
 ## 6. Stones and glossary
 

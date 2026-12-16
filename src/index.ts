@@ -87,6 +87,7 @@ import { BrioStorageQuotaError as StorageQuotaError } from "./storage/BrioStorag
 import { BrioRenderer as Renderer } from "./rendering/BrioRenderer";
 import { Canvas2DBackend } from "./rendering/Canvas2DBackend";
 import { WebGL2Backend } from "./rendering/WebGL2Backend";
+export type { WebGL2PresentationTarget } from "./rendering/WebGL2Backend";
 import { BrioConsole as Console } from "./debugging/BrioConsole";
 import { BrioDebugger as Debugger } from "./debugging/BrioDebugger";
 import { Vector2, BrioVec2, Vector3, BrioVec3, Quaternion, BrioQuat, Matrix4 } from "./math/index";
@@ -102,6 +103,7 @@ export type {
     FullScreenMode,
     LoadProgress,
     BrioCaptureOptions,
+    BrioFrameDriver,
 } from "./game/BrioGame";
 export type { ComponentStorageLayout } from "./ecs/ComponentStorage";
 export type { ViewportPreset } from "./core/BrioViewport";
@@ -323,6 +325,7 @@ export type {
     CameraProjection3D,
     BrioCamera3DOptions,
     BrioCameraFollow3DOptions,
+    BrioCameraView,
     BrioRay3D,
     ToneMappingMode,
     BrioFog,

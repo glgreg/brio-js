@@ -335,3 +335,33 @@ _Avoid_: HUD, Performance Monitor
 **Frame Capture (`game.captureFrame()`)**:
 The canvas encoded as an image (PNG by default) as the last step drew it, with every backend; DOM roots are not part of it.
 _Avoid_: Screenshot (for the engine call; screenshots of the page include DOM roots)
+
+## Virtual Reality (`@brio-js/xr`)
+
+**Frame Driver (`game.frameDriver`, `BrioFrameDriver`)**:
+The scheduler of the game loop: `requestAnimationFrame` by default, the XR session's frame callback while presenting.
+_Avoid_: Ticker, Clock
+
+**Camera View (`camera.views`, `BrioCameraView`)**:
+A view matrix, a projection matrix and a viewport supplied from outside a `BrioCamera3D` (one per eye in XR); the camera renders one pass per view.
+_Avoid_: Eye Camera, Sub-camera
+
+**Presentation Target (`setPresentationTarget()`)**:
+An external framebuffer the WebGL2 backend draws into instead of its own canvas, such as the XR layer's.
+_Avoid_: Render Target, Output Surface
+
+**XR Session (`BrioXR`, `enterVR()`)**:
+The time the game is shown in a headset through WebXR (`immersive-vr`), started from a user gesture and ended by `exit()` or by the browser.
+_Avoid_: VR Mode
+
+**Reference Space**:
+The tracking space the runtime reports poses in: `local-floor` (y = 0 is the floor) or, as a fallback, `local` (origin at the starting head position).
+_Avoid_: Tracking Origin
+
+**Origin (`xr.origin`)**:
+Where the tracking space sits in the game world (position and yaw); games move the player by moving the origin, while the head moves freely around it.
+_Avoid_: Rig, Player Root
+
+**World Scale (`worldScale`)**:
+How many world units one real meter covers; 2 makes the player twice as large.
+_Avoid_: Player Scale

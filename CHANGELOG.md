@@ -15,6 +15,16 @@ While the major version is `0`, minor releases may include breaking changes.
   no worker, about 3.6 KB gzipped) in its own entry point, so games that do not import it do not download it. It
   checks the extension data from the file, decodes within `maxDecodedBytes`, and rejects malformed or truncated data
   with an error instead of reading out of bounds.
+- `game.frameDriver` (`BrioFrameDriver`): replaces `requestAnimationFrame` as the scheduler of the game loop, with a
+  clean handover (the pending frame is cancelled with the scheduler that issued it).
+- `BrioCamera3D.views` (`BrioCameraView`) and `eyePosition`: a 3D camera with views renders one pass per view, with
+  that view's matrices, viewport and frustum culling.
+- `WebGL2Backend.setPresentationTarget()` (`WebGL2PresentationTarget`) and `WebGL2Backend.context`: draw straight into
+  an external framebuffer instead of compositing onto the 2D canvas.
+- `@brio-js/xr` (`packages/xr`, private, not published yet): `BrioXR` enters an `immersive-vr` WebXR session, renders
+  a `BrioCamera3D` in stereo through the three hooks above, and exposes the player `origin`, `worldScale`, the `head`
+  pose and session events. Tested with a fake session and an emulated WebXR runtime in Playwright; not yet measured
+  on a headset.
 
 ## [0.3.0] - 2026-12-16
 

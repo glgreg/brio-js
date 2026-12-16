@@ -617,13 +617,27 @@ function createDrawItem(): DrawItem {
 }
 
 /**
+ * A framebuffer `WebGL2Backend` draws its passes into instead of its own canvas (`setPresentationTarget()`): the
+ * framebuffer of an XR layer, for example.
+ */
+export interface WebGL2PresentationTarget {
+    /** Framebuffer to draw into, created on `WebGL2Backend.context`; `null` is the default framebuffer of its canvas. */
+    readonly framebuffer: WebGLFramebuffer | null;
+    /** Width of the framebuffer in pixels: the normalized viewports of the passes are taken against it. */
+    readonly width: number;
+    /** Height of the framebuffer in pixels. */
+    readonly height: number;
+}
+
+/**
  * Hardware-accelerated `WebGL2` implementation of `RenderBackend`.
  *
  * Mesh buffers are uploaded to the GPU once (cached per `BrioMesh`, one VAO each) and every frame only
  * issues one draw call per mesh, so per-frame cost no longer grows with triangle count on the CPU. Inside a
  * pass, `renderMesh3D()` only queues draw items; `endFrame()` sorts opaque items by program, material, and
  * depth (front-to-back) and transparent items back-to-front, draws them with redundant GL state changes
- * skipped, and copies the viewport onto the 2D canvas so 2D layers and UI keep compositing on top.
+ * skipped, and copies the viewport onto the 2D canvas so 2D layers and UI keep compositing on top. While a
+ * presentation target is set (`setPresentationTarget()`), passes draw into that framebuffer and nothing is copied.
  *
  * Shading: ambient, hemisphere, up to `MAX_DIRECTIONAL_LIGHTS` directional lights and up to
  * `MAX_PUNCTUAL_LIGHTS` point and spot lights from `setLights()`, uploaded once per change into the `BrioLights`
@@ -651,6 +665,8 @@ export class WebGL2Backend implements RenderBackend {
     #glCanvas?: HTMLCanvasElement | OffscreenCanvas;
     #gl: WebGL2RenderingContext | null = null;
     #contextLost = false;
+    /** Framebuffer the passes draw into instead of the internal canvas (`setPresentationTarget()`). */
+    #target: WebGL2PresentationTarget | undefined;
     #anisotropy: { ext: EXT_texture_filter_anisotropic; max: number } | null = null;
     /** `EXT_disjoint_timer_query_webgl2`, looked up on first use (`null` when unavailable). */
     #timerExt: TimerQueryExtension | null | undefined;
@@ -884,6 +900,39 @@ export class WebGL2Backend implements RenderBackend {
         return true;
     }
 
+    /**
+     * The WebGL2 context the backend draws with (`null` before `init()` or after `dispose()`). Integrations that
+     * share it, such as an XR layer (`XRWebGLLayer`), create their resources on it; they must leave its state as they
+     * found it between passes.
+     */
+    public get context(): WebGL2RenderingContext | null {
+        return this.#gl;
+    }
+
+    /**
+     * Makes the following passes draw into `target` (a framebuffer created on `context`, such as the framebuffer of
+     * an XR layer), with their normalized viewports taken against its size, instead of drawing into the internal
+     * canvas and copying it onto the 2D canvas. `undefined` returns to the internal canvas.
+     *
+     * @param target Framebuffer and its size, or `undefined`
+     * @example
+     * ```ts
+     * backend.setPresentationTarget({
+     *     framebuffer: layer.framebuffer,
+     *     width: layer.framebufferWidth,
+     *     height: layer.framebufferHeight,
+     * });
+     * ```
+     */
+    public setPresentationTarget(target: WebGL2PresentationTarget | undefined): void {
+        this.#target = target;
+    }
+
+    /** The presentation target set with `setPresentationTarget()`, if any. */
+    public get presentationTarget(): WebGL2PresentationTarget | undefined {
+        return this.#target;
+    }
+
     /** Number of draw calls issued by the last `endFrame()`. */
     public get drawCalls(): number {
         return this.#drawCalls;
@@ -965,12 +1014,14 @@ export class WebGL2Backend implements RenderBackend {
         const gl = this.#gl;
         if (!gl || !this.#surface || !this.#glCanvas || this.#contextLost) return;
 
-        const w = this.#surface.width;
-        const h = this.#surface.height;
-        if (this.#glCanvas.width !== w || this.#glCanvas.height !== h) {
+        const target = this.#target;
+        const w = target ? target.width : this.#surface.width;
+        const h = target ? target.height : this.#surface.height;
+        if (!target && (this.#glCanvas.width !== w || this.#glCanvas.height !== h)) {
             this.#glCanvas.width = Math.max(1, w);
             this.#glCanvas.height = Math.max(1, h);
         }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.framebuffer : null);
 
         this.#px = Math.round(viewport.x * w);
         this.#py = Math.round(viewport.y * h);
@@ -1100,7 +1151,7 @@ export class WebGL2Backend implements RenderBackend {
         }
 
         list.reset();
-        this.#composite();
+        if (!this.#target) this.#composite();
     }
 
     /**
@@ -1759,7 +1810,7 @@ export class WebGL2Backend implements RenderBackend {
             this.#drawCalls++;
         }
         gl.disable(gl.POLYGON_OFFSET_FILL);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.#target ? this.#target.framebuffer : null);
         gl.viewport(this.#px, this.#glY, this.#pw, this.#ph);
         gl.scissor(this.#px, this.#glY, this.#pw, this.#ph);
         this.#shadowReady = true;
@@ -1816,7 +1867,7 @@ export class WebGL2Backend implements RenderBackend {
         gl.drawBuffers([gl.NONE]);
         gl.readBuffer(gl.NONE);
         const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.#target ? this.#target.framebuffer : null);
         this.#shadowTexture = texture;
         this.#shadowFramebuffer = framebuffer;
         this.#shadowResolution = resolution;

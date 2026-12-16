@@ -379,6 +379,26 @@ function stopAudio(audio: BrioAudio): void {
 
 // #endregion --> TYPES-INTERFACES
 
+/**
+ * Scheduler of the frame loop (`game.frameDriver`): asks for one call of `callback` at the next frame, like
+ * `requestAnimationFrame`, and cancels such a request.
+ */
+export interface BrioFrameDriver {
+    /**
+     * Schedules `callback` for the next frame.
+     *
+     * @param callback Receives the frame time in milliseconds, on the clock of `performance.now()`
+     * @returns Handle for `cancelFrame()`
+     */
+    requestFrame(callback: (time: number) => void): number;
+    /**
+     * Cancels a request made with `requestFrame()`.
+     *
+     * @param handle Value returned by `requestFrame()`
+     */
+    cancelFrame(handle: number): void;
+}
+
 /** Options of `game.captureFrame()`. */
 export interface BrioCaptureOptions {
     /** Image MIME type (`"image/png"` by default; `"image/jpeg"` and `"image/webp"` where the browser encodes them). */
@@ -519,6 +539,10 @@ export class BrioGame {
     #deltaTimePreviousTime: number = 0;
     #updateIsRunning: boolean = false;
     #updateLoopLogic?: (currentTime: number) => void;
+    /** Scheduler of the frame loop set with `frameDriver` (`requestAnimationFrame` of the window while unset). */
+    #frameDriver: BrioFrameDriver | undefined;
+    /** Scheduler that issued `#updateFrameId`, so the request is cancelled where it was made. */
+    #frameIssuer: BrioFrameDriver | undefined;
     #gameLastFPS: number = 0;
     #maxDeltaTime: number = 0.1;
     /** Per-frame callback registered by `update()`, also used by `step()`. */
@@ -1790,10 +1814,10 @@ export class BrioGame {
                 this.#deltaTimePreviousTime = currentTime;
 
                 if (this.#updateLoopLogic) {
-                    this.#updateFrameId = requestAnimationFrame(this.#updateLoopLogic);
+                    this.#updateFrameId = this.#requestFrame(this.#updateLoopLogic);
                 }
             };
-            this.#updateFrameId = requestAnimationFrame(this.#updateLoopLogic);
+            this.#updateFrameId = this.#requestFrame(this.#updateLoopLogic);
         });
 
         return this;
@@ -1817,6 +1841,48 @@ export class BrioGame {
         this.#fixedCallback = callbackFn;
         if (this.#fixedTimestep === 0) this.fixedTimestep = 1 / 60;
         return this;
+    }
+
+    /**
+     * Scheduler of the frame loop: `undefined` (the default) runs one frame per `requestAnimationFrame` of the
+     * window. Another scheduler takes over the running loop at once, for example an XR session, which delivers
+     * frames at the headset's rate (`@brio-js/xr` sets it while a session runs), or a tool that renders without a
+     * window. Frame times keep the clock of `performance.now()`; the first frame after a change has a `deltaTime` of
+     * `0`.
+     *
+     * @example
+     * ```ts
+     * game.frameDriver = {
+     *     requestFrame: (callback) => session.requestAnimationFrame((time) => callback(time)),
+     *     cancelFrame: (handle) => session.cancelAnimationFrame(handle),
+     * };
+     * ```
+     */
+    public get frameDriver(): BrioFrameDriver | undefined {
+        return this.#frameDriver;
+    }
+    public set frameDriver(driver: BrioFrameDriver | undefined) {
+        if (driver === this.#frameDriver) return;
+        const loop = this.#updateIsRunning ? this.#updateLoopLogic : undefined;
+        if (loop) this.#cancelFrame();
+        this.#frameDriver = driver;
+        this.#deltaTimePreviousTime = 0;
+        if (loop) this.#updateFrameId = this.#requestFrame(loop);
+    }
+
+    /** Asks the current scheduler for the next frame and remembers which one was asked. */
+    #requestFrame(callback: (time: number) => void): number {
+        const driver = this.#frameDriver;
+        this.#frameIssuer = driver;
+        return driver ? driver.requestFrame(callback) : requestAnimationFrame(callback);
+    }
+
+    /** Cancels the pending frame with the scheduler that issued it. */
+    #cancelFrame(): void {
+        const issuer = this.#frameIssuer;
+        if (issuer) issuer.cancelFrame(this.#updateFrameId);
+        else cancelAnimationFrame(this.#updateFrameId);
+        this.#frameIssuer = undefined;
     }
 
     /**
@@ -1886,7 +1952,7 @@ export class BrioGame {
         this.#currentState = GameState.ERROR;
         this.#updateIsRunning = false;
         this.#lifecycleError = error;
-        cancelAnimationFrame(this.#updateFrameId);
+        this.#cancelFrame();
         // Always visible, even with game.debugging.console disabled: this is the student's only clue
         BrioConsole.report(
             "error",
@@ -3377,7 +3443,7 @@ export class BrioGame {
             this.#currentState = GameState.UNSET;
             this.#updateIsRunning = false;
             this.#deltaTimePreviousTime = 0;
-            cancelAnimationFrame(this.#updateFrameId);
+            this.#cancelFrame();
             this.#audioSuspended = true;
             BrioAudioMixer.suspend().catch(() => {});
             // Without frames, interface messages are handled at the end of each task, so a pause menu works
@@ -3406,7 +3472,7 @@ export class BrioGame {
             this.#updateIsRunning = true;
             this.#deltaTimePreviousTime = 0;
             if (this.#updateLoopLogic) {
-                this.#updateFrameId = requestAnimationFrame(this.#updateLoopLogic);
+                this.#updateFrameId = this.#requestFrame(this.#updateLoopLogic);
             }
             this.#releaseAudio();
             this.#ui.idle = false;
