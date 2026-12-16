@@ -25,8 +25,9 @@ targets modern browsers and is designed to run inside Electron and Capacitor she
 
 ## 4. Lifecycle Stage
 
-Active development, public preview. Version 0.2.0 targets simple 2D and 3D games (text, collision events, tile maps,
-input map, high-DPI, complete checkpoints); the API is usable but may still change between minor versions, so
+Active development, public preview. Version 0.3.0 (2026-12-16) covers simple 2D and 3D games and adds the first
+packages of the game lifecycle plan (lights and shadows, audio mixing, interface, saves, physics in the ECS, physics
+queries, character and camera controllers); the API is usable but may still change between minor versions, so
 refactoring is acceptable when it serves the target architecture, as long as public API changes are recorded in
 `CHANGELOG.md`. Current work follows
 `docs/plans/GAME_LIFECYCLE_PLAN.md`: the capabilities a complete 2D or 3D game needs (render core, skeletal animation,

@@ -6,6 +6,8 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
 ### Added
 
 - `BrioConsole.report(level, message, detail?)` and `BrioConsole.diagnostics`: engine diagnostics that show even with
@@ -484,6 +486,7 @@ First public release.
 
 See [`docs/ROADMAP.md`](./docs/ROADMAP.md#known-issues).
 
-[Unreleased]: https://github.com/glgreg/brio-js/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/glgreg/brio-js/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/glgreg/brio-js/releases/tag/v0.3.0
 [0.2.0]: https://github.com/glgreg/brio-js/releases/tag/v0.2.0
 [0.1.0]: https://github.com/glgreg/brio-js/releases/tag/v0.1.0
