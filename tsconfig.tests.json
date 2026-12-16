@@ -6,11 +6,20 @@
         "declaration": false,
         "declarationDir": null,
         "outDir": null,
-        "types": ["node"],
-        "moduleResolution": "bundler"
+        "types": [
+            "node"
+        ],
+        "moduleResolution": "bundler",
+        "paths": {
+            "@brio-js/core": [
+                "./src/index.ts"
+            ]
+        }
     },
     "include": [
         "src/**/*.ts",
+        "packages/*/src/**/*.ts",
+        "packages/*/tests/**/*.ts",
         "src/**/*.js",
         "tests/**/*.ts",
         "e2e/**/*.ts",

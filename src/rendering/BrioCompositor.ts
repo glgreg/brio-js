@@ -4,7 +4,7 @@ import { BrioCamera2D } from "../cameras/BrioCamera2D";
 import { BrioCamera3D } from "../cameras/BrioCamera3D";
 import { BrioLayer } from "../core/BrioLayer";
 import { BrioRegistry } from "../core/BrioRegistry";
-import { BrioViewport } from "../core/BrioViewport";
+import { BrioViewport, type ViewportRect } from "../core/BrioViewport";
 import { DirtyFlag } from "../ecs/ComponentStorage";
 import { ECSWorld } from "../ecs/ECSWorld";
 import { BrioSpriteRenderer } from "../game/BrioSpriteRenderer";
@@ -632,37 +632,62 @@ export class BrioCompositor {
 
         for (let c = 0; c < source.cameras3D.length; c++) {
             const camera = source.cameras3D[c];
-            const viewport: BrioViewport = camera.viewport;
-            this.#stats.passes3D++;
-            // Keeps the projection undistorted for any viewport shape (split-screen, minimaps)
-            const pixelH = viewport.height * height;
-            if (pixelH > 0) {
-                const aspect = (viewport.width * width) / pixelH;
-                if (Math.abs(camera.aspect - aspect) > 1e-6) camera.aspect = aspect;
+            const views = camera.views;
+            if (views.length === 0) {
+                // Keeps the projection undistorted for any viewport shape (split-screen, minimaps)
+                const viewport: BrioViewport = camera.viewport;
+                const pixelH = viewport.height * height;
+                if (pixelH > 0) {
+                    const aspect = (viewport.width * width) / pixelH;
+                    if (Math.abs(camera.aspect - aspect) > 1e-6) camera.aspect = aspect;
+                }
+                this.#render3DPass(ctx, source, backend, camera, viewport);
+                continue;
             }
-            backend.beginFrame(viewport, camera.clearColor);
-            if (backend.setPassParameters) backend.setPassParameters(this.#passParameters(camera));
-            const viewProj = camera.viewProjectionMatrix;
-            this.#boundsCount = 0;
-            for (let i = 0; i < source.objects3D.length; i++) {
-                const obj = source.objects3D[i];
-                if (!obj.parent) this.#renderObject3D(backend, obj, viewProj, camera);
+            // One pass per external view (the eyes of a headset), each with its own matrices and viewport
+            try {
+                for (let v = 0; v < views.length; v++) {
+                    const view = views[v];
+                    camera.useView(view);
+                    this.#render3DPass(ctx, source, backend, camera, view.viewport);
+                }
+            } finally {
+                camera.useView(undefined);
             }
-            backend.endFrame();
-            this.#stats.drawCalls3D += backend.drawCalls ?? 0;
-            this.#stats.triangles3D += backend.trianglesRendered ?? 0;
-            if (this.#boundsCount > 0) this.#drawBounds3D(ctx, viewport, viewProj);
         }
         // Drops the references so removed objects are not kept alive
         this.#boundsQueue.fill(undefined, 0, this.#boundsCount);
         this.#boundsCount = 0;
     }
 
+    /** Renders the objects of `source` seen by `camera` (its current matrices) into `viewport`. */
+    #render3DPass(
+        ctx: Context2D,
+        source: CompositorSource,
+        backend: RenderBackend,
+        camera: BrioCamera3D,
+        viewport: ViewportRect,
+    ): void {
+        this.#stats.passes3D++;
+        backend.beginFrame(viewport, camera.clearColor);
+        if (backend.setPassParameters) backend.setPassParameters(this.#passParameters(camera));
+        const viewProj = camera.viewProjectionMatrix;
+        this.#boundsCount = 0;
+        for (let i = 0; i < source.objects3D.length; i++) {
+            const obj = source.objects3D[i];
+            if (!obj.parent) this.#renderObject3D(backend, obj, viewProj, camera);
+        }
+        backend.endFrame();
+        this.#stats.drawCalls3D += backend.drawCalls ?? 0;
+        this.#stats.triangles3D += backend.trianglesRendered ?? 0;
+        if (this.#boundsCount > 0) this.#drawBounds3D(ctx, viewport, viewProj);
+    }
+
     /**
      * Outlines the local box of every object queued in the pass (`showBounds3D`) on top of the composited 3D image.
      * Edges with an end behind the camera are skipped rather than clipped.
      */
-    #drawBounds3D(ctx: Context2D, viewport: BrioViewport, viewProj: Mat4): void {
+    #drawBounds3D(ctx: Context2D, viewport: ViewportRect, viewProj: Mat4): void {
         const canvasWidth = ctx.canvas.width;
         const canvasHeight = ctx.canvas.height;
         const px = Math.round(viewport.x * canvasWidth);
@@ -766,7 +791,7 @@ export class BrioCompositor {
     /** Fills the reused pass parameters from `camera` (position, tone mapping, exposure, fog). */
     #passParameters(camera: BrioCamera3D): RenderPassParameters {
         const p = this.#passParams;
-        const position = camera.position;
+        const position = camera.eyePosition;
         p.cameraX = position.x;
         p.cameraY = position.y;
         p.cameraZ = position.z;

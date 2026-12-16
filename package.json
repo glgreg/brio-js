@@ -66,7 +66,8 @@
         "access": "public"
     },
     "scripts": {
-        "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc && ts-add-js-extension --dir=dist",
+        "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc && ts-add-js-extension --dir=dist && npm run build:xr",
+        "build:xr": "node -e \"require('fs').rmSync('packages/xr/dist',{recursive:true,force:true})\" && tsc -p packages/xr && ts-add-js-extension --dir=packages/xr/dist",
         "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json && node scripts/check-type-escapes.mjs",
         "test": "vitest run",
         "test:watch": "vitest",

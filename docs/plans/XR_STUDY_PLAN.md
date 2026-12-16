@@ -97,6 +97,8 @@ Each phase lists its questions, method and output. Spike code lives on throwaway
 - Method: on `spike/xr-engine`, render one existing 3D example into the session by bypassing the compositor: the WebGL2 backend draws straight into the layer's framebuffer, once per view, with the view's matrices. Measure it against the phase 2 budget.
 - Output: the list of breaks with file references, and the proposed core hooks of section 4 with their signatures. These go to the maintainer as review notes on R-01 before its slice 2.
 
+Status (2026-12-16): done without a device, on the maintainer's request. The engine was changed on `feat/xr-module` instead of a throwaway spike branch: the three hooks of section 4 became general core APIs (frame driver, camera views, presentation target) and `packages/xr` drives them. The breaks found were the ones listed in section 2: the loop scheduled only by `requestAnimationFrame`, the 3D camera built only from `position`/`target` with the aspect forced by the compositor, and the WebGL2 backend always compositing its private canvas onto the 2D canvas. The measurement against the phase 2 budget waits for the Quest 3S.
+
 ### Phase 4: input and comfort
 
 - Questions: how controllers and hands map onto `BrioInputMap` actions and axes; how to expose poses (grip, aim, joints) without allocation; haptics; which locomotion forms the package provides as API and which stay recipes.
@@ -129,6 +131,8 @@ Each phase lists its questions, method and output. Spike code lives on throwaway
 - Questions: how to run XR scenes in CI without a headset; how to script poses so a run is deterministic; whether stereo frames can have goldens.
 - Method: evaluate a WebXR emulation runtime that installs a `navigator.xr` polyfill in Playwright (Meta's Immersive Web Emulation Runtime; check its license under ADR 0007 before use, as a development dependency of `packages/xr` only), with pose recordings in the style of X-05.
 - Output: the test strategy for track V.
+
+Status (2026-12-16): a hand-written emulation (`e2e/tools/fakeXR.ts`, an init script) replaced the Immersive Web Emulation Runtime, so no dependency or license review was needed. It provides `navigator.xr`, `XRWebGLLayer` and `makeXRCompatible`, two 480 x 480 eyes side by side (IPD 64 mm, 90 degree field of view) and a scripted head pose. `e2e/xr.spec.ts` reads the layer image and checks measurable properties instead of goldens: per-eye coverage, horizontal disparity that falls with distance, the scene moving right when the head turns left, objects shrinking when the origin moves back, and the page canvas taking over after `exit()`.
 
 ### Phase 10: write-up
 
