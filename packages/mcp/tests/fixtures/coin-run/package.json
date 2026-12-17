@@ -1,0 +1,10 @@
+{
+    "name": "coin-run",
+    "private": true,
+    "version": "0.0.0",
+    "type": "module",
+    "description": "Test fixture of @brio-js/mcp: a small original 2D platformer.",
+    "dependencies": {
+        "@brio-js/core": "*"
+    }
+}

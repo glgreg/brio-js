@@ -13,6 +13,7 @@
 /e2e
 /tests
 /examples
+/packages
 /brio-agent
 /.claude
 /.github

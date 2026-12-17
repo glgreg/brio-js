@@ -40,10 +40,35 @@ jobs:
             const files = pkg.files.map((f) => f.path);
             const stray = files.filter((p) => !p.startsWith("dist/") && !["package.json", "README.md", "LICENSE.txt", "GLOSSARY.md", "CHANGELOG.md", "THIRD_PARTY_NOTICES.md"].includes(p));
             if (!files.includes("dist/index.js") || !files.includes("dist/index.d.ts")) throw new Error("dist entry points missing from the package");
+            if (!files.includes("dist/meta/api.json")) throw new Error("dist/meta/api.json missing from the package");
             if (!files.includes("THIRD_PARTY_NOTICES.md")) throw new Error("THIRD_PARTY_NOTICES.md missing from the package");
             if (stray.length) throw new Error("unexpected files in the package: " + stray.join(", "));
             console.log(`${files.length} files, ${pkg.size} bytes packed`);
           '
+
+  mcp:
+    # packages/mcp is a self-contained package (its own lockfile), built against the engine of this repository
+    name: "@brio-js/mcp (Node ${{ matrix.node }})"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/mcp/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm ci
+        working-directory: packages/mcp
+      - run: npm run check
+        working-directory: packages/mcp
 
   release-version:
     # Every merge into main publishes a release (release.yml): a pull request into main must bring a new version
