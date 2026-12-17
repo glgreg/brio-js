@@ -26,6 +26,15 @@ While the major version is `0`, minor releases may include breaking changes.
   pose and session events. Tested with a fake session and an emulated WebXR runtime in Playwright; not yet measured
   on a headset.
 
+### Fixed
+
+- `BrioInputMap.isPressed()` no longer drops a second press that lands before the next frame. When an action was
+  still held as one frame closed, and its key was then released and pressed again before the next frame, the map
+  ignored the new press, although `game.keyboard.isPressed()` reported it. The miss showed up at low frame rates and
+  with scripted input, and made `e2e/visual-novel.spec.ts` fail about one run in four. Such a frame now reports
+  `isPressed()` and `isUp()` together, like a tap shorter than one frame. Pressing a second binding while the action
+  is held, or rolling from one binding to another, is still a single press.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

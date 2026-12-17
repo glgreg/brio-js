@@ -270,6 +270,11 @@ interface ActionState {
     readonly altKeys: (KeyboardKey | undefined)[];
     /** Whether the action was down when the previous frame closed. */
     wasDown: boolean;
+    /**
+     * Per binding (parallel to `bindings`), whether it was down when the previous frame closed. All `false` after
+     * a binding change in the middle of a frame, whose press edges predate the change.
+     */
+    readonly heldAtClose: boolean[];
 }
 
 /** Pending `captureNext()` request. */
@@ -450,8 +455,9 @@ const lowerLetter = (key: string): KeyboardKey =>
  * Queries aggregate every binding of the action. An action is down while any binding is down. It is pressed
  * on the frame it becomes down after being up when the previous frame closed (a tap shorter than one frame,
  * latched by the controllers, counts), and up on the frame it stops being down, so a sub-frame tap reports
- * `isPressed` and `isUp` together, as the controllers do. Pressing a second binding while the action is
- * already held is not a new press. Unknown action names report `false` / `0`.
+ * `isPressed` and `isUp` together, as the controllers do. A held action whose bindings are released and one is
+ * pressed again before the next frame reports both too, so a quick second press is never lost. Pressing a second
+ * binding while the action is already held is not a new press. Unknown action names report `false` / `0`.
  *
  * `endFrame()` must run exactly once per frame after game code (`BrioGame` does it); it snapshots each
  * action's state for the next frame's edges.
@@ -529,7 +535,7 @@ export class BrioInputMap<A extends string = string> {
         this.#gamepad = controllers.gamepad;
         this.#touch = controllers.touch;
         this.#snapshot = (state: ActionState) => {
-            state.wasDown = this.#anyDown(state);
+            this.#close(state, true);
         };
     }
 
@@ -734,7 +740,7 @@ export class BrioInputMap<A extends string = string> {
         const normalized = this.#normalizeAll(action, inputs);
         const state = this.#ensureState(action);
         for (let i = 0; i < normalized.length; i++) this.#addBinding(state, normalized[i]);
-        state.wasDown = this.#anyDown(state);
+        this.#close(state, false);
         return this;
     }
 
@@ -757,7 +763,7 @@ export class BrioInputMap<A extends string = string> {
         state.bindings.length = 0;
         state.altKeys.length = 0;
         for (let i = 0; i < normalized.length; i++) this.#addBinding(state, normalized[i]);
-        state.wasDown = this.#anyDown(state);
+        this.#close(state, false);
         return this;
     }
 
@@ -781,7 +787,7 @@ export class BrioInputMap<A extends string = string> {
             const removed = bindings.length > 0;
             bindings.length = 0;
             altKeys.length = 0;
-            state.wasDown = false;
+            this.#close(state, false);
             return removed;
         }
         let target: InputBinding;
@@ -794,7 +800,7 @@ export class BrioInputMap<A extends string = string> {
             if (sameBinding(bindings[i], target)) {
                 bindings.splice(i, 1);
                 altKeys.splice(i, 1);
-                state.wasDown = this.#anyDown(state);
+                this.#close(state, false);
                 return true;
             }
         }
@@ -858,7 +864,8 @@ export class BrioInputMap<A extends string = string> {
 
     /**
      * Checks whether `action` went down during the current frame: it was up when the previous frame closed
-     * and a binding is down now or was tapped during this frame. Always `false` while `captureNext()` is
+     * and a binding is down now or was tapped during this frame, or it was down then and every binding held then
+     * was released during this frame, one of them pressed again. Always `false` while `captureNext()` is
      * pending.
      *
      * @param action Action name
@@ -871,14 +878,15 @@ export class BrioInputMap<A extends string = string> {
     public isPressed(action: A): boolean {
         if (this.#capture !== undefined) return false;
         const state = this.#states.get(action);
-        if (state === undefined || state.wasDown) return false;
+        if (state === undefined) return false;
+        if (state.wasDown) return this.#pressedAgain(state);
         return this.#anyDown(state) || this.#anyPressedEdge(state);
     }
 
     /**
      * Checks whether `action` was released during the current frame: no binding is down now, and the action
-     * was down when the previous frame closed or was tapped during this frame. Always `false` while
-     * `captureNext()` is pending.
+     * was down when the previous frame closed or was tapped during this frame. A release followed by a new press
+     * in the same frame (see `isPressed`) also counts. Always `false` while `captureNext()` is pending.
      *
      * @param action Action name
      * @returns `true` only on the release frame
@@ -890,7 +898,8 @@ export class BrioInputMap<A extends string = string> {
     public isUp(action: A): boolean {
         if (this.#capture !== undefined) return false;
         const state = this.#states.get(action);
-        if (state === undefined || this.#anyDown(state)) return false;
+        if (state === undefined) return false;
+        if (this.#anyDown(state)) return state.wasDown && this.#pressedAgain(state);
         return state.wasDown || this.#anyPressedEdge(state);
     }
 
@@ -1307,7 +1316,7 @@ export class BrioInputMap<A extends string = string> {
             state.bindings.length = 0;
             state.altKeys.length = 0;
             for (let j = 0; j < valid.length; j++) this.#addBinding(state, valid[j]);
-            state.wasDown = this.#anyDown(state);
+            this.#close(state, false);
             applied.push(name);
         }
         return { applied, issues };
@@ -1365,7 +1374,7 @@ export class BrioInputMap<A extends string = string> {
     #ensureState(action: A): ActionState {
         let state = this.#states.get(action);
         if (state === undefined) {
-            state = { bindings: [], altKeys: [], wasDown: false };
+            state = { bindings: [], altKeys: [], wasDown: false, heldAtClose: [] };
             this.#states.set(action, state);
             this.#actionNames.push(action);
         }
@@ -1383,6 +1392,41 @@ export class BrioInputMap<A extends string = string> {
                 ? (otherLetterCase(binding.key) as KeyboardKey | undefined)
                 : undefined,
         );
+    }
+
+    /**
+     * Records the action's state as the reference for the next edges. `settled` is `true` at the end of a frame;
+     * a binding change in the middle of a frame passes `false`, so the press edges already latched this frame are
+     * never read as a release and a new press.
+     */
+    #close(state: ActionState, settled: boolean): void {
+        const { bindings, altKeys, heldAtClose } = state;
+        let down = false;
+        heldAtClose.length = bindings.length;
+        for (let i = 0; i < bindings.length; i++) {
+            const held = this.#bindingDown(bindings[i], altKeys[i]);
+            heldAtClose[i] = settled && held;
+            if (held) down = true;
+        }
+        state.wasDown = down;
+    }
+
+    /**
+     * Whether an action that was down when the previous frame closed went up and down again during this frame. A
+     * press edge on a binding that was held at the close proves it was released first (controllers latch a press
+     * only on an up-to-down change), and every other binding held at the close must have been released too, so
+     * rolling from one binding to another while the action stays down is not a new press.
+     */
+    #pressedAgain(state: ActionState): boolean {
+        const { bindings, altKeys, heldAtClose } = state;
+        let repressed = false;
+        for (let i = 0; i < bindings.length; i++) {
+            if (!heldAtClose[i]) continue;
+            const edge = this.#bindingPressedEdge(bindings[i], altKeys[i]);
+            if (edge) repressed = true;
+            else if (this.#bindingDown(bindings[i], altKeys[i])) return false;
+        }
+        return repressed;
     }
 
     #anyDown(state: ActionState): boolean {
