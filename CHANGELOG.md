@@ -6,6 +6,26 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `WebGL2Backend.shadowCastersDrawn` and `shadowCastersCulled`: shadow casters drawn into the shadow map, and those
+  skipped because they lie outside the light box, in the last pass that rendered one.
+- Benchmark scene `meshes-4k-shadows`: 4,000 static cubes under a shadow-casting sun.
+
+### Changed
+
+- 2D sprites are drawn without a `save()` / `restore()` pair per object. The compositor builds the transform of each
+  layer pass (`CanvasMatrix`, internal) alongside the context calls and hands it to the sprite renderer: a sprite
+  without a parent that is axis-aligned, unmirrored and on whole logical pixels is drawn into its destination
+  rectangle with no transform change at all, and any other with one absolute `setTransform`, as the Canvas renderers
+  of Phaser and PixiJS do. Children and `BrioText` keep the previous path. `sprites-10k` went from 51.8 ms to
+  43.3 ms per frame (median of 3 runs of 200 frames, SwiftShader); goldens and the heap budget are unchanged.
+- The shadow pass skips casters whose bounding sphere does not reach the orthographic light box, which the GPU would
+  have clipped anyway (three.js tests casters against each shadow camera's frustum the same way), and reads the
+  mirroring of each draw from the queued item instead of computing a normal matrix for it. `meshes-4k-shadows` went
+  from 8,000 to 5,099 draw calls and from 72.0 ms to 62.0 ms per frame (same settings). Mesh bounds are computed
+  once per mesh in `src/rendering/meshBounds.ts` and shared by camera culling and shadow-caster culling.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

@@ -99,6 +99,45 @@ export const SCENES = {
         },
     },
 
+    "meshes-4k-shadows": {
+        description:
+            "4,000 static lit cubes on a grid under a shadow-casting sun whose shadow box covers the center of the grid",
+        objects: 4_000,
+        async build(B) {
+            const count = this.objects;
+            const game = createGame(B, "3d", count + 16);
+            game.preload(() => [
+                B.BrioMesh.createBox("mesh_box", 0.8, 0.8, 0.8),
+                new B.BrioMaterial("mat_box", { color: "#8aa4c8" }),
+            ]);
+            game.load(() => {
+                const out = [
+                    new B.BrioCamera3D("cam", {
+                        position: { x: 0, y: 40, z: 60 },
+                        target: { x: 0, y: 0, z: 0 },
+                        aspect: WIDTH / HEIGHT,
+                        far: 400,
+                    }),
+                    new B.BrioLight("sun", "directional", {
+                        castShadow: true,
+                        direction: { x: -0.4, y: -1, z: -0.3 },
+                        shadow: { size: 15, resolution: 2048 },
+                    }),
+                ];
+                const side = Math.ceil(Math.sqrt(count));
+                for (let i = 0; i < count; i++) {
+                    const cube = new B.BrioObject3D(`obj_${i}`, "mesh_box", "mat_box");
+                    cube.transform.position.x = (i % side) - side / 2;
+                    cube.transform.position.z = Math.floor(i / side) - side / 2;
+                    out.push(cube);
+                }
+                return out;
+            });
+            await game.ready();
+            return { game, tick() {} };
+        },
+    },
+
     "meshes-2k-20": {
         description:
             "2,000 rotating objects sharing 20 meshes and 20 materials (the instancing case of R-08)",

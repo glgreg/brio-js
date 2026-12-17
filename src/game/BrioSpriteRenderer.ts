@@ -6,6 +6,7 @@ import { BrioText } from "../objects/BrioText";
 import { Vec2 } from "../math/index";
 import { BrioAssetManager } from "./BrioAssetManager";
 import { ScratchVec2 } from "../math/scratch";
+import { CanvasMatrix } from "../rendering/CanvasMatrix";
 
 /**
  * Screen anchor positions for the debug FPS counter overlay.
@@ -28,6 +29,10 @@ export type CanvasFPSPosition =
 
 /** Scratch local position of the sprite being drawn (read from the ECS slot without boxing). */
 const SPRITE_POSITION = new ScratchVec2();
+/** Matrix of the sprite being drawn on the fast path (layer matrix times the sprite's own transform). */
+const SPRITE_MATRIX = new CanvasMatrix();
+/** Render size of the sprite handed to the fast path. */
+const DRAW_SIZE = new ScratchVec2();
 
 /**
  * Applies the child frame of `transform` and of all its ancestors to `ctx`, root first: translation, rotation and
@@ -64,6 +69,13 @@ export class BrioSpriteRenderer {
     #assets: BrioAssetManager;
     #appliedMode?: "smooth" | "pixelated";
     #appliedSmoothness?: ImageSmoothingQuality;
+    /**
+     * Context whose transform the fast path left at a sprite's own matrix (rotated, skewed or mirrored sprite), so
+     * the next axis-aligned sprite applies the layer transform again first; `null` when no sprite changed it.
+     */
+    #offBase: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
+    /** Opacity of the sprite handed to the fast path. */
+    #drawOpacity: number = 1;
     /** Most recent measured frames-per-second value displayed by `renderFPSOverlay`. */
     public gameLastFPS: number;
 
@@ -151,12 +163,20 @@ export class BrioSpriteRenderer {
      * When the sprite has a `sourceRect`, only that region of its image is drawn, scaled to the render size.
      * When `game.rendering.mode === "pixelated"`, translation coordinates are rounded to integer pixels to prevent Chromium sub-pixel shimmering.
      *
+     * With `base` (the matrix the context holds, built by the compositor), a sprite object without a parent is drawn
+     * without `save()` / `restore()`, which cost more than the draw itself for small sprites: an axis-aligned,
+     * unmirrored sprite on whole logical pixels is drawn into its destination rectangle under the context's
+     * transform as it is, and any other with one absolute `setTransform`. The context then keeps the last transform and opacity: the caller
+     * restores them after the run of objects (the compositor wraps every layer in `save()` / `restore()`).
+     *
      * @param object The `BrioObject2D` instance to render
      * @param target Destination context (defaults to the game canvas context)
+     * @param base Current transform of `target`, enabling the fast path (internal; omit it otherwise)
      */
     public renderObject<T extends BrioObject2D>(
         object: T,
         target?: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+        base?: CanvasMatrix,
     ): void {
         const ctx = target ?? this.#ctx;
         if (!ctx || !object) return;
@@ -176,6 +196,21 @@ export class BrioSpriteRenderer {
         const renderWidth = renderSize.x || size.x;
         const renderHeight = renderSize.y || size.y;
         const isPixelated = this.#game.rendering.mode === "pixelated";
+
+        // Text sets font, alignment and stroke state on the context, so it keeps the save() / restore() path
+        if (base !== undefined && !transform.parent && !(object instanceof BrioText)) {
+            // Numbers travel in scratch fields: loose floating-point arguments of a call that is not inlined are boxed
+            DRAW_SIZE.x = renderWidth;
+            DRAW_SIZE.y = renderHeight;
+            this.#drawOpacity = opacity;
+            this.#renderUnparented(object, ctx, base, isPixelated);
+            return;
+        }
+        // The calls below are relative to the layer transform, which a sprite drawn before may have replaced
+        if (base !== undefined && this.#offBase === ctx) {
+            base.applyTo(ctx);
+            this.#offBase = null;
+        }
 
         ctx.save();
 
@@ -269,6 +304,119 @@ export class BrioSpriteRenderer {
         }
 
         ctx.restore();
+    }
+
+    /**
+     * Fast path of `renderObject()` for a sprite object without a parent: the same placement as the `save()` /
+     * `restore()` path, either folded into the destination rectangle (axis-aligned, unmirrored, whole pixels) or
+     * built on a copy of `base` and applied with one `setTransform`.
+     */
+    #renderUnparented(
+        object: BrioObject2D,
+        ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+        base: CanvasMatrix,
+        isPixelated: boolean,
+    ): void {
+        const renderWidth = DRAW_SIZE.x;
+        const renderHeight = DRAW_SIZE.y;
+        const opacity = this.#drawOpacity;
+        const transform = object.transform;
+        const gameScale = this.#game.scale;
+        const flip = transform.flip;
+        const scaleX = (flip.x ? -1 : 1) * gameScale;
+        const scaleY = (flip.y ? -1 : 1) * gameScale;
+        const offsetX = flip.x ? renderWidth * gameScale : 0;
+        const offsetY = flip.y ? renderHeight * gameScale : 0;
+        const position = transform.copyPosition(SPRITE_POSITION);
+        const rawTx = position.x * gameScale + offsetX;
+        const rawTy = position.y * gameScale + offsetY;
+
+        const tx = isPixelated ? Math.round(rawTx) : rawTx;
+        const ty = isPixelated ? Math.round(rawTy) : rawTy;
+        const rotation = transform.rotation;
+        const skew = transform.skew;
+        const sprite = this.#assets.sprites.byId(object.spriteId) ?? BrioSprite.getEmptyInstance();
+        const source = sprite.sourceRect;
+
+        const w = renderWidth * scaleX;
+        const h = renderHeight * scaleY;
+        if (
+            rotation === 0 &&
+            skew.x === 0 &&
+            skew.y === 0 &&
+            scaleX > 0 &&
+            scaleY > 0 &&
+            (tx | 0) === tx &&
+            (ty | 0) === ty &&
+            (w | 0) === w &&
+            (h | 0) === h
+        ) {
+            // Axis-aligned, unmirrored, on whole logical pixels: the translation and scale go into the destination
+            // rectangle, under the layer transform itself, so the context transform does not change at all. Only
+            // whole numbers: `drawImage` is not a fast API call, so V8 allocates a heap number for every fractional
+            // argument, while `setTransform` below takes them unboxed
+            if (this.#offBase === ctx) {
+                base.applyTo(ctx);
+                this.#offBase = null;
+            }
+            ctx.globalAlpha = opacity;
+            if (source) {
+                ctx.drawImage(
+                    sprite.element,
+                    source.x,
+                    source.y,
+                    source.width,
+                    source.height,
+                    tx,
+                    ty,
+                    w,
+                    h,
+                );
+            } else {
+                ctx.drawImage(sprite.element, tx, ty, w, h);
+            }
+            return;
+        }
+
+        const m = SPRITE_MATRIX.copy(base);
+        m.translate(tx, ty);
+        if (scaleX !== 1 || scaleY !== 1) m.scale(scaleX, scaleY);
+
+        let translated = false;
+        const pivot = transform.pivot;
+        const pivotX = renderWidth * pivot.x;
+        const pivotY = renderHeight * pivot.y;
+        if (rotation !== 0) {
+            m.translate(pivotX, pivotY);
+            m.rotate(rotation);
+            translated = true;
+        }
+        if (skew.x !== 0 || skew.y !== 0) {
+            if (!translated) m.translate(pivotX, pivotY);
+            m.shear(Math.tan(skew.x), Math.tan(skew.y));
+            translated = true;
+        }
+        m.applyTo(ctx);
+        this.#offBase = ctx;
+        ctx.globalAlpha = opacity;
+        const dx = translated ? -pivotX : 0;
+        const dy = translated ? -pivotY : 0;
+
+        if (source) {
+            ctx.drawImage(
+                sprite.element,
+                source.x,
+                source.y,
+                source.width,
+                source.height,
+                dx,
+                dy,
+                renderWidth,
+                renderHeight,
+            );
+        } else {
+            ctx.drawImage(sprite.element, dx, dy, renderWidth, renderHeight);
+        }
     }
 
     /**

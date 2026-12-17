@@ -20,6 +20,8 @@ import {
 } from "./contracts/RenderBackend";
 import { buildLightingEnvironment, createLightingEnvironment } from "./lighting";
 import { drawTileMaps } from "./BrioTileMapRenderer";
+import { CanvasMatrix } from "./CanvasMatrix";
+import { meshBounds } from "./meshBounds";
 
 type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -91,20 +93,6 @@ export interface CompositorStats {
     drawCalls3D: number;
     /** Triangles the 3D backend submitted in the last frame (`0` when the backend does not report them). */
     triangles3D: number;
-}
-
-/** Local bounds of a mesh: sphere (center and radius) and box, in mesh space. */
-interface MeshBounds {
-    x: number;
-    y: number;
-    z: number;
-    radius: number;
-    minX: number;
-    minY: number;
-    minZ: number;
-    maxX: number;
-    maxY: number;
-    maxZ: number;
 }
 
 /** Corner indices (bit 0: x, bit 1: y, bit 2: z) joined by the 12 edges of a box. */
@@ -181,8 +169,6 @@ export class BrioCompositor {
     readonly #boxCorners = new Float64Array(24);
     /** Debug options of the frame being rendered. */
     #debug: CompositorDebugOptions | undefined;
-    /** Bounding spheres of meshes, computed once per mesh (positions are treated as immutable). */
-    readonly #meshBounds = new WeakMap<BrioMesh, MeshBounds>();
     /** World-space sphere center reused by the culling test. */
     readonly #cullCenter = { x: 0, y: 0, z: 0 };
     /** Game time in seconds, set by `BrioGame` every frame step (custom shaders read it as `TIME`). */
@@ -206,6 +192,11 @@ export class BrioCompositor {
     };
     /** Canvas pixels per logical pixel of the frame being rendered. */
     #pixelRatio: number = 1;
+    /**
+     * Transform of the context while the objects of a layer are drawn, built alongside the context calls, so the
+     * sprite renderer can place each sprite with one absolute `setTransform` (no `save()` / `restore()` per sprite).
+     */
+    readonly #layerMatrix = new CanvasMatrix();
 
     /**
      * Creates a new `BrioCompositor`.
@@ -314,8 +305,14 @@ export class BrioCompositor {
                     );
                 }
                 const objects = layer.getSortedObjects();
-                for (let i = 0; i < objects.length; i++) {
-                    this.#sprites.renderObject(objects[i], ctx);
+                if (objects.length > 0) {
+                    // Screen space: the base transform of the frame (logical pixels)
+                    const base = this.#layerMatrix.setScale(this.#pixelRatio);
+                    ctx.save();
+                    for (let i = 0; i < objects.length; i++) {
+                        this.#sprites.renderObject(objects[i], ctx, base);
+                    }
+                    ctx.restore();
                 }
                 stats.objectsDrawn += objects.length;
             }
@@ -374,6 +371,7 @@ export class BrioCompositor {
                 this.#drawObjects(
                     ctx,
                     layer.getSortedObjects(),
+                    this.#layerBase(vx, vy, camera, layer, vw, vh, gameScale),
                     layer.policy === "dynamic" ? camera : undefined,
                     gameScale,
                     layer.scrollFactor,
@@ -420,6 +418,33 @@ export class BrioCompositor {
         ctx.translate(-camera.renderX * sf.x * gameScale, -camera.renderY * sf.y * gameScale);
     }
 
+    /**
+     * The transform `ctx.translate(vx, vy)` followed by `#applyCameraTransform()` gives a context that maps logical
+     * pixels (the frame's base transform, a `pixelRatio` scale), in `#layerMatrix`.
+     */
+    #layerBase(
+        vx: number,
+        vy: number,
+        camera: BrioCamera2D,
+        layer: BrioLayer,
+        vw: number,
+        vh: number,
+        gameScale: number,
+    ): CanvasMatrix {
+        const m = this.#layerMatrix.setScale(this.#pixelRatio);
+        m.translate(vx, vy);
+        const zoom = camera.zoom;
+        if (camera.rotation !== 0) {
+            m.translate(vw * 0.5, vh * 0.5);
+            m.rotate(-camera.rotation);
+            m.translate(-vw * 0.5, -vh * 0.5);
+        }
+        if (zoom !== 1) m.scale(zoom, zoom);
+        const sf = layer.scrollFactor;
+        m.translate(-camera.renderX * sf.x * gameScale, -camera.renderY * sf.y * gameScale);
+        return m;
+    }
+
     /** Draws the visible chunks of the layer's tile maps (world rectangle seen by `camera`, rotation-safe). */
     #drawLayerTileMaps(
         ctx: Context2D,
@@ -460,6 +485,7 @@ export class BrioCompositor {
     #drawObjects(
         ctx: Context2D,
         objects: readonly BrioObject2D[],
+        base: CanvasMatrix,
         cullCamera?: BrioCamera2D,
         gameScale: number = 1,
         scrollFactor?: { readonly x: number; readonly y: number },
@@ -470,7 +496,7 @@ export class BrioCompositor {
                 this.#stats.objectsCulled++;
                 continue;
             }
-            this.#sprites.renderObject(obj, ctx);
+            this.#sprites.renderObject(obj, ctx, base);
             this.#stats.objectsDrawn++;
         }
     }
@@ -493,7 +519,11 @@ export class BrioCompositor {
             ctx.translate(vx, vy);
             this.#applyCameraTransform(ctx, camera, layer, vw, vh, gameScale);
             this.#drawLayerTileMaps(ctx, layer, camera, vw, vh, gameScale);
-            this.#drawObjects(ctx, layer.getSortedObjects());
+            this.#drawObjects(
+                ctx,
+                layer.getSortedObjects(),
+                this.#layerBase(vx, vy, camera, layer, vw, vh, gameScale),
+            );
             ctx.restore();
             return;
         }
@@ -526,7 +556,12 @@ export class BrioCompositor {
             cctx.save();
             this.#applyCameraTransform(cctx, camera, layer, vw, vh, gameScale);
             this.#drawLayerTileMaps(cctx, layer, camera, vw, vh, gameScale);
-            this.#drawObjects(cctx, objects);
+            // The cache context starts at the same base transform as the frame, without the viewport offset
+            this.#drawObjects(
+                cctx,
+                objects,
+                this.#layerBase(0, 0, camera, layer, vw, vh, gameScale),
+            );
             cctx.restore();
 
             this.#stats.staticRedraws++;
@@ -684,7 +719,7 @@ export class BrioCompositor {
             const obj = this.#boundsQueue[q];
             if (!obj) continue;
             const mesh = this.#meshes.byId(obj.meshId);
-            const bounds = mesh ? this.#meshBounds.get(mesh) : undefined;
+            const bounds = mesh ? meshBounds(mesh) : undefined;
             if (!bounds || bounds.radius < 0) continue;
             const w = obj.transform.frameWorldMatrix;
             for (let c = 0; c < 8; c++) {
@@ -792,11 +827,7 @@ export class BrioCompositor {
 
     /** Tests the world-space bounding sphere of `mesh` (placed by `world`) against the camera frustum. */
     #isMeshVisible(mesh: BrioMesh, world: Mat4, camera: BrioCamera3D): boolean {
-        let bounds = this.#meshBounds.get(mesh);
-        if (!bounds) {
-            bounds = BrioCompositor.#computeMeshBounds(mesh);
-            this.#meshBounds.set(mesh, bounds);
-        }
+        const bounds = meshBounds(mesh);
         if (bounds.radius < 0) return true;
         const c = this.#cullCenter;
         c.x = world[0] * bounds.x + world[4] * bounds.y + world[8] * bounds.z + world[12];
@@ -808,50 +839,5 @@ export class BrioCompositor {
         const sz = world[8] * world[8] + world[9] * world[9] + world[10] * world[10];
         const radius = bounds.radius * Math.sqrt(Math.max(sx, sy, sz));
         return camera.isSphereInFrustum(c, radius);
-    }
-
-    /** Bounding sphere around the box center of `mesh` (`radius < 0` for meshes without vertices: never culled). */
-    static #computeMeshBounds(mesh: BrioMesh): MeshBounds {
-        const p = mesh.positions;
-        if (p.length < 3) {
-            return {
-                x: 0,
-                y: 0,
-                z: 0,
-                radius: -1,
-                minX: 0,
-                minY: 0,
-                minZ: 0,
-                maxX: 0,
-                maxY: 0,
-                maxZ: 0,
-            };
-        }
-        let minX = Infinity;
-        let minY = Infinity;
-        let minZ = Infinity;
-        let maxX = -Infinity;
-        let maxY = -Infinity;
-        let maxZ = -Infinity;
-        for (let i = 0; i + 2 < p.length; i += 3) {
-            if (p[i] < minX) minX = p[i];
-            if (p[i] > maxX) maxX = p[i];
-            if (p[i + 1] < minY) minY = p[i + 1];
-            if (p[i + 1] > maxY) maxY = p[i + 1];
-            if (p[i + 2] < minZ) minZ = p[i + 2];
-            if (p[i + 2] > maxZ) maxZ = p[i + 2];
-        }
-        const x = (minX + maxX) * 0.5;
-        const y = (minY + maxY) * 0.5;
-        const z = (minZ + maxZ) * 0.5;
-        let r2 = 0;
-        for (let i = 0; i + 2 < p.length; i += 3) {
-            const dx = p[i] - x;
-            const dy = p[i + 1] - y;
-            const dz = p[i + 2] - z;
-            const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 > r2) r2 = d2;
-        }
-        return { x, y, z, radius: Math.sqrt(r2), minX, minY, minZ, maxX, maxY, maxZ };
     }
 }

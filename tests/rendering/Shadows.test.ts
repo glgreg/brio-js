@@ -108,6 +108,44 @@ describe("directional shadows", () => {
         expect(shadowMatrices).toHaveLength(1);
     });
 
+    it("skips casters outside the light box and keeps those that reach it", async () => {
+        const sun = new BrioLight("sun", "directional", {
+            castShadow: true,
+            direction: { x: 0, y: -1, z: 0 },
+            shadow: { size: 5, distance: 20 },
+        });
+        const backend = await backendWith([sun]);
+        const vp = Matrix4.perspective(Matrix4.create(), 1, 4 / 3, 0.1, 100);
+        const at = (x: number, y: number, z: number) =>
+            Matrix4.translate(Matrix4.create(), Matrix4.create(), { x, y, z });
+        const crate = BrioMesh.createBox("crate");
+        const material = new BrioMaterial("m");
+        backend.beginFrame(FULL, "#000000");
+        backend.setPassParameters(PASS);
+        // Inside, straddling the box edge (sphere of the unit box reaches x = 5), far to the side, below the box
+        for (const world of [at(0, 0, 0), at(5.6, 0, 0), at(40, 0, 0), at(0, -30, 0)]) {
+            backend.renderMesh3D(crate, material, world, vp, 1, SHADOW_CAST | SHADOW_RECEIVE);
+        }
+        backend.endFrame();
+        expect(backend.shadowCastersDrawn).toBe(2);
+        expect(backend.shadowCastersCulled).toBe(2);
+        // Two depth draws, then the four meshes in the main pass (culling the shadow pass hides nothing on screen)
+        expect(fake.count("drawElements")).toBe(6);
+    });
+
+    it("keeps the winding of mirrored casters in the shadow pass", async () => {
+        const sun = new BrioLight("sun", "directional", { castShadow: true });
+        const backend = await backendWith([sun]);
+        const vp = Matrix4.perspective(Matrix4.create(), 1, 4 / 3, 0.1, 100);
+        const mirrored = Matrix4.scale(Matrix4.create(), Matrix4.create(), { x: -1, y: 1, z: 1 });
+        backend.beginFrame(FULL, "#000000");
+        backend.setPassParameters(PASS);
+        backend.renderMesh3D(BrioMesh.createBox("crate"), new BrioMaterial("m"), mirrored, vp);
+        backend.endFrame();
+        const faces = fake.callsOf("frontFace").map((a) => a[0]);
+        expect(faces).toContain(fake.gl.CW);
+    });
+
     it("skips the shadow pass without a shadow-casting light or without casters", async () => {
         const plain = await backendWith([new BrioLight("sun", "directional")]);
         drawScene(plain);

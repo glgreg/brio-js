@@ -5,6 +5,7 @@ import { BrioSpriteRenderer } from "../../src/game/BrioSpriteRenderer";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { createRecordingContext } from "../helpers/recordingContext";
 import { fake } from "../helpers/fake";
+import { CanvasMatrix } from "../../src/rendering/CanvasMatrix";
 import type { BrioGame } from "../../src/game/BrioGame";
 import type { BrioAssetManager } from "../../src/game/BrioAssetManager";
 
@@ -121,5 +122,142 @@ describe("BrioSpriteRenderer debugging grid", () => {
         );
         expect(() => renderer.renderGrid(32, 32)).not.toThrow();
         expect(() => renderer.renderAxisRulers()).not.toThrow();
+    });
+});
+
+/** Replays the relative transform calls of the save/restore path onto a matrix that starts at `base`. */
+function replay(
+    base: CanvasMatrix,
+    calls: readonly { name: string; args: unknown[] }[],
+): CanvasMatrix {
+    const m = new CanvasMatrix().copy(base);
+    for (const call of calls) {
+        const [a, b, c, d, e, f] = call.args.map(Number);
+        if (call.name === "translate") m.translate(a, b);
+        else if (call.name === "scale") m.scale(a, b);
+        else if (call.name === "rotate") m.rotate(a);
+        else if (call.name === "transform") m.shear(b, c);
+        else if (call.name === "setTransform") Object.assign(m, { a, b, c, d, e, f });
+    }
+    return m;
+}
+
+/** Canvas-space corners of the destination rectangle of the last `drawImage`, under the replayed transform. */
+function placedCorners(
+    base: CanvasMatrix,
+    calls: readonly { name: string; args: unknown[] }[],
+): number[] {
+    const draw = calls.filter((c) => c.name === "drawImage").at(-1);
+    if (!draw) return [];
+    const m = replay(base, calls.slice(0, calls.indexOf(draw)));
+    const [x, y, w, h] = draw.args.slice(-4).map(Number);
+    const out: number[] = [];
+    for (const [px, py] of [
+        [x, y],
+        [x + w, y],
+        [x, y + h],
+    ]) {
+        out.push(m.a * px + m.c * py + m.e, m.b * px + m.d * py + m.f);
+    }
+    return out;
+}
+
+describe("BrioSpriteRenderer.renderObject with a layer matrix", () => {
+    const cases: Array<[string, (obj: BrioObject2D) => void, boolean]> = [
+        ["plain", () => {}, false],
+        ["scaled", (obj) => (obj.transform.scale = { x: 2, y: 0.5 }), false],
+        ["flipped", (obj) => (obj.transform.flip = { x: true, y: true }), true],
+        [
+            "rotated and skewed",
+            (obj) => {
+                obj.transform.rotation = 0.7;
+                obj.transform.skew = { x: 0.2, y: -0.1 };
+                obj.transform.pivot = { x: 0.25, y: 0.75 };
+            },
+            true,
+        ],
+        ["skewed only", (obj) => (obj.transform.skew = { x: 0, y: 0.3 }), true],
+    ];
+
+    for (const [name, configure, setsTransform] of cases) {
+        it(`places a ${name} sprite exactly where the save/restore path does, without saving`, () => {
+            const base = new CanvasMatrix()
+                .setScale(2)
+                .translate(30, 40)
+                .rotate(-0.2)
+                .scale(1.5, 1.5);
+            for (const [scale, x, y] of [
+                [1, 12, -7],
+                [3, 12, -7],
+                [1, 12.5, -7.25],
+            ]) {
+                const slow = setup(scale);
+                const fast = setup(scale);
+                const a = box(x, y);
+                const b = box(x, y);
+                configure(a);
+                configure(b);
+                a.transform.opacity = 0.6;
+                b.transform.opacity = 0.6;
+                slow.renderer.renderObject(a);
+                fast.renderer.renderObject(b, fast.ctx, base);
+
+                const want = placedCorners(base, slow.calls);
+                const got = placedCorners(base, fast.calls);
+                expect(got).toHaveLength(6);
+                for (let i = 0; i < 6; i++) expect(got[i]).toBeCloseTo(want[i], 9);
+                expect(fast.calls.some((c) => c.name === "save" || c.name === "restore")).toBe(
+                    false,
+                );
+                // Fractional destinations always go through setTransform (drawImage would box them)
+                const whole = Number.isInteger(x) && Number.isInteger(y);
+                expect(fast.calls.filter((c) => c.name === "setTransform")).toHaveLength(
+                    setsTransform || !whole ? 1 : 0,
+                );
+                expect(fast.ctx.globalAlpha).toBe(0.6);
+            }
+        });
+    }
+
+    it("puts the layer transform back after a sprite replaced it", () => {
+        const { renderer, calls, ctx } = setup();
+        const base = new CanvasMatrix().setScale(2);
+        const turned = box(0, 0);
+        turned.transform.rotation = 1;
+        renderer.renderObject(turned, ctx, base);
+        renderer.renderObject(box(3, 4), ctx, base);
+        renderer.renderObject(box(5, 6), ctx, base);
+        const sets = calls.filter((c) => c.name === "setTransform").map((c) => c.args);
+        expect(sets).toHaveLength(2);
+        expect(sets[1]).toEqual([2, 0, 0, 2, 0, 0]);
+        expect(placedCorners(base, calls).slice(0, 2)).toEqual([10, 12]);
+    });
+
+    it("keeps the save/restore path for children, whose frame includes their parents", () => {
+        const { renderer, calls, ctx } = setup();
+        const parent = box(10, 10);
+        const child = box(1, 2);
+        child.transform.parent = parent.transform;
+        renderer.renderObject(child, ctx, new CanvasMatrix());
+        expect(calls[0].name).toBe("save");
+        expect(calls[calls.length - 1].name).toBe("restore");
+    });
+});
+describe("CanvasMatrix", () => {
+    it("composes operations on the right, like the Canvas 2D transform", () => {
+        const m = new CanvasMatrix()
+            .setScale(2)
+            .translate(3, 4)
+            .rotate(Math.PI / 2)
+            .scale(5, 1);
+        // translate(3,4) in 2x space, then a quarter turn, then a 5x stretch of the rotated x axis
+        expect(m.e).toBeCloseTo(6);
+        expect(m.f).toBeCloseTo(8);
+        expect(m.a).toBeCloseTo(0);
+        expect(m.b).toBeCloseTo(10);
+        expect(m.c).toBeCloseTo(-2);
+        expect(m.d).toBeCloseTo(0);
+        const sheared = new CanvasMatrix().shear(0.5, 0.25);
+        expect([sheared.a, sheared.b, sheared.c, sheared.d]).toEqual([1, 0.5, 0.25, 1]);
     });
 });

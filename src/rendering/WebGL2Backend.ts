@@ -22,6 +22,7 @@ import {
     MAX_DIRECTIONAL_LIGHTS,
     MAX_PUNCTUAL_LIGHTS,
 } from "./lighting";
+import { meshBounds } from "./meshBounds";
 
 type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -548,6 +549,8 @@ interface DrawItem extends RenderItem {
     opacity: number;
     /** Whether the item is drawn into the shadow map. */
     castsShadow: boolean;
+    /** Whether the world matrix mirrors (negative determinant), so its front faces wind clockwise. */
+    mirrored: boolean;
     /** Custom hooks of the material (loaded `BrioShader`), if any. */
     shader: BrioShader | undefined;
 }
@@ -612,6 +615,7 @@ function createDrawItem(): DrawItem {
         materialId: 0,
         opacity: 1,
         castsShadow: false,
+        mirrored: false,
         shader: undefined,
     };
 }
@@ -748,6 +752,8 @@ export class WebGL2Backend implements RenderBackend {
     readonly #colorScratch = new Float32Array(4);
     #drawCalls = 0;
     #trianglesRendered = 0;
+    #shadowCastersDrawn = 0;
+    #shadowCastersCulled = 0;
 
     constructor() {
         // Exposure 1 until a pass sets its parameters
@@ -892,6 +898,16 @@ export class WebGL2Backend implements RenderBackend {
     /** Number of triangles submitted by the last `endFrame()` (back faces are culled later on the GPU). */
     public get trianglesRendered(): number {
         return this.#trianglesRendered;
+    }
+
+    /** Shadow casters drawn into the shadow map by the last pass that rendered one. */
+    public get shadowCastersDrawn(): number {
+        return this.#shadowCastersDrawn;
+    }
+
+    /** Shadow casters skipped by the last shadow map render because they lie outside the light box. */
+    public get shadowCastersCulled(): number {
+        return this.#shadowCastersCulled;
     }
 
     /**
@@ -1043,6 +1059,13 @@ export class WebGL2Backend implements RenderBackend {
         item.depth = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
         item.opacity = opacity;
         item.castsShadow = (shadowFlags & SHADOW_CAST) !== 0;
+        // Sign of the determinant of the upper 3x3, computed once per item for the shadow and the main pass
+        const w = worldMatrix;
+        item.mirrored =
+            w[0] * (w[5] * w[10] - w[6] * w[9]) +
+                w[1] * (w[6] * w[8] - w[4] * w[10]) +
+                w[2] * (w[4] * w[9] - w[5] * w[8]) <
+            0;
         const shader = material.shader;
         item.shader =
             typeof shader === "object" && shader.isLoaded && (shader.fragment || shader.vertex)
@@ -1285,7 +1308,7 @@ export class WebGL2Backend implements RenderBackend {
             info.viewProjVersion = item.viewProjVersion;
         }
         gl.uniformMatrix4fv(info.uWorld, false, item.world);
-        const mirrored = this.#computeNormalMatrix(item.world);
+        this.#computeNormalMatrix(item.world);
         gl.uniformMatrix3fv(info.uNormalMatrix, false, this.#normalMatrix);
 
         const color = this.#linearColor(material.color);
@@ -1364,7 +1387,7 @@ export class WebGL2Backend implements RenderBackend {
 
         this.#setCull(!material.doubleSided && !material.wireframe);
         // A mirroring transform flips the winding, so front faces become clockwise (as in three.js)
-        this.#setFrontFaceCW(mirrored);
+        this.#setFrontFaceCW(item.mirrored);
 
         if (material.wireframe) {
             const vao = this.#wireVaoFor(gl, item.mesh, geometry);
@@ -1379,11 +1402,10 @@ export class WebGL2Backend implements RenderBackend {
     }
 
     /**
-     * Writes the inverse-transpose of the upper 3x3 of `m` to `#normalMatrix` and returns whether `m` mirrors
-     * (negative determinant, so the front faces wind clockwise). A boolean, not the determinant: a floating-point
+     * Writes the inverse-transpose of the upper 3x3 of `m` to `#normalMatrix`. It returns nothing: a floating-point
      * return value of a call that is not inlined is boxed, once per draw.
      */
-    #computeNormalMatrix(m: Float32Array): boolean {
+    #computeNormalMatrix(m: Float32Array): void {
         const a00 = m[0],
             a01 = m[1],
             a02 = m[2];
@@ -1409,7 +1431,6 @@ export class WebGL2Backend implements RenderBackend {
         n[6] = (a01 * a12 - a02 * a11) * inv;
         n[7] = (a02 * a10 - a00 * a12) * inv;
         n[8] = (a00 * a11 - a01 * a10) * inv;
-        return det < 0;
     }
 
     #geometryFor(gl: WebGL2RenderingContext, mesh: BrioMesh): GpuGeometry {
@@ -1705,6 +1726,8 @@ export class WebGL2Backend implements RenderBackend {
         const list = this.#list;
         for (let i = 0; i < list.opaqueCount; i++) if (list.opaque[i].castsShadow) casters++;
         if (casters === 0 || this.#shadowsUnsupported || !this.#ensureShadowResources(gl)) return;
+        this.#shadowCastersDrawn = 0;
+        this.#shadowCastersCulled = 0;
 
         const settings = this.#shadowSettings;
         const size = settings[0];
@@ -1749,10 +1772,16 @@ export class WebGL2Backend implements RenderBackend {
         for (let i = 0; i < list.opaqueCount; i++) {
             const item = list.opaque[i];
             if (!item.castsShadow || item.material.wireframe) continue;
+            // Casters outside the light box would be clipped by the GPU anyway: skip their draw (three.js tests each
+            // caster against the shadow camera's frustum the same way)
+            if (!this.#inShadowBox(item, view, size, distance)) {
+                this.#shadowCastersCulled++;
+                continue;
+            }
+            this.#shadowCastersDrawn++;
             const geometry = this.#geometryFor(gl, item.mesh);
-            const mirrored = this.#computeNormalMatrix(item.world);
             this.#setCull(!item.material.doubleSided);
-            this.#setFrontFaceCW(mirrored);
+            this.#setFrontFaceCW(item.mirrored);
             gl.uniformMatrix4fv(depth.uWorld, false, item.world);
             this.#bindVao(gl, geometry.vao);
             gl.drawElements(gl.TRIANGLES, geometry.indexCount, geometry.indexType, 0);
@@ -1763,6 +1792,34 @@ export class WebGL2Backend implements RenderBackend {
         gl.viewport(this.#px, this.#glY, this.#pw, this.#ph);
         gl.scissor(this.#px, this.#glY, this.#pw, this.#ph);
         this.#shadowReady = true;
+    }
+
+    /**
+     * Whether the bounding sphere of `item` reaches the orthographic light box: `view` is the light's view matrix
+     * (looking down -Z), the box spans `[-size, size]` in X and Y and `[-distance, 0]` in Z. Meshes without
+     * vertices always pass.
+     */
+    #inShadowBox(item: DrawItem, view: Float32Array, size: number, distance: number): boolean {
+        const bounds = meshBounds(item.mesh);
+        if (bounds.radius < 0) return true;
+        const w = item.world;
+        const bx = bounds.x;
+        const by = bounds.y;
+        const bz = bounds.z;
+        const cx = w[0] * bx + w[4] * by + w[8] * bz + w[12];
+        const cy = w[1] * bx + w[5] * by + w[9] * bz + w[13];
+        const cz = w[2] * bx + w[6] * by + w[10] * bz + w[14];
+        // The largest axis scale bounds the stretched sphere; the light view is a rigid transform
+        const sx = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+        const sy = w[4] * w[4] + w[5] * w[5] + w[6] * w[6];
+        const sz = w[8] * w[8] + w[9] * w[9] + w[10] * w[10];
+        const r = bounds.radius * Math.sqrt(sx > sy ? (sx > sz ? sx : sz) : sy > sz ? sy : sz);
+        const vx = view[0] * cx + view[4] * cy + view[8] * cz + view[12];
+        if (vx - r > size || vx + r < -size) return false;
+        const vy = view[1] * cx + view[5] * cy + view[9] * cz + view[13];
+        if (vy - r > size || vy + r < -size) return false;
+        const vz = view[2] * cx + view[6] * cy + view[10] * cz + view[14];
+        return vz - r <= 0 && vz + r >= -distance;
     }
 
     /** Creates (or resizes) the depth texture, framebuffer and depth program; `false` when unsupported. */
