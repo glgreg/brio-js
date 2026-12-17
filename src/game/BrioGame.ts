@@ -67,6 +67,8 @@ import { CollisionEventSystem } from "../physics/BrioCollisionEvents";
 import { PhysicsStep } from "../physics/PhysicsStep";
 import { ScratchVec2 } from "../math/scratch";
 import { BrioPhysics, type BrioPickHit, type BrioPickOptions } from "../physics/BrioPhysics";
+import { buildIntrospection, type BrioIntrospection } from "./BrioIntrospection";
+import { notifyDevtools } from "./BrioDevtools";
 
 // #region --> TYPES-INTERFACES
 
@@ -76,6 +78,15 @@ import { BrioPhysics, type BrioPickHit, type BrioPickOptions } from "../physics/
 export type BrioGameDimension = "2d" | "3d" | "hybrid";
 
 /**
+ * Handle of an in-memory checkpoint returned by `game.createCheckpoint()`. Pass it to `game.restoreCheckpoint()` to
+ * go back to that state; several checkpoints can be kept at once.
+ */
+export interface BrioCheckpoint {
+    /** Game time (`game.time`) when the checkpoint was created. */
+    readonly time: number;
+}
+
+/**
  * Full configuration object for initializing a `BrioGame` instance.
  */
 export interface BrioGameConfig {
@@ -83,8 +94,18 @@ export interface BrioGameConfig {
     width: number;
     /** Logical height of the canvas viewport in pixels. */
     height: number;
-    /** Target DOM `HTMLElement` where the canvas will be mounted. */
-    container: HTMLElement;
+    /**
+     * Target DOM `HTMLElement` where the canvas will be mounted. Required unless `headless` is `true`, where it is
+     * ignored.
+     */
+    container?: HTMLElement;
+    /**
+     * Runs the game without a canvas, DOM listeners or `requestAnimationFrame` (defaults to `false`): it advances only
+     * through `game.step()`, draws nothing and works in plain Node, for tests, tools and agents. 3D passes stay
+     * disabled, `captureFrame()` rejects, and mouse and touch need `game.input.inject()` instead of `useMouse()` /
+     * `useTouch()`. Sprites and other assets decoded by the browser cannot be preloaded.
+     */
+    headless?: boolean;
     /** Spatial dimension preset (`"2d"`, `"3d"`, or `"hybrid"`). Defaults to `"2d"`. */
     dimension?: BrioGameDimension;
     /** Maximum ECS entity capacity. Defaults to `4096`. */
@@ -423,8 +444,10 @@ export interface BrioCaptureOptions {
 export class BrioGame {
     // #region --> PROPERTIES
     // #region - CANVAS
-    /** Underlying `HTMLCanvasElement` mounted into the DOM container. */
-    #canvas: HTMLCanvasElement;
+    /** Underlying `HTMLCanvasElement` mounted into the DOM container (`undefined` in a headless game). */
+    #canvas: HTMLCanvasElement | undefined;
+    /** Whether the game runs without canvas, DOM listeners or animation frames (`BrioGameConfig.headless`). */
+    readonly #headless: boolean = false;
     /** Active 2D rendering context of the canvas element. */
     public ctx: CanvasRenderingContext2D | null = null;
     /** Context initialization attributes passed to `canvas.getContext("2d")`. */
@@ -608,6 +631,8 @@ export class BrioGame {
     #initialState?: GameStateCapture;
     /** State captured via `createCheckpoint()`. */
     #checkpointState?: GameStateCapture;
+    /** States of the checkpoint handles returned by `createCheckpoint()`. */
+    readonly #checkpoints = new WeakMap<BrioCheckpoint, GameStateCapture>();
     /** Save slots (`game.saves`), created on first use. */
     #saves?: BrioSaves;
     // #endregion - STORAGE-LOGIC
@@ -647,6 +672,7 @@ export class BrioGame {
         let rawWidth: number;
         let rawHeight: number;
         let container: HTMLElement | undefined;
+        let headless = false;
         let maxEntities = 4096;
         let preferredBackend: RenderBackendType | "auto" = "auto";
 
@@ -654,6 +680,7 @@ export class BrioGame {
             rawWidth = widthOrConfig.width;
             rawHeight = widthOrConfig.height;
             container = widthOrConfig.container;
+            headless = widthOrConfig.headless ?? false;
             this.#dimension = widthOrConfig.dimension ?? "2d";
             maxEntities = widthOrConfig.maxEntities ?? 4096;
             this.#ctxSettings = widthOrConfig.contextSettings ?? {};
@@ -683,7 +710,11 @@ export class BrioGame {
                 "BrioGame constructor: Negative values converted to positive.",
             );
         }
-        if (!(container instanceof HTMLElement)) {
+        this.#headless = headless;
+        if (
+            !headless &&
+            (typeof HTMLElement === "undefined" || !(container instanceof HTMLElement))
+        ) {
             throw this.#console.fatalError(
                 "BrioGame constructor: A BrioGame should be appended to a working HTMLElement.",
             );
@@ -699,33 +730,47 @@ export class BrioGame {
             transform3D: this.#dimension !== "2d",
         });
 
-        // Canvas element configuration
-        this.#canvas = document.createElement("canvas");
-        this.#canvas.style.background = "transparent";
-        // Touch gestures on the canvas belong to the game: no page scroll, pinch zoom or text selection
-        this.#canvas.style.touchAction = "none";
-        this.#canvas.style.userSelect = "none";
-        this.#applyCanvasSize();
+        if (container && !headless) {
+            // Canvas element configuration
+            const canvas = document.createElement("canvas");
+            this.#canvas = canvas;
+            canvas.style.background = "transparent";
+            // Touch gestures on the canvas belong to the game: no page scroll, pinch zoom or text selection
+            canvas.style.touchAction = "none";
+            canvas.style.userSelect = "none";
+            this.#applyCanvasSize();
 
-        // Canvas 2D context configuration
-        this.ctx = this.#canvas.getContext("2d", this.#ctxSettings);
+            // Canvas 2D context configuration
+            this.ctx = canvas.getContext("2d", this.#ctxSettings);
 
-        container.appendChild(this.#canvas);
-        // DOM roots (game.ui.mount) follow this canvas inside the same container
-        this.#ui.attachView({
-            container,
-            canvas: this.#canvas,
-            width: () => this.#width,
-            height: () => this.#height,
-            displayScale: () => this.#displayScale,
-            isPressed: (action) => this.#input.isPressed(action),
-        });
-        if (typeof document !== "undefined") {
-            document.addEventListener("visibilitychange", this.#onVisibilityChange);
+            container.appendChild(canvas);
+            // DOM roots (game.ui.mount) follow this canvas inside the same container
+            this.#ui.attachView({
+                container,
+                canvas,
+                width: () => this.#width,
+                height: () => this.#height,
+                displayScale: () => this.#displayScale,
+                isPressed: (action) => this.#input.isPressed(action),
+            });
+            if (typeof document !== "undefined") {
+                document.addEventListener("visibilitychange", this.#onVisibilityChange);
+            }
         }
 
-        // Composing engine subsystems
-        this.#canvasBackground = new BrioCanvasBackground(this.#canvas);
+        // Composing engine subsystems (a headless game keeps its background values without an element)
+        this.#canvasBackground = new BrioCanvasBackground(
+            this.#canvas ?? {
+                style: {
+                    background: "",
+                    backgroundRepeat: "",
+                    backgroundPosition: "",
+                    backgroundSize: "",
+                    backgroundBlendMode: "",
+                    imageRendering: "",
+                },
+            },
+        );
         this.#renderer = new BrioSpriteRenderer(
             this,
             this.#assets,
@@ -748,7 +793,8 @@ export class BrioGame {
             lights: this.#lights.list,
         };
 
-        if (this.#dimension !== "2d") {
+        const canvas3D = this.#canvas;
+        if (this.#dimension !== "2d" && canvas3D) {
             // Captured now: end() may run before the queued stage starts
             const session = this.#session;
             this.#chainLifecycle(async () => {
@@ -756,7 +802,7 @@ export class BrioGame {
                 // Walks the cascade: a backend that fails to initialize (blocklisted driver, context limit,
                 // test doubles) hands over to the next one instead of jumping straight to the software rasterizer
                 const backend = await BrioRenderer.initBackend(
-                    this.#canvas,
+                    canvas3D,
                     preferredBackend,
                     (type, error) => {
                         this.#console.out(
@@ -784,6 +830,9 @@ export class BrioGame {
                 }
             });
         }
+
+        // Announces the game to developer and agent tools; one property read when no hook is installed
+        notifyDevtools(this, "attach");
     }
 
     // #endregion --> CONSTRUCTOR
@@ -1052,9 +1101,83 @@ export class BrioGame {
         this.#applyCanvasSize();
     }
 
-    /** Canvas element the game renders into (mounted in the container given to the constructor). */
+    /**
+     * Canvas element the game renders into (mounted in the container given to the constructor).
+     *
+     * @throws {Error} In a headless game, which has no canvas (see `headless`)
+     */
     public get canvas(): HTMLCanvasElement {
+        if (!this.#canvas) {
+            throw new Error("BrioGame.canvas: a headless game has no canvas.");
+        }
         return this.#canvas;
+    }
+
+    /**
+     * Whether this game runs without canvas, DOM listeners or animation frames (`BrioGameConfig.headless`); it
+     * advances only through `step()`.
+     *
+     * @example
+     * ```ts
+     * const game = new BrioGame({ width: 320, height: 240, headless: true });
+     * console.log(game.headless); // true
+     * ```
+     */
+    public get headless(): boolean {
+        return this.#headless;
+    }
+
+    /**
+     * Describes the game as plain, serializable data: lifecycle, layers, cameras, lights, objects with their
+     * transforms and bodies, scenes, asset names, state stores and input actions (`BrioIntrospection`, versioned by
+     * `BRIO_INTROSPECTION_VERSION`). Every value is a copy. It allocates, so call it from tools and tests, not from
+     * the game loop.
+     *
+     * @returns A copy of the current game state
+     * @example
+     * ```ts
+     * const info = game.introspect();
+     * console.log(info.objects2D.map((o) => `${o.name} at ${o.position.x}, ${o.position.y}`));
+     * ```
+     */
+    public introspect(): BrioIntrospection {
+        const states = ["unset", "preload", "load", "update", "error"];
+        const assets = this.#assets;
+        return buildIntrospection({
+            dimension: this.#dimension,
+            width: this.#width,
+            height: this.#height,
+            headless: this.#headless,
+            state: states[this.#currentState] ?? "unset",
+            running: this.#updateIsRunning,
+            time: this.#time,
+            fixedTimestep: this.#fixedTimestep,
+            interpolate: this.#interpolate,
+            backend: this.#backend3D,
+            error: this.#lifecycleError,
+            world: this.#ecsWorld,
+            renderStats: this.#compositor.stats,
+            layers: this.#layers.list,
+            cameras2D: assets.cameras2D.list,
+            cameras3D: assets.cameras3D.list,
+            lights: this.#lights.list,
+            objects2D: assets.objects.values(),
+            objects3D: assets.objects3d.list,
+            layerOf: (object) => this.#findLayerOf(object),
+            scenes: this.#scenes.values(),
+            activeScene: this.#activeScene,
+            assets: {
+                sprites: assets.sprites.keys(),
+                spriteSheets: assets.spriteSheets.keys(),
+                models: assets.models.keys(),
+                meshes: assets.meshes.keys(),
+                materials: assets.materials.keys(),
+                shaders: assets.shaders.keys(),
+                tileMaps: assets.tileMaps.keys(),
+            },
+            stateStores: this.#ui.state,
+            input: this.#input,
+        });
     }
 
     #basePixelRatio(): number {
@@ -1065,6 +1188,7 @@ export class BrioGame {
 
     /** Sizes the canvas backing store (logical size x pixel ratio) and its CSS size (logical size x display scale). */
     #applyCanvasSize(): void {
+        if (!this.#canvas) return;
         const ratio = this.pixelRatio;
         const backingWidth = Math.max(1, Math.round(this.#width * ratio));
         const backingHeight = Math.max(1, Math.round(this.#height * ratio));
@@ -1793,7 +1917,10 @@ export class BrioGame {
                     this.#updateFrameId = requestAnimationFrame(this.#updateLoopLogic);
                 }
             };
-            this.#updateFrameId = requestAnimationFrame(this.#updateLoopLogic);
+            // A headless game is advanced only by step()
+            if (!this.#headless) {
+                this.#updateFrameId = requestAnimationFrame(this.#updateLoopLogic);
+            }
         });
 
         return this;
@@ -1886,7 +2013,7 @@ export class BrioGame {
         this.#currentState = GameState.ERROR;
         this.#updateIsRunning = false;
         this.#lifecycleError = error;
-        cancelAnimationFrame(this.#updateFrameId);
+        if (!this.#headless) cancelAnimationFrame(this.#updateFrameId);
         // Always visible, even with game.debugging.console disabled: this is the student's only clue
         BrioConsole.report(
             "error",
@@ -2344,7 +2471,8 @@ export class BrioGame {
      *
      * @param options `type` (`"image/png"` by default) and `quality` (`0..1`, for lossy types)
      * @returns The encoded image
-     * @throws {Error} Rejected when the canvas cannot be encoded (a canvas tainted by a cross-origin image)
+     * @throws {Error} Rejected when the canvas cannot be encoded (a canvas tainted by a cross-origin image) and in
+     * a headless game, which has no canvas
      * @example
      * ```ts
      * const png = await game.captureFrame();
@@ -2352,7 +2480,12 @@ export class BrioGame {
      * ```
      */
     public captureFrame(options: BrioCaptureOptions = {}): Promise<Blob> {
-        const canvas = this.canvas;
+        const canvas = this.#canvas;
+        if (!canvas) {
+            return Promise.reject(
+                new Error("BrioGame.captureFrame: a headless game has no canvas to capture."),
+            );
+        }
         const type = options.type ?? "image/png";
         return new Promise<Blob>((resolve, reject) => {
             try {
@@ -3310,32 +3443,44 @@ export class BrioGame {
 
     /**
      * Stores an in-memory binary checkpoint of the ECS state and of the set of registered 2D/3D objects,
-     * including the state of the active `BrioScene`.
+     * including the state of the active `BrioScene`. It becomes the most recent checkpoint, and the returned handle
+     * restores this one later even after newer checkpoints were created.
      *
+     * @returns Handle of the checkpoint, for `restoreCheckpoint(checkpoint)`
      * @example
      * ```ts
-     * game.createCheckpoint();
+     * const start = game.createCheckpoint();
+     * for (let i = 0; i < 60; i++) game.step(1 / 60);
+     * game.restoreCheckpoint(start);
      * ```
      */
-    public createCheckpoint(): void {
-        this.#checkpointState = this.#captureState();
+    public createCheckpoint(): BrioCheckpoint {
+        const state = this.#captureState();
+        this.#checkpointState = state;
+        const checkpoint: BrioCheckpoint = Object.freeze({ time: this.#time });
+        this.#checkpoints.set(checkpoint, state);
+        return checkpoint;
     }
 
     /**
-     * Restores all entities and `ECSWorld` state from the most recent checkpoint created via `createCheckpoint()`.
-     * Objects spawned after the checkpoint are unregistered; objects destroyed after it are registered again.
+     * Restores all entities and `ECSWorld` state from `checkpoint`, or from the most recent checkpoint created via
+     * `createCheckpoint()`. Objects spawned after the checkpoint are unregistered; objects destroyed after it are
+     * registered again.
      *
-     * @returns `true` if a checkpoint existed and was restored, or `false` otherwise
+     * @param checkpoint Handle returned by `createCheckpoint()` (defaults to the most recent checkpoint)
+     * @returns `true` if the checkpoint existed and was restored, or `false` otherwise
      * @example
      * ```ts
      * game.restoreCheckpoint();
      * ```
      */
-    public restoreCheckpoint(): boolean {
-        if (!this.#checkpointState) {
+    public restoreCheckpoint(checkpoint?: BrioCheckpoint): boolean {
+        const state =
+            checkpoint === undefined ? this.#checkpointState : this.#checkpoints.get(checkpoint);
+        if (!state) {
             return false;
         }
-        this.#restoreState(this.#checkpointState);
+        this.#restoreState(state);
         return true;
     }
 
@@ -3377,7 +3522,7 @@ export class BrioGame {
             this.#currentState = GameState.UNSET;
             this.#updateIsRunning = false;
             this.#deltaTimePreviousTime = 0;
-            cancelAnimationFrame(this.#updateFrameId);
+            if (!this.#headless) cancelAnimationFrame(this.#updateFrameId);
             this.#audioSuspended = true;
             BrioAudioMixer.suspend().catch(() => {});
             // Without frames, interface messages are handled at the end of each task, so a pause menu works
@@ -3405,7 +3550,7 @@ export class BrioGame {
             this.#currentState = GameState.UPDATE;
             this.#updateIsRunning = true;
             this.#deltaTimePreviousTime = 0;
-            if (this.#updateLoopLogic) {
+            if (this.#updateLoopLogic && !this.#headless) {
                 this.#updateFrameId = requestAnimationFrame(this.#updateLoopLogic);
             }
             this.#releaseAudio();
@@ -3430,6 +3575,7 @@ export class BrioGame {
     public end(): void {
         // Disabling logs to prevent error messages during teardown
         this.#console.enabled = false;
+        notifyDevtools(this, "detach");
 
         // Pausing the game update loop
         this.pause();
@@ -3805,12 +3951,18 @@ export class BrioGame {
      * Initializes the `BrioMouse` input subsystem on the game canvas.
      * Must be called before accessing `game.mouse`.
      *
+     * @throws {Error} In a headless game: inject mouse events with `game.input.inject()` instead
      * @example
      * ```ts
      * game.useMouse();
      * ```
      */
     public useMouse(): void {
+        if (!this.#canvas) {
+            throw new Error(
+                "BrioGame.useMouse: a headless game has no canvas; use game.input.inject() for mouse events.",
+            );
+        }
         // Positions are reported in logical game pixels, whatever the canvas CSS size or pixel ratio
         this.#mouseInstance = new BrioMouse(this.#canvas, true, this);
         this.#input.mouse = this.#mouseInstance;
@@ -3820,12 +3972,18 @@ export class BrioGame {
      * Initializes the `BrioTouch` multi-touch input subsystem on the game canvas.
      * Must be called before accessing `game.touch`.
      *
+     * @throws {Error} In a headless game: inject touch events with `game.input.inject()` instead
      * @example
      * ```ts
      * game.useTouch();
      * ```
      */
     public useTouch(): void {
+        if (!this.#canvas) {
+            throw new Error(
+                "BrioGame.useTouch: a headless game has no canvas; use game.input.inject() for touch events.",
+            );
+        }
         this.#touchInstance = new BrioTouch(this.#canvas, this);
         this.#input.touch = this.#touchInstance;
     }

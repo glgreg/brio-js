@@ -77,7 +77,7 @@ A high-speed binary capture of a scene's complete entity and component state at 
 _Avoid_: Cache, Dump, StringifiedState
 
 **Checkpoint**:
-An in-memory capture of a game or scene: its **Snapshot** bytes plus what lives outside the ECS (each object's sprite, flip, parent, tag, collider and text, 3D parts, tile map contents, the `game.random` state, positional sounds), restored by `restoreCheckPoint()` and used by `restart()`.
+An in-memory capture of a game or scene: its **Snapshot** bytes plus what lives outside the ECS (each object's sprite, flip, parent, tag, collider and text, 3D parts, tile map contents, the `game.random` state, positional sounds), restored by `restoreCheckpoint()` and used by `restart()`. `createCheckpoint()` returns a handle (`BrioCheckpoint`), so several checkpoints can be kept and restored in any order.
 _Avoid_: Save (for the in-memory capture), Savepoint
 
 **Save (`game.saves`)**:
@@ -331,6 +331,18 @@ _Avoid_: Tracer, Benchmark (for the in-game timing)
 **Stats Overlay (`game.debugging.stats`)**:
 The panel drawn over the canvas with the **Profiler** times, draw counts and the slowest systems.
 _Avoid_: HUD, Performance Monitor
+
+**Headless Game (`headless: true`)**:
+A `BrioGame` without canvas, DOM listeners or animation frame loop, advanced only by `game.step()`, that runs in plain Node for tests, tools and agents. It draws nothing; input comes from `game.input.inject()`.
+_Avoid_: Server mode, Offscreen game
+
+**Introspection (`game.introspect()`)**:
+A plain, versioned, JSON-serializable copy of a game's state (lifecycle, layers, cameras, lights, objects, scenes, assets, state stores, input), built on demand for tools and never used by the game loop.
+_Avoid_: Dump, Debug state
+
+**Devtools Hook (`__BRIO_DEVTOOLS_HOOK__`)**:
+An optional global object that a tool installs before the game starts; each `BrioGame` calls its `attach(game)` when created and `detach(game)` in `end()`.
+_Avoid_: Debugger (for the hook), Plugin
 
 **Frame Capture (`game.captureFrame()`)**:
 The canvas encoded as an image (PNG by default) as the last step drew it, with every backend; DOM roots are not part of it.

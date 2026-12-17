@@ -1,4 +1,6 @@
 import { BrioGame as Game, GameState, DEFAULT_LAYER_NAME } from "./game/BrioGame";
+import { BRIO_INTROSPECTION_VERSION } from "./game/BrioIntrospection";
+import { BRIO_DEVTOOLS_PROTOCOL } from "./game/BrioDevtools";
 import { BrioScene as Scene } from "./core/BrioScene";
 import { BrioLayer as Layer } from "./core/BrioLayer";
 import { BrioViewport as Viewport } from "./core/BrioViewport";
@@ -102,12 +104,24 @@ export type {
     FullScreenMode,
     LoadProgress,
     BrioCaptureOptions,
+    BrioCheckpoint,
 } from "./game/BrioGame";
+export type {
+    BrioIntrospection,
+    BrioIntrospectionBody,
+    BrioIntrospectionObject2D,
+    BrioIntrospectionObject3D,
+    BrioIntrospectionVec2,
+    BrioIntrospectionVec3,
+} from "./game/BrioIntrospection";
+
+export type { BrioDevtoolsHook } from "./game/BrioDevtools";
+
 export type { ComponentStorageLayout } from "./ecs/ComponentStorage";
 export type { ViewportPreset } from "./core/BrioViewport";
 export type { CompositorStats } from "./rendering/BrioCompositor";
 export type { RenderBackendFactory } from "./rendering/BrioRenderer";
-export type { CanvasBackground } from "./game/BrioCanvasBackground";
+export type { CanvasBackground, CanvasBackgroundTarget } from "./game/BrioCanvasBackground";
 export type { CanvasFPSPosition } from "./game/BrioSpriteRenderer";
 export type { UpdaterObjectParam } from "./game/BrioUpdater";
 export type { BrioAssets } from "./game/BrioAssetManager";
@@ -376,6 +390,8 @@ export {
     Game as BrioGame,
     GameState,
     DEFAULT_LAYER_NAME,
+    BRIO_INTROSPECTION_VERSION,
+    BRIO_DEVTOOLS_PROTOCOL,
     Scene as BrioScene,
     Layer as BrioLayer,
     Viewport as BrioViewport,
@@ -581,6 +597,8 @@ const Brio = {
     CharacterBody2D: BrioCharacterBody2D,
     CharacterBody3D: BrioCharacterBody3D,
     SaveFileError: BrioSaveFileError,
+    BRIO_INTROSPECTION_VERSION,
+    BRIO_DEVTOOLS_PROTOCOL,
 };
 
 export default Brio;

@@ -60,8 +60,11 @@ export interface SpriteSourceRect {
 export class BrioSprite {
     /** Unique identifier of the sprite asset. */
     #name: string;
-    /** Underlying `HTMLImageElement` holding the decoded image data. */
-    #element: HTMLImageElement;
+    /**
+     * Underlying `HTMLImageElement` holding the decoded image data, created by the constructor where images exist and
+     * on first read otherwise (a headless game in Node never reads it).
+     */
+    #element?: HTMLImageElement;
     /** Source URI of the sprite image. */
     #src: string;
     /** Indicates whether this instance was cloned from another `BrioSprite`. */
@@ -94,8 +97,11 @@ export class BrioSprite {
         this.#src = src;
         if (sourceRect) this.sourceRect = sourceRect;
 
-        this.#element = new Image();
-        this.#element.src = this.#src;
+        // Created at once so the browser starts loading; Node (headless games) has no Image
+        if (typeof Image !== "undefined") {
+            this.#element = new Image();
+            this.#element.src = this.#src;
+        }
     }
 
     /**
@@ -112,6 +118,10 @@ export class BrioSprite {
      * ```
      */
     public get element(): HTMLImageElement {
+        if (!this.#element) {
+            this.#element = new Image();
+            this.#element.src = this.#src;
+        }
         return this.#element;
     }
 
@@ -144,7 +154,7 @@ export class BrioSprite {
 
     public set src(value: string) {
         this.#src = value;
-        this.#element.src = value;
+        if (this.#element) this.#element.src = value;
     }
 
     /**

@@ -42,8 +42,24 @@ export interface CanvasBackground {
  * game.background.rendering = "pixelated";
  * ```
  */
+/**
+ * The part of an element `BrioCanvasBackground` writes to: its inline CSS background properties. A canvas satisfies
+ * it; a headless game passes a plain object, so the values are kept without a DOM.
+ */
+export interface CanvasBackgroundTarget {
+    style: Pick<
+        CSSStyleDeclaration,
+        | "background"
+        | "backgroundRepeat"
+        | "backgroundPosition"
+        | "backgroundSize"
+        | "backgroundBlendMode"
+        | "imageRendering"
+    >;
+}
+
 export class BrioCanvasBackground implements CanvasBackground {
-    #canvas: HTMLCanvasElement;
+    #canvas: CanvasBackgroundTarget;
 
     #color?: CanvasBackground["color"];
     #image?: CanvasBackground["image"];
@@ -56,9 +72,9 @@ export class BrioCanvasBackground implements CanvasBackground {
     /**
      * Creates a new `BrioCanvasBackground` bound to a target `HTMLCanvasElement`.
      *
-     * @param canvas Target canvas element whose CSS background styles will be managed
+     * @param canvas Target canvas element (or any `CanvasBackgroundTarget`) whose CSS background styles will be managed
      */
-    constructor(canvas: HTMLCanvasElement) {
+    constructor(canvas: CanvasBackgroundTarget) {
         this.#canvas = canvas;
     }
 
