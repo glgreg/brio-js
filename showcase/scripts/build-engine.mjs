@@ -2,6 +2,7 @@
 // landing page all run the engine of this repository (not a published version):
 //   public/engine/brio.js      ES module bundle (the WebGL2 / Canvas2D backends stay as lazy chunks)
 //   public/engine/types.json   { "<path>.d.ts": source } for the editor's IntelliSense
+//   public/engine/brio-xr.js   @brio-js/xr (packages/xr), importing the engine as "@brio-js/core" (page import map)
 import { build } from "vite";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -30,6 +31,22 @@ await build({
         target: "es2022",
         lib: { entry: join(repo, "src", "index.ts"), formats: ["es"], fileName: () => "brio.js" },
         rollupOptions: { output: { chunkFileNames: "chunks/[name]-[hash].js" } },
+    },
+});
+
+await build({
+    configFile: false,
+    logLevel: "warn",
+    root: repo,
+    build: {
+        outDir: out,
+        emptyOutDir: false,
+        sourcemap: true,
+        minify: true,
+        target: "es2022",
+        lib: { entry: join(repo, "packages", "xr", "src", "index.ts"), formats: ["es"], fileName: () => "brio-xr.js" },
+        // The engine comes from the page's import map, so the game and the package share one copy
+        rollupOptions: { external: ["@brio-js/core"] },
     },
 });
 

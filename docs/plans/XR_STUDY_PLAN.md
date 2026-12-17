@@ -85,6 +85,8 @@ Each phase lists its questions, method and output. Spike code lives on throwaway
 - Method: one standalone page with no engine, which calls `isSessionSupported`, requests each optional feature in turn, and prints a JSON report. Kept as a tool in `packages/xr/tools/` once the package exists, so the probe can be rerun on later browser versions and on other headsets.
 - Output: the capability table of the study, with device, browser version and date.
 
+Tool (2026-12-17): `showcase/public/xr-check/` (`/xr-check/` on the showcase deployment, HTTPS, so it opens in the headset browser without a local server) reports the device side of this phase (WebXR modes, GPU renderer, multiview and timer extensions) and, after a run, the session side (frame rates, framebuffer size, native scale, features) with frame intervals and the CPU time of the engine step. Its box count, shadow, resolution scale and frame rate settings give a first version of the phase 2 budget table with the engine instead of a raw renderer.
+
 ### Phase 2: raw WebGL2 rendering spike
 
 - Questions: cost of two viewport passes against multiview; MSAA cost on the tiled GPU; effect of fixed foveation and of `framebufferScaleFactor`; how many draw calls and triangles fit in a frame at 72 and 90 Hz; cost of one full-screen pass (the shape of R-06's effect chain and tone mapping pass).
