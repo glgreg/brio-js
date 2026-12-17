@@ -6,6 +6,27 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- Headless games: `new BrioGame({ headless: true, width, height })` creates no canvas, takes no container, registers
+  no DOM listener and never starts `requestAnimationFrame`; it advances only through `game.step()` and runs in plain
+  Node. `canvas` throws, `captureFrame()` rejects and `useMouse()` / `useTouch()` throw (inject events with
+  `game.input.inject()`). Sprites create their `Image` lazily, so they can be constructed outside a browser.
+- `game.introspect()`: a plain, JSON-serializable copy of the game (lifecycle, ECS counts, render statistics,
+  layers, cameras, lights, 2D and 3D objects with owner, layer, tags and rigid body, scenes, asset names, state store
+  snapshots, input state), versioned by `BRIO_INTROSPECTION_VERSION`.
+- The devtools hook: a `globalThis.__BRIO_DEVTOOLS_HOOK__` with `attach(game)` / `detach(game)` is called when a game
+  is created and ended (`BrioDevtoolsHook`, `BRIO_DEVTOOLS_PROTOCOL`). A hook that throws is reported and never
+  breaks the game.
+- `createCheckpoint()` returns a `BrioCheckpoint` handle; `restoreCheckpoint(handle)` restores that checkpoint even
+  after newer ones were created, and returns `false` for an unknown handle.
+- `dist/meta/api.json`: an index of the public API (signatures, summaries, examples, defaults, `@returns`,
+  `@throws`, members) written by the build, for tools such as the MCP server.
+- `@brio-js/mcp` 0.1.0 in `packages/mcp`, a separate package: an MCP server (`brio-mcp`) that serves the installed
+  core's API index and glossary and runs the project's game headless (run, step, input, inspect, checkpoints,
+  diffs), with `init` and `doctor` commands. Its evaluation against agents that only read the code is in
+  `docs/architecture/MCP_EVALUATION.md`.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

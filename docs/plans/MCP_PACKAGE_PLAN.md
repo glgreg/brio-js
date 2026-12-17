@@ -104,12 +104,12 @@ The server calls only these, all of which are useful without MCP as well (tests,
 | --- | --- | --- |
 | `game.step(dt)`, seeded `game.random`, checkpoints | Exists | `src/game/BrioGame.ts:1660` |
 | `game.renderStats` | Exists, compositor counters only | Backend counters arrive with R-01 |
-| `game.introspection`: scenes, layers, cameras, lights, objects with transform and components, assets, state stores, input map, as plain serializable data, with a version number | M-02 | Missing |
-| Headless mode: a game without canvas or animation frame, advanced only by `step()` | M-02 | Missing |
-| `game.input.inject()`, `record()`, `replay()` | X-05 | Missing |
-| `game.captureFrame()` | X-01 | Missing |
+| `game.introspect()`: scenes, layers, cameras, lights, objects with transform and components, assets, state stores, input map, as plain serializable data, with a version number | M-02 | Exists (`src/game/BrioIntrospection.ts`), a method rather than a property because every call builds a copy |
+| Headless mode: a game without canvas or animation frame, advanced only by `step()` | M-02 | Exists (`headless: true`) |
+| `game.input.inject()`, `record()`, `replay()` | X-05 | Exists |
+| `game.captureFrame()` | X-01 | Exists (rejects in headless mode) |
 | Scene documents and their schema | C-06 | Missing |
-| `BrioSerializer.diff(a, b)` per entity | M-02 | Missing |
+| `BrioSerializer.diff(a, b)` per entity | M-02 | Not in core: the MCP runtime diffs two introspections by object name (`packages/mcp/src/runtime/diff.ts`) |
 
 Introspection runs on demand, outside the frame, so it may allocate. It must never hand out live buffers: values are copied.
 
@@ -171,7 +171,7 @@ The model of `MCP_GAME_AUTHORING.md` section 3.4 stands. Additions specific to t
 
 Status marks, sizes and priorities as in `GAME_LIFECYCLE_PLAN.md`. Packages M-02, X-01, X-05 and C-06 change `@brio-js/core`; the others live in `packages/mcp`.
 
-### M-01 Package skeleton and CI `[ ]`
+### M-01 Package skeleton and CI `[~]` (`claude/magical-knuth-8qp26p`)
 
 P1, S. Decisions DL-06 and DL-07 are confirmed.
 
@@ -182,7 +182,9 @@ P1, S. Decisions DL-06 and DL-07 are confirmed.
 
 Accept: in a fixture project with core installed, `npx brio-mcp` answers `server/discover` and `brio_project_info` through the SDK's client in a test; with core missing or out of range, the server exits with the message of criterion 4.
 
-### M-02 Agent surface in core `[ ]`
+Done so far: `packages/mcp` (TypeScript SDK v2 2.5.0, protocol 2026-07-28), `brio-mcp` with `serve`, `init`, `doctor` and `version`, the CI job `mcp` (Node 22 and 24), `packages/` in `.vercelignore`, and `tests/server.test.ts`, which drives the built command through the SDK's client against `tests/fixtures/coin-run` and covers a missing and an out-of-range core. Remaining: the release workflow with provenance, which publishes to npm and is left to the maintainers.
+
+### M-02 Agent surface in core `[~]` (`claude/magical-knuth-8qp26p`)
 
 P1, L. Depends on F-04 for stable component data. Stones: `game`, `storage`, `ecs`, `tools`.
 
@@ -194,7 +196,9 @@ P1, L. Depends on F-04 for stable component data. Stones: `game`, `storage`, `ec
 
 Accept: the Node-without-jsdom test steps a game 600 times and its snapshot equals the same run under jsdom; `npm pack --dry-run` lists the metadata file; bundle size of a 2D game changes by less than the hook's few bytes.
 
-### M-03 Read profile `[ ]`
+Done so far: the devtools hook (`src/game/BrioDevtools.ts`, `BRIO_DEVTOOLS_PROTOCOL`), `game.introspect()` (`BRIO_INTROSPECTION_VERSION`), the headless mode, checkpoint handles, and `dist/meta/api.json`, written by `scripts/build-api-meta.mjs` with the TypeScript compiler API rather than TypeDoc JSON (signature, summary, example, default, `@returns`, `@throws`, deprecation, members; 360 symbols, about 620 KB, checked by the CI package content step). `tests/game/BrioHeadless.test.ts` runs in Node without jsdom: two seeded runs of 600 steps give equal snapshots. Deviations: the headless game skips drawing (no 2D context) instead of a counting backend, so `renderStats` stay at zero; `preload()` of browser-decoded assets is not supported headless; `BrioSerializer.diff` was not added, the MCP runtime diffs introspections instead. Remaining: the jsdom comparison run, the bundle size measurement, and the decision whether checkpoints should cover state stores (today the MCP runtime restores them itself).
+
+### M-03 Read profile `[~]` (`claude/magical-knuth-8qp26p`)
 
 P1, M. Depends on M-01, M-02.
 
@@ -204,7 +208,9 @@ P1, M. Depends on M-01, M-02.
 
 Accept: an agent client can answer "which options does `BrioMaterial` accept" from the installed version; the `read` catalog stays under its budget.
 
-### M-04 Headless runtime `[ ]`
+Done so far: `brio_project_info`, `brio_docs_search`, `brio_docs_symbol`, `brio_docs_glossary`, `brio_asset_list`, `brio_game_inspect`, `brio_entity_inspect`, `brio_game_stats`, `brio_game_console`; resources `brio://docs/glossary` and `brio://docs/api/{symbol}`; catalog budgets tested (read 12 KB and at most 12 tools, play 24 KB, full 26 KB). Measured in [`MCP_EVALUATION.md`](../architecture/MCP_EVALUATION.md): every model tier answered the `BrioMaterial` question from the server. Remaining: `brio_asset_inspect`, `brio_scene_list`, the guide and ADR resources.
+
+### M-04 Headless runtime `[~]` (`claude/magical-knuth-8qp26p`)
 
 P1, M. Depends on M-02.
 
@@ -213,6 +219,8 @@ P1, M. Depends on M-02.
 - A project that cannot run headless gets a structured error with the first failing call and the suggestion to use browser mode.
 
 Accept: a recorded sequence of tool calls against the scaffold project produces identical snapshots on two runs.
+
+Done so far: `brio_game_run` (entry bundled with esbuild, core external, called with `headless: true` and a seed), `brio_game_step` (inputs scheduled per frame), `brio_input_send`, `brio_checkpoint_create` / `restore` / `diff`, `brio_game_stop`, an idle sweep after 30 minutes, structured errors (`no_entry`, `bad_entry`, `not_headless`, `lifecycle_failed`, `build_failed`, `core_too_old`), and `brio_game_eval` in the `full` profile. The tests run the fixture twice with the same inputs and compare. Remaining: the scaffold project (it does not exist yet; the fixture stands in), and a stop condition for `brio_game_step`, which the evaluation suggests.
 
 ### M-05 Authoring tools `[ ]`
 
