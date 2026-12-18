@@ -87,6 +87,16 @@ Each phase lists its questions, method and output. Spike code lives on throwaway
 
 Tool (2026-12-17): `showcase/public/xr-check/` (`/xr-check/` on the showcase deployment, HTTPS, so it opens in the headset browser without a local server) reports the device side of this phase (WebXR modes, GPU renderer, multiview and timer extensions) and, after a run, the session side (frame rates, framebuffer size, native scale, features) with frame intervals and the CPU time of the engine step. Its box count, shadow, resolution scale and frame rate settings give a first version of the phase 2 budget table with the engine instead of a raw renderer.
 
+First results (2026-12-18, Meta Quest 3S, Quest Browser 158 / Chrome 158, Adreno 740, 3 cores). Supported frame rates are 72, 80, 90 and 120 Hz. `immersive-vr` and `immersive-ar` are both offered, `OVR_multiview2` is present, and there is no GPU timer query. Entering VR from the headset's own browser worked first time. The runs, with `@brio-js/xr` and one draw call per box:
+
+| Boxes | Shadows | Scale | Target | fps | Interval p50 / p95 / max (ms) | Engine step p50 (ms) | Draw calls (both eyes) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 6 | off | 1 | 90 Hz | 90 | 11.1 / 11.7 / 12.6 | 0.4 | 4 |
+| 800 | on | 1.25 | 120 Hz | 62 | 13.9 / 27.1 / 31.2 | 3.2 | 2325 |
+| 1500 | on | 1.25 | 120 Hz | 43 | 19.6 / 40.2 / 268.1 | 5.1 | 4051 |
+
+The heavy runs are bound by the GPU, not by the engine step. The likely costs are the 1.56x pixels of scale 1.25, the 3x3 shadow filter, one shadow map per eye, and thousands of draw calls. Instancing and multiview are the large levers still missing. Two findings were fixed right after: shadows vanished near the edge of each eye because culled casters never reached the shadow map, and the shadow pass allocated about 10 bytes per caster per frame. The eyes now share one shadow map per frame. The single 268 ms frame was one of the freezes seen in the headset. The page now lists every gap over 50 ms, with the engine step that ran in it, the browser's long tasks and the heap before and after, so the next run can tell the engine, garbage collection and the browser apart. The framebuffer size and fixed foveation level of the layer are now also recorded: the first report missed them because the layer applies one frame after the session starts.
+
 ### Phase 2: raw WebGL2 rendering spike
 
 - Questions: cost of two viewport passes against multiview; MSAA cost on the tiled GPU; effect of fixed foveation and of `framebufferScaleFactor`; how many draw calls and triangles fit in a frame at 72 and 90 Hz; cost of one full-screen pass (the shape of R-06's effect chain and tone mapping pass).

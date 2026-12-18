@@ -122,6 +122,15 @@ export function installFakeXR(): void {
         readonly handles = new Map<number, number>();
         nextHandle = 1;
 
+        /** The applied render state, as `XRSession.renderState` exposes it. */
+        get renderState(): {
+            baseLayer: FakeLayer | undefined;
+            depthNear: number;
+            depthFar: number;
+        } {
+            return { baseLayer: this.layer, depthNear: this.depthNear, depthFar: this.depthFar };
+        }
+
         updateRenderState(state: {
             baseLayer?: FakeLayer;
             depthNear?: number;

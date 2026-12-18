@@ -752,6 +752,10 @@ export class WebGL2Backend implements RenderBackend {
     #shadowsUnsupported = false;
     /** Whether the shadow map of the current pass was rendered (shadow variants sample it). */
     #shadowReady = false;
+    /** Whether the shadow map holds a complete render from an earlier pass (`reuseShadowMap` may keep it). */
+    #shadowMapValid = false;
+    /** `reuseShadowMap` of the current pass. */
+    #reuseShadowMap = false;
     readonly #shadowView = Matrix4.create();
     readonly #shadowProjection = Matrix4.create();
     readonly #shadowMatrix = Matrix4.create();
@@ -784,6 +788,8 @@ export class WebGL2Backend implements RenderBackend {
     public setLights(environment: LightingEnvironment): void {
         if (environment.version === this.#lightsVersion) return;
         this.#lightsVersion = environment.version;
+        // A changed light may move the shadow box: the next pass renders its own map
+        this.#shadowMapValid = false;
         const data = this.#lightData;
         data.fill(0);
         data.set(environment.ambient, 0);
@@ -837,6 +843,7 @@ export class WebGL2Backend implements RenderBackend {
         this.#shadowCenter.x = parameters.targetX;
         this.#shadowCenter.y = parameters.targetY;
         this.#shadowCenter.z = parameters.targetZ;
+        this.#reuseShadowMap = parameters.reuseShadowMap === true;
     }
 
     /** Values currently uploaded (or pending upload) to the `BrioPass` block (std140 layout). */
@@ -1166,7 +1173,12 @@ export class WebGL2Backend implements RenderBackend {
         const list = this.#list;
         list.sort();
 
-        if (this.#shadowLight >= 0) this.#renderShadowMap(gl);
+        if (this.#shadowLight >= 0) {
+            // Another view of the same camera this frame: same light box, same casters, same map
+            if (this.#reuseShadowMap && this.#shadowMapValid) this.#shadowReady = true;
+            else this.#renderShadowMap(gl);
+        }
+        this.#reuseShadowMap = false;
 
         this.#setBlend(false);
         this.#setDepthMask(true);
@@ -1315,6 +1327,7 @@ export class WebGL2Backend implements RenderBackend {
         this.#depthProgram = null;
         this.#errorProgram = null;
         this.#shadowReady = false;
+        this.#shadowMapValid = false;
         this.#shadowsUnsupported = false;
         this.#currentProgram = null;
         this.#currentVao = null;
@@ -1790,6 +1803,7 @@ export class WebGL2Backend implements RenderBackend {
      * target and snapped to whole texels in light space, so shadow edges do not shimmer when the camera moves.
      */
     #renderShadowMap(gl: WebGL2RenderingContext): void {
+        this.#shadowMapValid = false;
         let casters = 0;
         const list = this.#list;
         for (let i = 0; i < list.opaqueCount; i++) if (list.opaque[i].castsShadow) casters++;
@@ -1852,6 +1866,7 @@ export class WebGL2Backend implements RenderBackend {
         gl.viewport(this.#px, this.#glY, this.#pw, this.#ph);
         gl.scissor(this.#px, this.#glY, this.#pw, this.#ph);
         this.#shadowReady = true;
+        this.#shadowMapValid = true;
     }
 
     /** Creates (or resizes) the depth texture, framebuffer and depth program; `false` when unsupported. */

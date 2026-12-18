@@ -90,6 +90,36 @@ const intervals = new Float64Array(MAX_SAMPLES);
 const cpuFrame = new Float64Array(MAX_SAMPLES);
 const cpuRender = new Float64Array(MAX_SAMPLES);
 let samples = 0;
+// Long frames: every gap between two XR frames over LONG_FRAME_MS, with what happened in it, to tell a pause of
+// the engine from garbage collection and from a stall outside the page (browser, compositor, GPU)
+const LONG_FRAME_MS = 50;
+const MAX_LONG_FRAMES = 64;
+const longStart = new Float64Array(MAX_LONG_FRAMES);
+const longGap = new Float64Array(MAX_LONG_FRAMES);
+const longStep = new Float64Array(MAX_LONG_FRAMES);
+const longRender = new Float64Array(MAX_LONG_FRAMES);
+const longHeapBefore = new Float64Array(MAX_LONG_FRAMES);
+const longHeapAfter = new Float64Array(MAX_LONG_FRAMES);
+let longCount = 0;
+let longTotal = 0;
+let lastHeap = 0;
+/** Main-thread tasks over 50 ms reported by the browser (Chromium): start and duration, in page time. */
+const longTasks = [];
+try {
+    new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+            if (longTasks.length < 512) longTasks.push([entry.startTime, entry.duration]);
+        }
+    }).observe({ type: "longtask" });
+} catch {
+    // Browsers without the Long Tasks API: the report says so (mainThreadBusyMs stays null)
+}
+const hasLongTasks = PerformanceObserver.supportedEntryTypes?.includes("longtask") ?? false;
+/** JS heap in use, in MB (Chromium only, and coarse there: rounded and refreshed at intervals). */
+const heapMB = () => {
+    const memory = Reflect.get(performance, "memory");
+    return memory ? memory.usedJSHeapSize / 1048576 : 0;
+};
 let runStart = 0;
 let lastFrame = 0;
 let runSeconds = 0;
@@ -102,6 +132,10 @@ let xr;
 /** @type {Record<string, unknown>} */
 let session = {};
 let lastRun;
+/** The layer set at session start applies from the next frame: its facts are read on the first frame of the run. */
+let layerFactsPending = false;
+/** Milliseconds the next frame blocks for (`xrCheck.stall()`), to check the long-frame report. */
+let stallMs = 0;
 
 const profile = game.debugging.profile;
 profile.smoothing = 1;
@@ -111,15 +145,40 @@ game.update((_updater, dt) => {
     for (let i = 0; i < boxes.length; i++)
         boxes[i].transform.rotation.y = elapsed * (0.5 + (i % 7) * 0.1);
     if (!xr?.isPresenting) return;
+    if (layerFactsPending) readLayer();
     const now = performance.now();
+    const heap = heapMB();
     if (now - runStart > WARMUP_MS && lastFrame > 0 && samples < MAX_SAMPLES) {
-        intervals[samples] = now - lastFrame;
-        // The profiler holds the previous frame's step, which ended before this one started
-        cpuFrame[samples] = profile.section("frame");
-        cpuRender[samples] = profile.section("render");
+        const gap = now - lastFrame;
+        intervals[samples] = gap;
+        // The profiler holds the previous frame's step, which ended before this one started: it ran inside the gap
+        const step = profile.section("frame");
+        const render = profile.section("render");
+        cpuFrame[samples] = step;
+        cpuRender[samples] = render;
         samples++;
+        if (gap > LONG_FRAME_MS) {
+            longTotal++;
+            if (longCount < MAX_LONG_FRAMES) {
+                longStart[longCount] = lastFrame;
+                longGap[longCount] = gap;
+                longStep[longCount] = step;
+                longRender[longCount] = render;
+                longHeapBefore[longCount] = lastHeap;
+                longHeapAfter[longCount] = heap;
+                longCount++;
+            }
+        }
     }
     lastFrame = now;
+    lastHeap = heap;
+    if (stallMs > 0) {
+        const until = performance.now() + stallMs;
+        stallMs = 0;
+        while (performance.now() < until) {
+            // Blocks this step on purpose
+        }
+    }
     latestFrameRate = currentSession().frameRate;
     moveWithThumbsticks(dt);
     if (runSeconds > 0 && now - runStart > WARMUP_MS + runSeconds * 1000) void xr.exit();
@@ -222,10 +281,61 @@ function readSession() {
     };
 }
 
+/** Size, foveation and antialiasing of the session's layer, once the browser applied it. */
+function readLayer() {
+    const layer = currentSession().renderState?.baseLayer;
+    if (!layer) return;
+    layerFactsPending = false;
+    session.framebuffer = `${layer.framebufferWidth} x ${layer.framebufferHeight}`;
+    session.fixedFoveation = layer.fixedFoveation;
+    session.antialias = layer.antialias;
+}
+
 const percentile = (values, p) =>
     values[Math.min(values.length - 1, Math.floor(p * values.length))];
 const round = (value) =>
     value === undefined || Number.isNaN(value) ? value : Math.round(value * 100) / 100;
+
+/** Main-thread time inside [start, end] covered by the long tasks the browser reported. */
+function busyBetween(start, end) {
+    let busy = 0;
+    for (const [taskStart, duration] of longTasks) {
+        busy += Math.max(0, Math.min(end, taskStart + duration) - Math.max(start, taskStart));
+    }
+    return busy;
+}
+
+/**
+ * The long frames of the run. `stepMs` is the engine step that ran in the gap (update and render, CPU side);
+ * `mainThreadBusyMs` is how much of the gap the browser saw the main thread busy; a heap drop means a garbage
+ * collection finished in it. `hint` reads those three together.
+ */
+function longFrames() {
+    const list = [];
+    for (let i = 0; i < longCount; i++) {
+        const gap = longGap[i];
+        const busy = hasLongTasks ? busyBetween(longStart[i], longStart[i] + gap) : null;
+        const heapDrop = longHeapBefore[i] - longHeapAfter[i];
+        let hint;
+        if (longStep[i] > gap * 0.5) hint = "engine step (update or render) took most of the gap";
+        else if (heapDrop > 1) hint = "heap dropped: garbage collection likely";
+        else if (busy !== null && busy > gap * 0.5)
+            hint = "main thread busy outside the engine step";
+        else if (busy !== null)
+            hint = "main thread idle: stall outside the page (browser, compositor or GPU)";
+        else hint = "unknown (no Long Tasks API)";
+        list.push({
+            atS: round((longStart[i] - runStart) / 1000),
+            gapMs: round(gap),
+            stepMs: round(longStep[i]),
+            renderMs: round(longRender[i]),
+            heapMB: [round(longHeapBefore[i]), round(longHeapAfter[i])],
+            mainThreadBusyMs: busy === null ? null : round(busy),
+            hint,
+        });
+    }
+    return list;
+}
 
 /** Summary of the samples of a run. */
 function summarize(settings) {
@@ -250,6 +360,7 @@ function summarize(settings) {
             max: round(iv[iv.length - 1]),
         },
         lateFrames: `${late} (${round((late / Math.max(1, samples)) * 100)}% over 1.5x the median)`,
+        longFrames: { over: `${LONG_FRAME_MS} ms`, count: longTotal, frames: longFrames() },
         cpuStepMs: { p50: round(percentile(cpu, 0.5)), p95: round(percentile(cpu, 0.95)) },
         cpuRenderMs: { p50: round(percentile(render, 0.5)), p95: round(percentile(render, 0.95)) },
         gpuMs: round(profile.gpu),
@@ -300,16 +411,24 @@ enterButton.addEventListener("click", () => {
     xr = new BrioXR(game, camera, { framebufferScaleFactor: settings.scale });
     xr.onSessionStart(() => {
         samples = 0;
+        longCount = 0;
+        longTotal = 0;
+        longTasks.length = 0;
         lastFrame = 0;
         runStart = performance.now();
         profile.enabled = true;
         const current = currentSession();
+        session = readSession();
+        layerFactsPending = session.framebuffer === undefined;
         if (settings.rate !== "default" && current.updateTargetFrameRate) {
+            // While the change is pending the session reports a frame rate of 0: record the rate once applied
             current
                 .updateTargetFrameRate(Number(settings.rate))
+                .then(() => {
+                    session.frameRate = currentSession().frameRate;
+                })
                 .catch((error) => errors.push(`frame rate: ${error}`));
         }
-        session = readSession();
         enterButton.textContent = "Exit VR";
         status.textContent = "In VR.";
     });
@@ -333,7 +452,16 @@ enterButton.addEventListener("click", () => {
 
 window.brioGame = game;
 // For the smoke test and for checks from the console
-window.xrCheck = { setBoxCount, sun, camera, boxes };
+window.xrCheck = {
+    setBoxCount,
+    sun,
+    camera,
+    boxes,
+    /** Blocks the next frame's step for `ms`: it should show in the report as a long frame of the engine step. */
+    stall: (ms) => {
+        stallMs = ms;
+    },
+};
 await game.ready();
 report.engine = await fetch("/engine/version.json")
     .then((response) => response.json())

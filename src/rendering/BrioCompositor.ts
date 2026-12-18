@@ -219,6 +219,7 @@ export class BrioCompositor {
         fogNear: 10,
         fogFar: 50,
         fogDensity: 0.04,
+        reuseShadowMap: false,
     };
     /** Canvas pixels per logical pixel of the frame being rendered. */
     #pixelRatio: number = 1;
@@ -658,7 +659,7 @@ export class BrioCompositor {
                     const aspect = (viewport.width * width) / pixelH;
                     if (Math.abs(camera.aspect - aspect) > 1e-6) camera.aspect = aspect;
                 }
-                this.#render3DPass(ctx, source, backend, camera, viewport);
+                this.#render3DPass(ctx, source, backend, camera, viewport, false);
                 continue;
             }
             // One pass per external view (the eyes of a headset), each with its own matrices and viewport
@@ -666,7 +667,9 @@ export class BrioCompositor {
                 for (let v = 0; v < views.length; v++) {
                     const view = views[v];
                     camera.useView(view);
-                    this.#render3DPass(ctx, source, backend, camera, view.viewport);
+                    // The eyes share the camera target, so the light box, its casters and the shadow map are the
+                    // same for every view: only the first renders the map
+                    this.#render3DPass(ctx, source, backend, camera, view.viewport, v > 0);
                 }
             } finally {
                 camera.useView(undefined);
@@ -684,13 +687,19 @@ export class BrioCompositor {
         backend: RenderBackend,
         camera: BrioCamera3D,
         viewport: ViewportRect,
+        reuseShadowMap: boolean,
     ): void {
         this.#stats.passes3D++;
         backend.beginFrame(viewport, camera.clearColor);
-        if (backend.setPassParameters) backend.setPassParameters(this.#passParameters(camera));
+        const reuse = reuseShadowMap && backend.setPassParameters !== undefined;
+        if (backend.setPassParameters) {
+            const parameters = this.#passParameters(camera);
+            parameters.reuseShadowMap = reuse;
+            backend.setPassParameters(parameters);
+        }
         const viewProj = camera.viewProjectionMatrix;
         this.#boundsCount = 0;
-        this.#prepareShadowCulling(backend, camera);
+        this.#prepareShadowCulling(backend, camera, reuse);
         for (let i = 0; i < source.objects3D.length; i++) {
             const obj = source.objects3D[i];
             if (!obj.parent) this.#renderObject3D(backend, obj, viewProj, camera);
@@ -843,9 +852,11 @@ export class BrioCompositor {
      * target, `distance` deep along the light. Its center snaps to whole texels in light space, and receivers sample
      * a 3x3 kernel, so the reach gets a margin of two texels.
      */
-    #prepareShadowCulling(backend: RenderBackend, camera: BrioCamera3D): void {
+    #prepareShadowCulling(backend: RenderBackend, camera: BrioCamera3D, reuse: boolean): void {
         const environment = this.#lightEnvironment;
+        // A pass that reuses the previous view's shadow map needs no shadow-only casters
         this.#shadowCulling =
+            !reuse &&
             backend.renderShadowCaster3D !== undefined &&
             environment.shadowLight >= 0 &&
             this.#debug?.wireframe3D !== true;

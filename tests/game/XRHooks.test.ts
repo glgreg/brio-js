@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { BrioGame, type BrioFrameDriver } from "../../src/game/BrioGame";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
+import { BrioLight } from "../../src/objects/BrioLight";
 import { BrioCamera3D, type BrioCameraView } from "../../src/cameras/BrioCamera3D";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioRenderer } from "../../src/rendering/BrioRenderer";
@@ -240,6 +241,64 @@ describe("BrioCamera3D.views", () => {
         game.renderFrame();
         expect(passes).toHaveLength(1);
         expect(must(passes[0]).viewProj).toEqual(before);
+    });
+
+    it("renders the shadow map in the first view only and reuses it in the others", async () => {
+        const reuse: boolean[] = [];
+        const shadowCasterPass: number[] = [];
+        const backend = fake<RenderBackend>({
+            backendType: "webgl2",
+            init: vi.fn(async () => true),
+            beginFrame: vi.fn(),
+            setLights: vi.fn(),
+            setPassParameters: vi.fn((p: Readonly<RenderPassParameters>) => {
+                reuse.push(p.reuseShadowMap === true);
+            }),
+            renderMesh3D: vi.fn(),
+            renderShadowCaster3D: vi.fn(() => {
+                shadowCasterPass.push(reuse.length);
+            }),
+            endFrame: vi.fn(),
+            dispose: vi.fn(),
+        });
+        vi.spyOn(BrioRenderer, "initBackend").mockResolvedValue(backend);
+        const game = new BrioGame({
+            width: 200,
+            height: 100,
+            container: document.createElement("div"),
+            dimension: "3d",
+        });
+        const camera = new BrioCamera3D("cam", {
+            position: { x: 0, y: 1.6, z: 4 },
+            target: { x: 0, y: 1.6, z: 0 },
+        });
+        game.preload(() => [BrioMesh.createBox("box")]).load(() => {
+            const seen = new BrioObject3D("seen", "box", "");
+            seen.transform.position = { x: 0, y: 1.6, z: -3 };
+            // Behind both eyes, inside the light box: a shadow-only caster
+            const behind = new BrioObject3D("behind", "box", "");
+            behind.transform.position = { x: 0, y: 1.6, z: 3 };
+            const sun = new BrioLight("sun", "directional", { castShadow: true });
+            return [camera, sun, seen, behind];
+        });
+        await game.ready();
+        camera.views.push(
+            eyeView(-0.032, { x: 0, y: 0, width: 0.5, height: 1 }),
+            eyeView(0.032, { x: 0.5, y: 0, width: 0.5, height: 1 }),
+        );
+        game.renderFrame();
+
+        expect(reuse).toEqual([false, true]);
+        // Only the first eye queues the casters it cannot see; the second keeps that eye's map
+        expect(shadowCasterPass).toEqual([1]);
+        expect(game.renderStats.objects3DShadowOnly).toBe(1);
+
+        // A camera without views renders its own map every frame
+        camera.views.length = 0;
+        reuse.length = 0;
+        game.renderFrame();
+        game.renderFrame();
+        expect(reuse).toEqual([false, false]);
     });
 
     it("leaves the aspect ratio of the camera alone while views are set", async () => {
