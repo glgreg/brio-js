@@ -166,7 +166,7 @@ P1, M. Depends on F-02. Design: WP-02 (benchmark part) and WP-52.
 
 Why: every budget in these documents is a proposal until this exists. Accept: a CI job stores the JSON; the budgets in the render study, section 6, are replaced by measured numbers.
 
-Done on 2026-12-08: `npm run bench` (`benchmarks/run.mjs`) measures three scenes and the bundle size per preset, the CI job `benchmark` stores the JSON as an artifact, and the render study, section 6, holds the first measured baseline. The skinned and post-processed scenes are declared and report `pending` until A-03 and R-06 exist; the three.js comparison is not done.
+Done on 2026-12-08: `npm run bench` (`benchmarks/run.mjs`) measures three scenes and the bundle size per preset, the CI job `benchmark` stores the JSON as an artifact, and the render study, section 6, holds the first measured baseline. The skinned and post-processed scenes are declared and report `pending` until A-03 and R-06 exist; the three.js comparison is not done. Since 2026-12-18 `benchmarks/site` complements it: real-asset scenes measured in the browser with JSON reports, and a guide to rebuild each scene in other engines from the same asset packs.
 
 #### F-04 ECS groundwork `[x]`
 
@@ -201,6 +201,7 @@ P1, L. Depends on F-02. Design: WP-11. Stones: `rendering`, `scenes`, `game`.
 - Render targets with color, depth and multiple color attachments. They are needed by R-06, R-07, Q-01, Q-04, T-01 and the minimap camera.
 - Frame and pass data in one UBO, uploaded once per pass (D-10). One composite to the visible canvas per frame where the 2D order allows it (D-09).
 - `Canvas2DBackend` implements the same contract and reports its capabilities.
+- `capabilities` includes a documented way to wait for the GPU (for example `backend.finish()`), so tools that time frames without vsync stop reading the backend's GL context directly. Found by the benchmark site (2026-12-18), which syncs through `game.renderBackend.context` because `game.canvas` is the 2D canvas.
 
 Slices: (1) list and keys behind the old contract; (2) new contract on WebGL2; (3) render targets; (4) Canvas2D.
 
@@ -245,6 +246,7 @@ Remaining from the sprint, section S3, plus what this study adds:
 - Built-in materials rewritten on the same hooks, so `material.inject()` works.
 - `light()` hook; custom varyings; custom vertex attributes; `defines`; render state on the material; includes with `<brio/...>`; parameter discovery and annotations; `parameter()` handles; `shader.onCompile`; global parameters; per-object parameters.
 - **New: a clip-space hook** (`void clip(inout vec4 position)`) that runs after projection, and the built-ins `RESOLUTION` (render target size in pixels) and `VIEWPORT`. Needed by vertex snapping (render study section 7).
+- **New: texture access in hooks**: the material texture and its size as built-ins, and texture parameters on `BrioShader`, so a hook can sample with its own filter (three-point filtering, render study section 7).
 - **New: named shader variants.** GLSL and WGSL are separate languages and are never mixed or translated in core (ADR 0001, update of 2026-11-16). Inline: `new BrioShader(name, { glsl: { fragment, vertex }, wgsl: { fragment, vertex } })`; files: a `.wgsl` file next to the `.glsl` one. The existing top-level `fragment` and `vertex` options keep meaning GLSL. The WGSL variant is stored and checked for presence only, until G-04 uses it. Add "Shader Variant" to `GLOSSARY.md`.
 - Parallel compile with `KHR_parallel_shader_compile`, deferred status checks, `game.compileShaders()` warm-up with progress, a visible error material, program reference counting.
 
@@ -372,7 +374,7 @@ Accept: 64 lights in a scene with no new program; a test that an object lit by n
 P1, S. Depends on R-04, R-06, Q-01. Tier: opt-in module plus recipe. Design: render study section 7.
 
 - `shading: "vertex"`: lights evaluated per vertex.
-- `<brio/retro>` include: `brio_snap(position, gridSize)` for the clip hook and `brio_affine` helpers for texture coordinates.
+- `<brio/retro>` include: `brio_snap(position, gridSize)` for the clip hook, `brio_affine` helpers for texture coordinates and `brio_threePoint` texture filtering (uses the texture access of R-04).
 - Effects `BrioDither` (ordered pattern, color depth) and `BrioPixelate`.
 - `examples/3d-retro-room`: original low-polygon content, readable code.
 
@@ -514,6 +516,13 @@ P1, M. Depends on T-01. Design: WP-36, WP-37 and WP-38 remainders.
 - Tile maps: flipped and rotated tiles, animated tiles, several tilesets.
 
 Accept: goldens on GPU and Canvas2D.
+
+Recorded on 2026-12-18 from the benchmark site review, scope to confirm before this package starts (rows added to section 3.3 of the study):
+
+- Affine and perspective layers through a `canvas` fragment shader (floors and maps seen at an angle, rotating and zooming backgrounds).
+- Per-scanline parameter tables readable in `canvas` shaders (raster effects).
+- Palette-indexed sprites with palette swaps and color cycling.
+- Sprite scaling with nearest sampling that matches Canvas2D `"pixelated"` on the GPU path (T-01).
 
 #### T-03 Particles `[ ]`
 
