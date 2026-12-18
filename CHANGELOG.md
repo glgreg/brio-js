@@ -26,6 +26,12 @@ While the major version is `0`, minor releases may include breaking changes.
   pose and session events. Tested with a fake session and an emulated WebXR runtime in Playwright; not yet measured
   on a headset.
 
+### Changed
+
+- A camera with `views` (the eyes of a headset) renders the directional shadow map once per frame instead of once
+  per view: later views reuse the first view's map through the new optional `RenderPassParameters.reuseShadowMap`.
+  The image is unchanged and a stereo frame does half the shadow work.
+
 ### Fixed
 
 - `BrioInputMap.isPressed()` no longer drops a second press that lands before the next frame. When an action was

@@ -43,6 +43,12 @@ export interface RenderPassParameters {
     fogFar: number;
     /** Density of exponential fog, per world unit (`BrioFog.density`, defaults to `0.04`). */
     fogDensity: number;
+    /**
+     * Whether this pass may reuse the shadow map of the previous pass: set by the compositor for the second and
+     * later views of one camera in a frame (the eyes of a headset), which share the light box and the casters.
+     * A backend without a valid map from the previous pass renders one as usual.
+     */
+    reuseShadowMap?: boolean;
 }
 
 /**

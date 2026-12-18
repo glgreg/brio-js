@@ -162,6 +162,53 @@ describe("directional shadows", () => {
         expect(fake.count("drawElements")).toBe(1);
     });
 
+    it("reuses the previous pass's shadow map when the pass allows it", async () => {
+        const sun = new BrioLight("sun", "directional", { castShadow: true });
+        const backend = await backendWith([sun]);
+        const vp = Matrix4.perspective(Matrix4.create(), 1, 4 / 3, 0.1, 100);
+        const world = Matrix4.create();
+        const crate = BrioMesh.createBox("crate");
+        const ground = BrioMesh.createPlane("ground", 10, 10);
+        const pass = (reuseShadowMap: boolean, casters: boolean): void => {
+            backend.beginFrame(FULL, "#000000");
+            backend.setPassParameters({ ...PASS, reuseShadowMap });
+            if (casters) backend.renderMesh3D(crate, new BrioMaterial("m"), world, vp);
+            backend.renderMesh3D(ground, new BrioMaterial("g"), world, vp, 1, SHADOW_RECEIVE);
+            backend.endFrame();
+        };
+        const shadowPrograms = (): number =>
+            fake
+                .callsOf("uniformMatrix4fv")
+                .filter((args) => (args[0] as { uniform: string }).uniform === "uLightViewProj")
+                .length;
+
+        // Left eye renders the map (1 depth draw + 2 color draws), right eye only draws color, still shadowed
+        pass(false, true);
+        pass(true, true);
+        expect(fake.count("drawElements")).toBe(5);
+        expect(shadowPrograms()).toBe(1);
+        const fragments = fake.callsOf("shaderSource").map((a) => String(a[1]));
+        expect(fragments.some((src) => src.includes("#define USE_SHADOW"))).toBe(true);
+
+        // A pass without reuse renders its own map
+        fake.clear();
+        pass(false, true);
+        expect(shadowPrograms()).toBe(1);
+
+        // A changed light invalidates the map: the next pass renders one even when reuse is allowed
+        fake.clear();
+        sun.direction.x = 0.5;
+        backend.setLights(buildLightingEnvironment([sun], createLightingEnvironment()));
+        pass(true, true);
+        expect(shadowPrograms()).toBe(1);
+
+        // A pass that rendered no map (no casters) leaves nothing to reuse
+        fake.clear();
+        pass(false, false);
+        pass(true, true);
+        expect(shadowPrograms()).toBe(1);
+    });
+
     it("exposes shadow flags on objects and settings on lights", () => {
         const crate = new BrioObject3D("crate", "box");
         expect(crate.castShadow).toBe(true);
