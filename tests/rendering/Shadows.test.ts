@@ -122,6 +122,46 @@ describe("directional shadows", () => {
         expect(fake.count("drawElements")).toBe(2);
     });
 
+    it("draws shadow-only casters into the shadow map and not into the pass", async () => {
+        const vp = Matrix4.perspective(Matrix4.create(), 1, 4 / 3, 0.1, 100);
+        const world = Matrix4.create();
+        const frame = (backend: WebGL2Backend): void => {
+            backend.beginFrame(FULL, "#000000");
+            backend.setPassParameters(PASS);
+            backend.renderShadowCaster3D(BrioMesh.createBox("aside"), new BrioMaterial("m"), world);
+            backend.renderShadowCaster3D(
+                BrioMesh.createBox("wire"),
+                new BrioMaterial("w", { wireframe: true }),
+                world,
+            );
+            backend.renderMesh3D(
+                BrioMesh.createPlane("ground", 10, 10),
+                new BrioMaterial("g"),
+                world,
+                vp,
+                1,
+                SHADOW_RECEIVE,
+            );
+            backend.endFrame();
+        };
+
+        const shadowed = await backendWith([
+            new BrioLight("sun", "directional", { castShadow: true }),
+        ]);
+        frame(shadowed);
+        // One depth draw for the shadow-only caster (the wireframe never casts), one color draw for the ground
+        expect(fake.count("createFramebuffer")).toBe(1);
+        expect(fake.count("drawElements")).toBe(2);
+        const fragments = fake.callsOf("shaderSource").map((a) => String(a[1]));
+        expect(fragments.some((src) => src.includes("#define USE_SHADOW"))).toBe(true);
+
+        // Without a shadow light the caster is ignored and only the ground is drawn
+        const plain = await backendWith([new BrioLight("sun", "directional")]);
+        frame(plain);
+        expect(fake.count("createFramebuffer")).toBe(0);
+        expect(fake.count("drawElements")).toBe(1);
+    });
+
     it("exposes shadow flags on objects and settings on lights", () => {
         const crate = new BrioObject3D("crate", "box");
         expect(crate.castShadow).toBe(true);

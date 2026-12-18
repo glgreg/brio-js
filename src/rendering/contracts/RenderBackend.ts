@@ -117,6 +117,18 @@ export interface RenderBackend {
     ): void;
 
     /**
+     * Optional: queues a mesh for the shadow map of the pass only. The mesh is not drawn, but it still casts into
+     * the visible part of the scene. The compositor calls this for `castShadow` objects that frustum culling
+     * dropped but that lie inside the shadow light's box, so a shadow does not vanish when its caster leaves the
+     * view. Backends without shadows omit it.
+     *
+     * @param mesh 3D geometry buffers
+     * @param material Surface of the mesh (wireframe materials do not cast)
+     * @param worldMatrix Object 4x4 local-to-world matrix
+     */
+    renderShadowCaster3D?(mesh: BrioMesh, material: BrioMaterial, worldMatrix: Mat4): void;
+
+    /**
      * Finalizes the current frame pass and flushes pending draw calls.
      */
     endFrame(): void;
