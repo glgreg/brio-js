@@ -548,6 +548,8 @@ interface DrawItem extends RenderItem {
     opacity: number;
     /** Whether the item is drawn into the shadow map. */
     castsShadow: boolean;
+    /** Whether the item only casts (queued by `renderShadowCaster3D()`): the color passes skip it. */
+    shadowOnly: boolean;
     /** Custom hooks of the material (loaded `BrioShader`), if any. */
     shader: BrioShader | undefined;
 }
@@ -612,6 +614,7 @@ function createDrawItem(): DrawItem {
         materialId: 0,
         opacity: 1,
         castsShadow: false,
+        shadowOnly: false,
         shader: undefined,
     };
 }
@@ -1094,6 +1097,7 @@ export class WebGL2Backend implements RenderBackend {
         item.depth = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
         item.opacity = opacity;
         item.castsShadow = (shadowFlags & SHADOW_CAST) !== 0;
+        item.shadowOnly = false;
         const shader = material.shader;
         item.shader =
             typeof shader === "object" && shader.isLoaded && (shader.fragment || shader.vertex)
@@ -1110,6 +1114,33 @@ export class WebGL2Backend implements RenderBackend {
         item.stateKey = packStateKey(item.features, item.materialId);
 
         this.#list.push(item, material.opacity * opacity < 1);
+    }
+
+    /**
+     * Queues `mesh` for the shadow map of the pass only (see `RenderBackend.renderShadowCaster3D`). Ignored while
+     * no directional light casts shadows.
+     *
+     * @param mesh Geometry drawn into the shadow map
+     * @param material Surface of the mesh (wireframe materials do not cast)
+     * @param worldMatrix Object 4x4 world matrix
+     */
+    public renderShadowCaster3D(mesh: BrioMesh, material: BrioMaterial, worldMatrix: Mat4): void {
+        if (!this.#gl || this.#contextLost || mesh.indices.length === 0) return;
+        if (this.#shadowLight < 0 || material.wireframe) return;
+        const item = this.#list.next();
+        item.mesh = mesh;
+        item.material = material;
+        item.world.set(worldMatrix);
+        item.viewProjVersion = -1;
+        item.features = 0;
+        item.materialId = 0;
+        item.depth = 0;
+        item.opacity = 1;
+        item.castsShadow = true;
+        item.shadowOnly = true;
+        item.shader = undefined;
+        item.stateKey = 0;
+        this.#list.push(item, false);
     }
 
     /**
@@ -1140,7 +1171,10 @@ export class WebGL2Backend implements RenderBackend {
         this.#setBlend(false);
         this.#setDepthMask(true);
         const opaque = list.opaque;
-        for (let i = 0; i < list.opaqueCount; i++) this.#draw(gl, opaque[i]);
+        for (let i = 0; i < list.opaqueCount; i++) {
+            const item = opaque[i];
+            if (!item.shadowOnly) this.#draw(gl, item);
+        }
 
         if (list.transparentCount > 0) {
             this.#setBlend(true);

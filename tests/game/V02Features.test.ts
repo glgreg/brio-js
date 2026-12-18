@@ -3,6 +3,7 @@ import { BrioGame, LoadProgress } from "../../src/game/BrioGame";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { BrioText } from "../../src/objects/BrioText";
+import { BrioLight } from "../../src/objects/BrioLight";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioMaterial } from "../../src/assets/BrioMaterial";
 import { BrioTileMap } from "../../src/assets/BrioTileMap";
@@ -11,6 +12,7 @@ import { BrioCamera3D } from "../../src/cameras/BrioCamera3D";
 import { BrioCollision } from "../../src/math/BrioCollision";
 import { BrioRenderer } from "../../src/rendering/BrioRenderer";
 import { RenderBackend } from "../../src/rendering/contracts/RenderBackend";
+import type { Mat4 } from "../../src/math/index";
 import { createRecordingContext } from "../helpers/recordingContext";
 import { fake, must } from "../helpers/fake";
 import { stubCanvasContext } from "../helpers/canvas";
@@ -313,6 +315,63 @@ describe("3D frustum culling", () => {
         expect(game.renderStats.objects3DDrawn).toBe(1);
         expect(game.renderStats.objects3DCulled).toBe(1);
         expect(backend.renderMesh3D).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps culled casters inside the shadow light's box in the shadow map", async () => {
+        const renderShadowCaster3D =
+            vi.fn<(mesh: BrioMesh, material: BrioMaterial, worldMatrix: Mat4) => void>();
+        const backend = fake<RenderBackend>({
+            backendType: "webgl2",
+            init: vi.fn(async () => true),
+            beginFrame: vi.fn(),
+            setLights: vi.fn(),
+            setPassParameters: vi.fn(),
+            renderMesh3D: vi.fn(),
+            renderShadowCaster3D,
+            endFrame: vi.fn(),
+            dispose: vi.fn(),
+        });
+        vi.spyOn(BrioRenderer, "initBackend").mockResolvedValue(backend);
+        const game = new BrioGame({
+            width: 100,
+            height: 100,
+            container: container(),
+            dimension: "3d",
+        });
+        game.preload(() => [BrioMesh.createBox("mesh_box")]).load(() => {
+            const sun = new BrioLight("sun", "directional", {
+                direction: { x: -1, y: -2, z: -1 },
+                castShadow: true,
+                shadow: { size: 15, distance: 60 },
+            });
+            const camera = new BrioCamera3D("cam", { position: { x: 0, y: 0, z: 10 } });
+            const visible = new BrioObject3D("visible", "mesh_box");
+            // Just past the edge of the view: its shadow can still fall inside it
+            const aside = new BrioObject3D("aside", "mesh_box");
+            aside.transform.position.x = 12;
+            const flat = new BrioObject3D("flat", "mesh_box");
+            flat.transform.position.x = -12;
+            flat.castShadow = false;
+            const far = new BrioObject3D("far", "mesh_box");
+            far.transform.position.x = 200;
+            return [sun, camera, visible, aside, flat, far];
+        });
+        await game.ready();
+        game.renderFrame();
+
+        expect(game.renderStats.objects3DDrawn).toBe(1);
+        expect(game.renderStats.objects3DCulled).toBe(3);
+        expect(game.renderStats.objects3DShadowOnly).toBe(1);
+        expect(renderShadowCaster3D).toHaveBeenCalledTimes(1);
+        const world = must(renderShadowCaster3D.mock.calls[0])[2];
+        expect(world[12]).toBe(12);
+
+        // Without a shadow-casting light, nothing is queued for a shadow map
+        must(game.lights.get("sun")).castShadow = false;
+        renderShadowCaster3D.mockClear();
+        game.renderFrame();
+        expect(renderShadowCaster3D).not.toHaveBeenCalled();
+        expect(game.renderStats.objects3DShadowOnly).toBe(0);
     });
 });
 

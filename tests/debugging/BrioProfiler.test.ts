@@ -100,6 +100,7 @@ describe("BrioProfiler", () => {
             tileChunksDrawn: 0,
             objects3DDrawn: 1500,
             objects3DCulled: 20,
+            objects3DShadowOnly: 0,
             drawCalls3D: 40,
             triangles3D: 123456,
         };

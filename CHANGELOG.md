@@ -34,6 +34,12 @@ While the major version is `0`, minor releases may include breaking changes.
   with scripted input, and made `e2e/visual-novel.spec.ts` fail about one run in four. Such a frame now reports
   `isPressed()` and `isUp()` together, like a tap shorter than one frame. Pressing a second binding while the action
   is held, or rolling from one binding to another, is still a single press.
+- Directional shadows no longer vanish when their caster leaves the view. Frustum culling dropped a mesh before the
+  shadow pass, so the shadow of an object just past the edge of the screen disappeared from the visible floor, and in
+  VR it flickered at the edges of each eye (seen on a Meta Quest 3S). The compositor now queues culled `castShadow`
+  meshes that lie inside the shadow light's box for the shadow map only, through the new optional
+  `RenderBackend.renderShadowCaster3D()` (implemented by `WebGL2Backend`). `renderStats.objects3DShadowOnly` counts
+  them.
 
 ## [0.3.0] - 2026-12-16
 
