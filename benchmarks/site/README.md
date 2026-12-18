@@ -99,7 +99,7 @@ Per scenario:
 | `pacing`           | `jitterMs` (mean absolute change between consecutive frames) and its p95, `stutters` (frames over twice the mean of their 16 neighbours and 8 ms slower), `hitches` (frames over 50 ms), `stability` (share within 20% of the median), `within16ms`, `within33ms` |
 | `cpu`              | Main-thread time per frame (`stepMs`) and the engine profiler's `updateMs` and `renderMs`                 |
 | `gpuMs`            | GPU time of the 3D pass (`EXT_disjoint_timer_query_webgl2`), `null` where the browser hides it            |
-| `rendering`        | Draw calls, triangles, objects drawn and culled (mean and max)                                            |
+| `rendering`        | Draw calls (3D GPU draws plus one per 2D object and tile chunk), triangles, objects drawn and culled      |
 | `counters`         | Scenario workload per frame, such as live CPU particles, GPU particles, lights, sprites                   |
 | `load`             | Build time, first frame, slowest warm-up frame (ms)                                                       |
 | `memory`           | JS heap at start, end and peak (Chromium only)                                                            |

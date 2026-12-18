@@ -379,7 +379,7 @@ async function runSuite(defs: ScenarioDefinition[]): Promise<void> {
                     bar.style.width = `${(p.progress * 100).toFixed(1)}%`;
                     fps.textContent = p.phase === "measuring" ? fmt.fps(p.fps) : "–";
                     frame.textContent = `${fmt.ms(p.frameMs)} ms frame`;
-                    extra.textContent = p.drawCalls ? `${fmt.int(p.drawCalls)} draws · ${fmt.compact(p.triangles)} tris` : `${fmt.ms(p.cpuMs)} ms CPU`;
+                    extra.textContent = p.drawCalls ? `${fmt.int(p.drawCalls)} draws${p.triangles ? ` · ${fmt.compact(p.triangles)} tris` : ""}` : `${fmt.ms(p.cpuMs)} ms CPU`;
                     sparkline(spark, p.recent, def.accent);
                 },
             });

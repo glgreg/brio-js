@@ -8,6 +8,14 @@
 import type { ScenarioDefinition, ScenarioInstance, ScenarioSettings } from "../scenarios/types";
 import { distribution, fpsSummary, pacingSummary, type Distribution, type FpsSummary, type PacingSummary } from "./stats";
 
+/**
+ * Draw calls of the frame: GPU draws of the 3D passes plus one Canvas2D draw per 2D object and tile chunk (the 2D path
+ * issues one `drawImage` per object, so it is counted as a draw call).
+ */
+function drawCallsOf(stats: { drawCalls3D: number; objectsDrawn: number; tileChunksDrawn: number }): number {
+    return stats.drawCalls3D + stats.objectsDrawn + stats.tileChunksDrawn;
+}
+
 export type LoopMode = "vsync" | "unlocked";
 
 export interface RunOptions {
@@ -236,7 +244,7 @@ export async function runScenario(def: ScenarioDefinition, options: RunOptions):
                 const gpu = profile.gpu;
                 gpuMs[i] = gpu === undefined ? NaN : gpu;
                 const stats = game.renderStats;
-                drawCalls[i] = stats.drawCalls3D;
+                drawCalls[i] = drawCallsOf(stats);
                 triangles[i] = stats.triangles3D;
                 drawn[i] = stats.objects3DDrawn + stats.objectsDrawn;
                 culled[i] = stats.objects3DCulled + stats.objectsCulled;
@@ -265,7 +273,7 @@ export async function runScenario(def: ScenarioDefinition, options: RunOptions):
                     fps: avg > 0 ? 1000 / avg : 0,
                     frameMs: last,
                     cpuMs: cost,
-                    drawCalls: stats.drawCalls3D,
+                    drawCalls: drawCallsOf(stats),
                     triangles: stats.triangles3D,
                     recent,
                 });
