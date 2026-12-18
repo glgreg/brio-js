@@ -191,6 +191,8 @@ export class BrioCompositor {
     readonly #meshBounds = new WeakMap<BrioMesh, MeshBounds>();
     /** World-space sphere center reused by the culling test. */
     readonly #cullCenter = { x: 0, y: 0, z: 0 };
+    /** World-space sphere radius of the culling test (a field: a returned double would be boxed per call). */
+    #cullRadius = 0;
     /** Whether culled casters of the current pass are tested against the shadow light's box. */
     #shadowCulling = false;
     /** Center of the shadow light's box in the current pass (the camera target, as the backend places it). */
@@ -873,8 +875,8 @@ export class BrioCompositor {
         const material = this.#materials.byId(obj.materialId) ?? this.#defaultMaterial;
         // Transparent and wireframe items never cast, as in the visible path
         if (material.wireframe || material.opacity * opacity < 1) return;
-        const radius = this.#worldSphere(mesh, world);
-        if (radius < 0) return;
+        if (!this.#worldSphere(mesh, world)) return;
+        const radius = this.#cullRadius;
         const c = this.#cullCenter;
         const center = this.#shadowCenter;
         const d = this.#lightEnvironment.shadowDirection;
@@ -891,22 +893,21 @@ export class BrioCompositor {
 
     /** Tests the world-space bounding sphere of `mesh` (placed by `world`) against the camera frustum. */
     #isMeshVisible(mesh: BrioMesh, world: Mat4, camera: BrioCamera3D): boolean {
-        const radius = this.#worldSphere(mesh, world);
-        if (radius < 0) return true;
-        return camera.isSphereInFrustum(this.#cullCenter, radius);
+        if (!this.#worldSphere(mesh, world)) return true;
+        return camera.isSphereInFrustum(this.#cullCenter, this.#cullRadius);
     }
 
     /**
-     * Writes the world-space center of the bounding sphere of `mesh` (placed by `world`) into `#cullCenter` and
-     * returns its radius (`-1` for meshes without vertices, which are never culled).
+     * Writes the world-space bounding sphere of `mesh` (placed by `world`) into `#cullCenter` and `#cullRadius`.
+     * Returns `false` for meshes without vertices, which are never culled.
      */
-    #worldSphere(mesh: BrioMesh, world: Mat4): number {
+    #worldSphere(mesh: BrioMesh, world: Mat4): boolean {
         let bounds = this.#meshBounds.get(mesh);
         if (!bounds) {
             bounds = BrioCompositor.#computeMeshBounds(mesh);
             this.#meshBounds.set(mesh, bounds);
         }
-        if (bounds.radius < 0) return -1;
+        if (bounds.radius < 0) return false;
         const c = this.#cullCenter;
         c.x = world[0] * bounds.x + world[4] * bounds.y + world[8] * bounds.z + world[12];
         c.y = world[1] * bounds.x + world[5] * bounds.y + world[9] * bounds.z + world[13];
@@ -915,7 +916,8 @@ export class BrioCompositor {
         const sx = world[0] * world[0] + world[1] * world[1] + world[2] * world[2];
         const sy = world[4] * world[4] + world[5] * world[5] + world[6] * world[6];
         const sz = world[8] * world[8] + world[9] * world[9] + world[10] * world[10];
-        return bounds.radius * Math.sqrt(Math.max(sx, sy, sz));
+        this.#cullRadius = bounds.radius * Math.sqrt(Math.max(sx, sy, sz));
+        return true;
     }
 
     /** Bounding sphere around the box center of `mesh` (`radius < 0` for meshes without vertices: never culled). */
