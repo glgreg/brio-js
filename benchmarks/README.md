@@ -4,6 +4,9 @@ Scripted scenes that measure the engine the same way on every run (package F-03 
 [`GAME_LIFECYCLE_PLAN.md`](../docs/plans/GAME_LIFECYCLE_PLAN.md)). A performance claim in a plan, a stone or a pull
 request cites a result file produced here.
 
+For measurements on a player's own machine, with complete scenes built from real assets, see the benchmark website
+in [`site/`](./site/README.md) (deployed at <https://bm.briojs.gregorium.com>).
+
 ## Running
 
 ```bash
