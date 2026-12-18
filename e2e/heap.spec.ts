@@ -18,13 +18,23 @@ const FIXED_BUDGET = 512;
  */
 const PER_OBJECT_BUDGET = 4;
 
-type Scenario = "sprites2d" | "collisions" | "text" | "tilemap" | "boxes3d" | "physics";
+type Scenario =
+    | "sprites2d"
+    | "collisions"
+    | "text"
+    | "tilemap"
+    | "boxes3d"
+    | "shadows3d"
+    | "physics";
 
 async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number): Promise<number> {
     await page.goto("/e2e/pages/blank.html");
     await page.evaluate(
         async ({ scenario, count }) => {
             const B = (await import("/dist/index.js" as string)) as typeof import("../src/index");
+            // Boxes with a shadow-casting sun, half of them outside the view: they still reach the shadow map
+            const shadows = scenario === "shadows3d";
+            const is3D = scenario === "boxes3d" || shadows;
             const svg = (w: number, h: number) =>
                 "data:image/svg+xml," +
                 encodeURIComponent(
@@ -37,13 +47,13 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                     document.getElementById("game"),
                     'document.getElementById("game")',
                 ),
-                dimension: scenario === "boxes3d" ? "3d" : "2d",
+                dimension: is3D ? "3d" : "2d",
                 pixelRatio: 1,
                 pauseWhenHidden: false,
             });
             const sheet = new B.BrioSpriteSheet("sht", svg(64, 16), 16, 16, 4, 1);
             game.preload(() =>
-                scenario === "boxes3d"
+                is3D
                     ? [B.BrioMesh.createBox("box"), new B.BrioMaterial("mat", { color: "#f80" })]
                     : [new B.BrioSprite("spr", svg(16, 16)), sheet],
             );
@@ -58,15 +68,21 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                 const ui = new B.BrioLayer({ name: "objects", order: 1, policy: "dynamic" });
                 out.push(ui);
                 for (let i = 0; i < count; i++) {
-                    if (scenario === "boxes3d") {
+                    if (is3D) {
                         if (i === 0) {
                             out.push(
                                 new B.BrioCamera3D("cam", { position: { x: 0, y: 5, z: 30 } }),
                             );
-                            out.push(new B.BrioLight("sun", "directional"));
+                            out.push(
+                                new B.BrioLight("sun", "directional", {
+                                    castShadow: shadows,
+                                    shadow: { size: 100, distance: 200 },
+                                }),
+                            );
                         }
                         const cube = new B.BrioObject3D(`b${i}`, "box", "mat");
-                        cube.transform.position.x = (i % 20) - 10;
+                        cube.transform.position.x =
+                            (i % 20) - 10 + (shadows && i % 2 === 0 ? 60 : 0);
                         cube.transform.position.z = -Math.floor(i / 20) * 2;
                         out.push(cube);
                         moving.push(cube);
@@ -175,7 +191,7 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                     const t = moving[i].transform;
                     // Keep one loop over both kinds: with a loop per kind, V8 stopped inlining the 3D rotation getter
                     // into this test code and its boxed return values counted as engine garbage (about 400 B per frame)
-                    if (scenario === "boxes3d") {
+                    if (is3D) {
                         if (typeof t.rotation !== "number") t.rotation.y += 0.01;
                     } else if (scenario !== "physics") t.position.x = (t.position.x + 1) % 600;
                 }
@@ -190,9 +206,13 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                     game.step(1 / 60);
                 }
             };
-            // The character body runs once per frame, not once per object, so the JIT reaches its optimizing tier
-            // (where its fractional numbers stop being boxed) later than the per-object paths: warm it up longer
-            window.__must(window.__run, "window.__run")(scenario === "physics" ? 2400 : 300);
+            // The character body and the shadow map setup (light matrices) run once per frame, not once per object,
+            // so the JIT reaches its optimizing tier (where their fractional numbers stop being boxed) later than the
+            // per-object paths: warm them up longer
+            window.__must(
+                window.__run,
+                "window.__run",
+            )(scenario === "physics" || shadows ? 2400 : 300);
         },
         { scenario, count },
     );
@@ -231,6 +251,7 @@ test.describe("game loop allocation budget", () => {
         ["text", 5, 100],
         ["tilemap", 2, 40],
         ["boxes3d", 5, 100],
+        ["shadows3d", 6, 100],
         ["physics", 10, 200],
     ] as [Scenario, number, number][]) {
         test(`${scenario}: engine garbage does not grow with the object count`, async ({

@@ -40,6 +40,9 @@ While the major version is `0`, minor releases may include breaking changes.
   meshes that lie inside the shadow light's box for the shadow map only, through the new optional
   `RenderBackend.renderShadowCaster3D()` (implemented by `WebGL2Backend`). `renderStats.objects3DShadowOnly` counts
   them.
+- The shadow pass no longer allocates per caster. `WebGL2Backend` looked up each mesh's GPU buffers through a method
+  that also held the upload closure, so V8 created a context on every call, about 10 bytes per caster per frame.
+  `e2e/heap.spec.ts` now covers a shadowed scene (`shadows3d`).
 
 ## [0.3.0] - 2026-12-16
 

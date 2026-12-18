@@ -1498,9 +1498,13 @@ export class WebGL2Backend implements RenderBackend {
     }
 
     #geometryFor(gl: WebGL2RenderingContext, mesh: BrioMesh): GpuGeometry {
-        let geometry = this.#geometries.get(mesh);
-        if (geometry) return geometry;
+        // The upload lives in its own method: its closure captures `gl`, which makes V8 allocate a context on every
+        // call of the function that holds it, cache hits included
+        return this.#geometries.get(mesh) ?? this.#uploadGeometry(gl, mesh);
+    }
 
+    /** Uploads the buffers and VAO of `mesh` and caches them (first draw of the mesh). */
+    #uploadGeometry(gl: WebGL2RenderingContext, mesh: BrioMesh): GpuGeometry {
         const vao = gl.createVertexArray();
         this.#ownedVaos.push(vao);
         this.#bindVao(gl, vao);
@@ -1525,7 +1529,7 @@ export class WebGL2Backend implements RenderBackend {
         buffers.push(indexBuffer);
         this.#ownedBuffers.push(...buffers);
 
-        geometry = {
+        const geometry: GpuGeometry = {
             vao,
             buffers,
             indexType: mesh.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT,
