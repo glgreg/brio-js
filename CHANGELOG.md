@@ -74,6 +74,15 @@ While the major version is `0`, minor releases may include breaking changes.
   matrices, mirrored instances last, tints, a version), the optional last argument of `RenderSubmission.add()`, and
   `RenderBackend.release()` also accepts instance data (`game.destroy()` frees the GPU copy of a set at once).
 - Benchmark scene `meshes-4k-instanced`: the cubes of `meshes-4k-static` as one `BrioInstancedMesh`.
+- `BrioStaticBatch` (R-08, third slice, decision DL-09): many copies of a template that never move on their own
+  (trees, rocks, fences), built from a `BrioObject3D` tree (such as `BrioModel.instantiate()` returns) or a mesh and
+  material, and a list of placements (`StaticPlacement`: a matrix, or position, Euler rotation or quaternion and
+  scale). The template's drawn nodes are grouped by mesh, material, shadow flags, opacity and depth into one
+  `BrioInstancedMesh` child each (`parts`), so the batch takes one ECS entity per group instead of one per node and
+  copy: 10,000 trees of a trunk and a crown take 3 entities, not 20,000. Copies cannot move one by one, be found by
+  name, carry bodies or colliders, or report collisions. The cost per entity of the default 4,096 is now documented
+  on `maxEntities`.
+- Benchmark scene `props-10k-static-batch`: 10,000 two-box trees as one `BrioStaticBatch`.
 
 ### Changed
 

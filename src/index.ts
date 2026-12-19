@@ -22,6 +22,7 @@ import { GLTFLoader } from "./assets/loaders/GLTFLoader";
 import { BrioObject2D as Object2D } from "./objects/BrioObject2D";
 import { BrioObject3D as Object3D } from "./objects/BrioObject3D";
 import { BrioInstancedMesh as InstancedMesh } from "./objects/BrioInstancedMesh";
+import { BrioStaticBatch as StaticBatch } from "./objects/BrioStaticBatch";
 import { BrioText as Text } from "./objects/BrioText";
 import { BrioTransform2D as Transform2D } from "./objects/BrioTransform2D";
 import { BrioTransform3D as Transform3D } from "./objects/BrioTransform3D";
@@ -356,6 +357,7 @@ export type {
     SpriteImage,
 } from "./rendering/contracts/RenderBackend";
 export type { SubmittedDraw, SubmittedInstances } from "./rendering/gpu/RenderSubmission";
+export type { StaticBatchSource, StaticPlacement } from "./objects/BrioStaticBatch";
 export type {
     BrioRenderTargetOptions,
     RenderTargetColorFormat,
@@ -418,6 +420,7 @@ export {
     Object2D as BrioObject2D,
     Object3D as BrioObject3D,
     InstancedMesh as BrioInstancedMesh,
+    StaticBatch as BrioStaticBatch,
     Text as BrioText,
     Transform2D as BrioTransform2D,
     Transform3D as BrioTransform3D,
@@ -527,6 +530,7 @@ const Brio = {
     Object2D,
     Object3D,
     InstancedMesh,
+    StaticBatch,
     Text,
     Transform2D,
     Transform3D,

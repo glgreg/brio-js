@@ -912,7 +912,7 @@ Target state. Update when reality differs. `game.renderBackend.capabilities` exp
 | Skinning | GPU | CPU, low-poly |
 | Morph targets | GPU | No |
 | Custom shaders | Yes | `fallback` material |
-| Instancing | Yes: automatic for runs of one mesh and material (R-08 slice 1); `BrioInstancedMesh` with per-instance tints (slice 2) | Expanded to single draws; tints not drawn |
+| Instancing | Yes: automatic for runs of one mesh and material (R-08 slice 1); `BrioInstancedMesh` with per-instance tints (slice 2); `BrioStaticBatch` of instanced parts (slice 3) | Expanded to single draws; tints not drawn |
 | DOM roots (`game.ui.mount`) | Above the canvas only; not in `captureFrame()`, post-processing, render targets or golden frames; host fonts; absent headless and in workers | Same |
 
 ## 8. New stones and glossary terms

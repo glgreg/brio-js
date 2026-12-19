@@ -317,7 +317,7 @@ P1, L. Depends on R-01. Design: WP-20.
 
 Accept: as in WP-20, and a static scene issues no shadow draw after its first frame.
 
-#### R-08 Instancing and static batches `[~]` (slice 1: `feat/r-08-instancing`; slice 2: `feat/r-08-instanced-mesh`)
+#### R-08 Instancing and static batches `[~]` (slice 1: `feat/r-08-instancing`; slice 2: `feat/r-08-instanced-mesh`; slice 3: `feat/r-08-static-batches`)
 
 P1, L. Depends on R-01, F-04. Design: WP-14, extended. Decision DL-09. Stones: `rendering`, `objects`, `ecs`.
 
@@ -333,13 +333,13 @@ game.rendering.autoInstancing = true; // default; threshold decided by benchmark
 
 - `drawElementsInstanced` with per-instance matrix and color attributes. Instances are culled in groups: the batch keeps a grid of cells with bounds, and only visible cells upload.
 - Automatic merging in the render list for ordinary objects that share mesh and material. Skinned meshes are excluded.
-- **Static batches** answer DL-09: props placed once (`scene.addStatic(model, transforms)`) live in instance buffers, not in ECS slots, so thousands of them do not consume the 4096 capacity. They cannot move, be parented or receive collision events; state this in the documentation.
+- **Static batches** answer DL-09: props placed once (`new BrioStaticBatch(name, template, placements)`) live in instance buffers, not in ECS slots, so thousands of them do not consume the 4096 capacity. They cannot move, be parented or receive collision events; state this in the documentation.
 - Canvas2D: instances are expanded to single draws.
 
 Engine: the mechanism and the grouping. Developer: deciding what is static. Accept: 10,000 instances of 20 meshes within the draw-call budget of F-03; `renderStats` reports instances and merged draws.
 
 Slices: (1) automatic merging in the WebGL2 render list, color passes and shadow map, `game.rendering.autoInstancing`,
-counters; (2) `BrioInstancedMesh` with per-instance color; (3) static batches (`scene.addStatic()`) outside the ECS;
+counters; (2) `BrioInstancedMesh` with per-instance color; (3) static batches (`BrioStaticBatch`) outside the ECS;
 (4) grid culling of instance groups, and the 10,000-instance acceptance scene.
 
 Done (slice 1, branch `feat/r-08-instancing`):
@@ -369,6 +369,24 @@ Done (slice 2, branch `feat/r-08-instanced-mesh`):
   dominates); on a 64x64 canvas, where rasterization is small, `renderFrame()` takes 9.2 to 9.7 ms with 4,000 objects
   (automatic instancing, 2 draws) and 8.4 to 8.5 ms with one instanced mesh (1 draw), and the scene uses 1 entity
   instead of 4,000.
+
+Done (slice 3, branch `feat/r-08-static-batches`):
+- `BrioStaticBatch extends BrioObject3D`: built from a `BrioObject3D` template tree or a mesh and material, and a list
+  of placements (matrix, or position, Euler rotation or quaternion, scale). The template's drawn nodes are grouped by
+  mesh, material, shadow flags, opacity and depth into one `BrioInstancedMesh` child each (`parts`), instance =
+  placement times the node's matrix relative to the root. One entity per group: 10,000 two-node trees take 3
+  entities instead of 20,000. A class rather than `scene.addStatic()`: it is added like any object, cloned with its
+  parts, and needs no new scene or game API.
+- DL-09 cost per slot, measured from the buffers: 162 bytes in 2D, 306 with 3D transforms, plus 8 per query index
+  (about 1.3 MB for 4096 in 3D), documented on `maxEntities` and in the `ecs` stone.
+- Fixed on the way: `BrioInstancedMesh` kept its last mesh bounds in a `Float32Array`, so bounds that float32 cannot
+  hold (most meshes) never matched and every frame rebuilt and re-uploaded the set. The slice 2 figures above were
+  taken with that bug; `meshes-4k-instanced` now measures 29.6 ms (p95 32.2) against 31 ms.
+- Browser test: 24 copies of a two-node template (rotation, uniform and non-uniform scale, mirrored copies, shadows)
+  as a batch and as 24 clones: identical pixels (`maxDiff` 0), the floor and 2 parts against 49 objects.
+- Measured (SwiftShader): on a 64x64 canvas, 10,000 two-box trees take 28.5 ms per `renderFrame()` as one batch
+  against 40 to 43 ms as 20,000 objects, and are built in about 6 ms against about 70 ms. New scene
+  `props-10k-static-batch`: about 84 ms at 1280x720, bound by CPU rasterization of 240,000 triangles.
 
 #### R-09 Level of detail `[ ]`
 

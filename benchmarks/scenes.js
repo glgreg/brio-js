@@ -149,6 +149,54 @@ export const SCENES = {
         },
     },
 
+    "props-10k-static-batch": {
+        description:
+            "10,000 two-box trees (trunk and crown) as one BrioStaticBatch: 3 entities instead of 20,000",
+        objects: 10_000,
+        async build(B) {
+            const count = this.objects;
+            // Far below the 20,000 entities the trees would take as objects
+            const game = createGame(B, "3d", 32);
+            game.preload(() => [
+                B.BrioMesh.createBox("mesh_trunk", 0.15, 0.6, 0.15),
+                B.BrioMesh.createBox("mesh_crown", 0.6, 0.5, 0.6),
+                new B.BrioMaterial("mat_trunk", { color: "#7a5a3a" }),
+                new B.BrioMaterial("mat_crown", { color: "#4f8a4a" }),
+            ]);
+            game.load(() => {
+                const tree = new B.BrioObject3D("tree", "mesh_trunk", "mat_trunk");
+                const crown = new B.BrioObject3D("tree/crown", "mesh_crown", "mat_crown");
+                crown.transform.position = { x: 0, y: 0.55, z: 0 };
+                tree.addChild(crown);
+                const side = Math.ceil(Math.sqrt(count));
+                const placements = [];
+                for (let i = 0; i < count; i++) {
+                    placements.push({
+                        position: {
+                            x: (i % side) * 0.9 - side * 0.45,
+                            y: 0.3,
+                            z: Math.floor(i / side) * 0.9 - side * 0.45,
+                        },
+                        rotation: { x: 0, y: (i * 0.7) % (Math.PI * 2), z: 0 },
+                        scale: 0.8 + (i % 5) * 0.1,
+                    });
+                }
+                return [
+                    new B.BrioCamera3D("cam", {
+                        position: { x: 0, y: 40, z: 60 },
+                        target: { x: 0, y: 0, z: 0 },
+                        aspect: WIDTH / HEIGHT,
+                        far: 400,
+                    }),
+                    new B.BrioLight("sun", "directional"),
+                    new B.BrioStaticBatch("forest", tree, placements),
+                ];
+            });
+            await game.ready();
+            return { game, tick() {} };
+        },
+    },
+
     "meshes-2k-20": {
         description:
             "2,000 rotating objects sharing 20 meshes and 20 materials (the instancing case of R-08)",

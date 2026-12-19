@@ -136,7 +136,11 @@ _Avoid_: Batching (for this mechanism, which merges draws of one mesh only), GPU
 
 **Instanced Mesh (`BrioInstancedMesh`)**:
 One 3D object that draws a mesh and material many times, each instance with its own transform relative to the object and an optional color tint, in one ECS entity. The GPU backend keeps the instances in a buffer uploaded when they change and draws them with one instanced call; the set is culled as a whole.
-_Avoid_: Instance (for the object itself; an instance is one copy it draws), Static Batch (props placed once outside the ECS, a later R-08 slice)
+_Avoid_: Instance (for the object itself; an instance is one copy it draws), Static Batch (for a single set)
+
+**Static Batch (`BrioStaticBatch`)**:
+Many copies of a template (an object tree, or a mesh and material) placed once and drawn without one object per copy: the template's drawn nodes are grouped into one Instanced Mesh each, children of the batch, so the batch takes one ECS entity per group whatever the number of copies. The copies cannot move one by one, carry bodies or report collisions; the batch as a whole can move, hide or fade.
+_Avoid_: Prefab (for the template), Merged Mesh (vertices are not merged; each group stays one instanced draw)
 
 **GPU 2D Renderer (`renderer2D`)**:
 The path that draws 2D sprites as instanced quads on a GPU backend instead of one `drawImage()` per sprite: the compositor opens a Sprite Run per camera viewport and the backend blends it over the 2D canvas. Text, tile maps, static layer caches and debug overlays stay on the 2D canvas, in layer order.
