@@ -17,6 +17,7 @@ import { BrioMaterial } from "../../src/assets/BrioMaterial";
 import { BrioGame } from "../../src/game/BrioGame";
 import { BrioCamera3D } from "../../src/cameras/BrioCamera3D";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
+import { BrioLight } from "../../src/objects/BrioLight";
 import { Matrix4 } from "../../src/math/index";
 import { BrioViewport, type ViewportRect } from "../../src/core/BrioViewport";
 import { PlatformAdapter } from "../../src/tools/PlatformAdapter";
@@ -86,6 +87,27 @@ describe("RenderSubmission", () => {
         expect(first.shadowFlags).toBe(SHADOW_RECEIVE);
         expect(submission.draws).toHaveLength(2);
     });
+
+    it("drops the references of every draw written since the last release", () => {
+        const submission = new RenderSubmission();
+        const mesh = BrioMesh.createBox("m");
+        const material = new BrioMaterial("mat");
+        const world = translation(1, 2, 3);
+        submission.add(mesh, material, world, 1, 0, false);
+        submission.add(mesh, material, world, 1, 0, false);
+        submission.reset();
+        submission.add(mesh, material, world, 1, 0, false);
+        submission.releaseReferences();
+        expect(submission.count).toBe(0);
+        for (const draw of submission.draws) {
+            expect(draw.mesh).not.toBe(mesh);
+            expect(draw.material).not.toBe(material);
+            expect(draw.world).not.toBe(world);
+        }
+        // The pool is kept
+        submission.add(mesh, material, world, 1, 0, false);
+        expect(submission.draws).toHaveLength(2);
+    });
 });
 
 describe("WebGL2Backend render contract v2", () => {
@@ -118,6 +140,7 @@ describe("WebGL2Backend render contract v2", () => {
             textures: true,
             depthBuffer: true,
             shadows: true,
+            shadowMapReuse: true,
             customShaders: true,
             gpuTimer: true,
         });
@@ -360,6 +383,26 @@ describe("legacy backend adapter", () => {
         expect(inner.releaseMesh).toHaveBeenCalledWith(mesh);
     });
 
+    it("reports shadow map reuse only when the wrapped backend receives the pass parameters", () => {
+        const withParameters = adaptRenderBackend(legacyBackend([]));
+        expect(withParameters.capabilities.shadowMapReuse).toBe(true);
+        const inner = legacyBackend([]);
+        delete inner.setPassParameters;
+        expect(adaptRenderBackend(inner).capabilities.shadowMapReuse).toBe(false);
+    });
+
+    it("forwards the first-contract members to the wrapped backend", () => {
+        const inner = legacyBackend([]);
+        const backend = adaptRenderBackend(inner);
+        expect(backend.drawCalls).toBe(7);
+        expect(backend.trianglesRendered).toBe(42);
+        const mesh = BrioMesh.createBox("m");
+        backend.releaseMesh?.(mesh);
+        expect(inner.releaseMesh).toHaveBeenCalledWith(mesh);
+        backend.endFrame?.();
+        expect(inner.endFrame).toHaveBeenCalledTimes(1);
+    });
+
     it("wraps a legacy backend registered with BrioRenderer", async () => {
         vi.spyOn(PlatformAdapter, "detectCapabilities").mockReturnValue({
             platform: "browser",
@@ -408,6 +451,7 @@ describe("compositor on render contract v2", () => {
                 textures: true,
                 depthBuffer: true,
                 shadows: false,
+                shadowMapReuse: false,
                 customShaders: true,
                 gpuTimer: false,
             },
@@ -460,5 +504,62 @@ describe("compositor on render contract v2", () => {
         expect(Array.from(passes[0].viewProjection)).toEqual(Array.from(left.viewProjectionMatrix));
         expect(game.renderStats.drawCalls3D).toBe(2);
         expect(game.renderStats.triangles3D).toBe(24);
+    });
+
+    it("submits shadow-only casters in every view when the backend cannot reuse the shadow map", async () => {
+        const casters: number[] = [];
+        let pass = 0;
+        const inner: LegacyRenderBackend = {
+            backendType: "webgl2",
+            init: vi.fn(async () => true),
+            setLights: vi.fn(),
+            beginFrame: vi.fn(() => {
+                pass++;
+            }),
+            renderMesh3D: vi.fn(),
+            renderShadowCaster3D: vi.fn(() => {
+                casters.push(pass);
+            }),
+            endFrame: vi.fn(),
+            dispose: vi.fn(),
+        };
+        vi.spyOn(BrioRenderer, "initBackend").mockResolvedValue(adaptRenderBackend(inner));
+        const game = new BrioGame({
+            width: 200,
+            height: 100,
+            container: document.createElement("div"),
+            dimension: "3d",
+        });
+        const camera = new BrioCamera3D("cam", {
+            position: { x: 0, y: 1.6, z: 4 },
+            target: { x: 0, y: 1.6, z: 0 },
+        });
+        game.preload(() => [BrioMesh.createBox("box")]).load(() => {
+            const seen = new BrioObject3D("seen", "box", "");
+            seen.transform.position = { x: 0, y: 1.6, z: -3 };
+            // Behind both eyes, inside the light box: a shadow-only caster
+            const behind = new BrioObject3D("behind", "box", "");
+            behind.transform.position = { x: 0, y: 1.6, z: 3 };
+            const sun = new BrioLight("sun", "directional", { castShadow: true });
+            return [camera, sun, seen, behind];
+        });
+        await game.ready();
+        const eye = (x: number, viewport: ViewportRect) => {
+            const viewMatrix = Matrix4.lookAt(
+                Matrix4.create(),
+                { x, y: 1.6, z: 0 },
+                { x, y: 1.6, z: -1 },
+                { x: 0, y: 1, z: 0 },
+            );
+            const projectionMatrix = Matrix4.perspective(Matrix4.create(), 1.6, 0.9, 0.1, 100);
+            return { viewMatrix, projectionMatrix, viewport };
+        };
+        camera.views.push(
+            eye(-0.032, { x: 0, y: 0, width: 0.5, height: 1 }),
+            eye(0.032, { x: 0.5, y: 0, width: 0.5, height: 1 }),
+        );
+        game.renderFrame();
+        // Without setPassParameters the backend never hears about reuse and renders its map in each view
+        expect(casters).toEqual([1, 2]);
     });
 });

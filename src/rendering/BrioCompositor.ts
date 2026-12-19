@@ -35,6 +35,9 @@ export interface AssetsById<T> {
 
 const NO_ASSETS: AssetsById<never> = { byId: () => undefined };
 
+/** View-projection held by the reused pass descriptor between frames, so it keeps no camera alive. */
+const NO_VIEW_PROJECTION: Mat4 = new Float32Array(16);
+
 /**
  * Renderable content consumed by `BrioCompositor` each frame: the layers, cameras, and 3D objects of
  * a `BrioGame` or of its active `BrioScene`, plus the `ECSWorld` whose dirty flags drive `"static"` layer caching.
@@ -231,7 +234,7 @@ export class BrioCompositor {
     readonly #pass: RenderPassDescriptor = {
         viewport: { x: 0, y: 0, width: 1, height: 1 },
         clearColor: undefined,
-        viewProjection: new Float32Array(16),
+        viewProjection: NO_VIEW_PROJECTION,
         parameters: this.#passParams,
     };
     /** Canvas pixels per logical pixel of the frame being rendered. */
@@ -692,6 +695,8 @@ export class BrioCompositor {
         // One composite for every pass of the source, so the 2D content of a later source draws above them
         backend.present();
         // Drops the references so removed objects are not kept alive
+        this.#submission.releaseReferences();
+        this.#pass.viewProjection = NO_VIEW_PROJECTION;
         this.#boundsQueue.fill(undefined, 0, this.#boundsCount);
         this.#boundsCount = 0;
     }
@@ -711,13 +716,15 @@ export class BrioCompositor {
         pass.viewport = viewport;
         pass.clearColor = camera.clearColor;
         pass.viewProjection = viewProj;
-        this.#passParameters(camera).reuseShadowMap = reuseShadowMap;
+        // Reuse only where the backend keeps the map: otherwise this view needs its own shadow-only casters
+        const reuse = reuseShadowMap && backend.capabilities.shadowMapReuse;
+        this.#passParameters(camera).reuseShadowMap = reuse;
         backend.beginPass(pass);
 
         const submission = this.#submission;
         submission.reset();
         this.#boundsCount = 0;
-        this.#prepareShadowCulling(backend, camera, reuseShadowMap);
+        this.#prepareShadowCulling(backend, camera, reuse);
         for (let i = 0; i < source.objects3D.length; i++) {
             const obj = source.objects3D[i];
             if (!obj.parent) this.#renderObject3D(obj, camera);

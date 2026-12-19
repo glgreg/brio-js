@@ -137,6 +137,7 @@ const CANVAS2D_CAPABILITIES: RenderCapabilities = Object.freeze({
     textures: false,
     depthBuffer: false,
     shadows: false,
+    shadowMapReuse: false,
     customShaders: false,
     gpuTimer: false,
 });

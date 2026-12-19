@@ -54,6 +54,7 @@ const WEBGL2_CAPABILITIES: RenderCapabilities = Object.freeze({
     textures: true,
     depthBuffer: true,
     shadows: true,
+    shadowMapReuse: true,
     customShaders: true,
     gpuTimer: true,
 });
@@ -1131,7 +1132,8 @@ export class WebGL2Backend implements RenderBackend {
      * @param resource Mesh or texture whose GPU buffers are released
      */
     public release(resource: BrioMesh | BrioTexture): void {
-        if (resource instanceof BrioMesh) this.releaseMesh(resource);
+        // Duck-typed, so a mesh from another copy of the module is still recognized: only meshes have indices
+        if ("indices" in resource) this.releaseMesh(resource);
         else this.releaseTexture(resource);
     }
 

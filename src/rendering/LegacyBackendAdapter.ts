@@ -1,3 +1,4 @@
+import type { BrioMaterial } from "../assets/BrioMaterial";
 import type { BrioMesh } from "../assets/BrioMesh";
 import type { BrioTexture } from "../assets/BrioTexture";
 import type { ViewportRect } from "../core/BrioViewport";
@@ -9,6 +10,7 @@ import type {
     RenderBackendType,
     RenderCapabilities,
     RenderPassDescriptor,
+    RenderPassParameters,
 } from "./contracts/RenderBackend";
 import type { RenderSubmission } from "./gpu/RenderSubmission";
 import type { LightingEnvironment } from "./lighting";
@@ -17,7 +19,8 @@ import type { LightingEnvironment } from "./lighting";
  * Drives a backend written against the first render contract (`beginFrame()` / `renderMesh3D()` / `endFrame()`)
  * through the v2 calls of the compositor. Each pass becomes one `beginFrame()`, one `setPassParameters()` (when
  * implemented), one `renderMesh3D()` per draw with the pass view-projection, and one `endFrame()`, which composites
- * the pass as before; `present()` does nothing.
+ * the pass as before; `present()` does nothing. The first-contract members are forwarded too, so code that still
+ * calls them on `game.renderBackend` reaches the wrapped backend.
  *
  * @internal Created by `adaptRenderBackend()`.
  */
@@ -34,6 +37,9 @@ class LegacyBackendAdapter implements RenderBackend {
             textures: false,
             depthBuffer: false,
             shadows: inner.renderShadowCaster3D !== undefined,
+            // The reuse flag reaches the backend only through setPassParameters()
+            shadowMapReuse:
+                inner.renderShadowCaster3D !== undefined && inner.setPassParameters !== undefined,
             customShaders: false,
             gpuTimer: inner.beginGpuTimer !== undefined,
         });
@@ -58,6 +64,16 @@ class LegacyBackendAdapter implements RenderBackend {
 
     public get gpuTime(): number | undefined {
         return this.#inner.gpuTime;
+    }
+
+    /** @deprecated Since 0.3: read `stats.drawCalls`. */
+    public get drawCalls(): number | undefined {
+        return this.#inner.drawCalls;
+    }
+
+    /** @deprecated Since 0.3: read `stats.triangles`. */
+    public get trianglesRendered(): number | undefined {
+        return this.#inner.trianglesRendered;
     }
 
     public init(surface: HTMLCanvasElement | OffscreenCanvas): Promise<boolean> {
@@ -105,6 +121,48 @@ class LegacyBackendAdapter implements RenderBackend {
     }
 
     public present(): void {}
+
+    /** @deprecated Since 0.3: use `beginPass()`. */
+    public beginFrame(viewport: ViewportRect, clearColor?: string): void {
+        this.#inner.beginFrame(viewport, clearColor);
+    }
+
+    /** @deprecated Since 0.3: `beginPass()` carries the pass parameters. */
+    public setPassParameters(parameters: Readonly<RenderPassParameters>): void {
+        this.#inner.setPassParameters?.(parameters);
+    }
+
+    /** @deprecated Since 0.3: use `submit()`. */
+    public renderMesh3D(
+        mesh: BrioMesh,
+        material: BrioMaterial,
+        worldMatrix: Mat4,
+        viewProjMatrix: Mat4,
+        opacity?: number,
+        shadowFlags?: number,
+    ): void {
+        this.#inner.renderMesh3D(mesh, material, worldMatrix, viewProjMatrix, opacity, shadowFlags);
+    }
+
+    /** @deprecated Since 0.3: submit the draw with `shadowOnly` set. */
+    public renderShadowCaster3D(mesh: BrioMesh, material: BrioMaterial, worldMatrix: Mat4): void {
+        this.#inner.renderShadowCaster3D?.(mesh, material, worldMatrix);
+    }
+
+    /** @deprecated Since 0.3: use `endPass()` and `present()`. */
+    public endFrame(): void {
+        this.#inner.endFrame();
+    }
+
+    /** @deprecated Since 0.3: use `release()`. */
+    public releaseMesh(mesh: BrioMesh): void {
+        this.#inner.releaseMesh?.(mesh);
+    }
+
+    /** @deprecated Since 0.3: use `release()`. */
+    public releaseTexture(texture: BrioTexture): void {
+        this.#inner.releaseTexture?.(texture);
+    }
 
     public release(resource: BrioMesh | BrioTexture): void {
         // Duck-typed: a mesh has index data, a texture does not

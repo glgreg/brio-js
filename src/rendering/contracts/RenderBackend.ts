@@ -65,6 +65,11 @@ export interface RenderCapabilities {
     readonly depthBuffer: boolean;
     /** Whether a directional light with `castShadow` renders a shadow map. */
     readonly shadows: boolean;
+    /**
+     * Whether a pass with `RenderPassParameters.reuseShadowMap` keeps the shadow map of the previous pass. When it
+     * does not, the compositor submits shadow-only casters in every pass.
+     */
+    readonly shadowMapReuse: boolean;
     /** Whether `BrioShader` hooks run. */
     readonly customShaders: boolean;
     /** Whether `beginGpuTimer()` / `gpuTime` can measure GPU time (may still be unavailable on a given device). */

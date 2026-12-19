@@ -1,5 +1,5 @@
-import type { BrioMaterial } from "../../assets/BrioMaterial";
-import type { BrioMesh } from "../../assets/BrioMesh";
+import { BrioMaterial } from "../../assets/BrioMaterial";
+import { BrioMesh } from "../../assets/BrioMesh";
 import type { Mat4 } from "../../math/mat4";
 
 /**
@@ -29,6 +29,8 @@ export interface SubmittedDraw {
 
 /** Placeholder written into pooled draws until a pass fills them. */
 const EMPTY_WORLD: Mat4 = new Float32Array(16);
+let emptyMesh: BrioMesh | undefined;
+let emptyMaterial: BrioMaterial | undefined;
 
 /**
  * The draws of one 3D pass in submission order, built by the compositor and read by `RenderBackend.submit()` (render
@@ -50,8 +52,13 @@ const EMPTY_WORLD: Mat4 = new Float32Array(16);
 export class RenderSubmission {
     readonly #draws: SubmittedDraw[] = [];
     #count: number = 0;
+    /** Pooled draws written since the last `releaseReferences()`. */
+    #used: number = 0;
 
-    /** Pooled draws; read the first `count`. Entries past `count` hold values (and references) of an earlier pass. */
+    /**
+     * Pooled draws; read the first `count`. Entries past `count` may hold values (and references) of an earlier pass
+     * until `releaseReferences()`.
+     */
     public get draws(): readonly SubmittedDraw[] {
         return this.#draws;
     }
@@ -63,6 +70,31 @@ export class RenderSubmission {
 
     /** Empties the submission for a new pass (pooled draws are kept for reuse). */
     public reset(): void {
+        this.#count = 0;
+    }
+
+    /**
+     * Empties the submission and replaces the mesh, material and matrix references of the pooled draws with
+     * placeholders, so objects removed from the scene are not kept alive by the pool. The compositor calls it after
+     * the last pass of each source; it touches only the draws written since the previous call.
+     */
+    public releaseReferences(): void {
+        const mesh = (emptyMesh ??= new BrioMesh(
+            "mesh_brio_submission_empty",
+            new Float32Array(0),
+            new Float32Array(0),
+            new Float32Array(0),
+            new Uint16Array(0),
+        ));
+        const material = (emptyMaterial ??= new BrioMaterial("mat_brio_submission_empty"));
+        const draws = this.#draws;
+        for (let i = 0; i < this.#used; i++) {
+            const draw = draws[i];
+            draw.mesh = mesh;
+            draw.material = material;
+            draw.world = EMPTY_WORLD;
+        }
+        this.#used = 0;
         this.#count = 0;
     }
 
@@ -103,5 +135,6 @@ export class RenderSubmission {
         draw.shadowFlags = shadowFlags;
         draw.shadowOnly = shadowOnly;
         this.#count++;
+        if (this.#count > this.#used) this.#used = this.#count;
     }
 }

@@ -27,7 +27,7 @@ While the major version is `0`, minor releases may include breaking changes.
   on a headset.
 - Render contract v2 (R-01, second slice): `RenderBackend.beginPass(pass)` (`RenderPassDescriptor`: viewport, clear
   color, view-projection, pass parameters), `submit(submission)`, `endPass()`, `present()`, `capabilities`
-  (`RenderCapabilities`), `stats` (`RenderBackendStats`) and `release(resource)`. `RenderSubmission` holds the draws
+  (`RenderCapabilities`, including `shadowMapReuse`), `stats` (`RenderBackendStats`) and `release(resource)`. `RenderSubmission` holds the draws
   of a pass (`SubmittedDraw`) in a pool, so a steady scene allocates nothing per frame. `WebGL2Backend` and
   `Canvas2DBackend` implement it.
 - Benchmark scene `meshes-1k-split4`: 1,000 cubes seen by four quarter-screen cameras.
@@ -41,7 +41,10 @@ While the major version is `0`, minor releases may include breaking changes.
   identical image; single-camera scenes are unchanged. **Breaking for code that implements `RenderBackend`**: the v2
   members are required by the type. A backend written against the first contract still runs: type it as
   `LegacyRenderBackend` (accepted by `BrioRenderer.registerBackend()`), and the engine drives it through an internal
-  adapter.
+  adapter. `BrioRenderer.createBackend()`, `initBackend()` and so `game.renderBackend` then return that adapter
+  instead of the registered object; it forwards the first-contract members. **Breaking for callers too**: `beginFrame`,
+  `renderMesh3D` and `endFrame` are now optional on `RenderBackend`, so code that calls them on a `RenderBackend`
+  value must handle `undefined` under `strictNullChecks` (or move to the v2 calls).
 
 - A camera with `views` (the eyes of a headset) renders the directional shadow map once per frame instead of once
   per view: later views reuse the first view's map through the new optional `RenderPassParameters.reuseShadowMap`.
