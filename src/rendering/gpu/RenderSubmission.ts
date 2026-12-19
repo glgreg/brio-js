@@ -3,6 +3,33 @@ import { BrioMesh } from "../../assets/BrioMesh";
 import type { Mat4 } from "../../math/mat4";
 
 /**
+ * Floats per instance in `SubmittedInstances.data`: the world matrix (16, column-major), then the normal matrix (9,
+ * the inverse-transpose of its upper 3x3, column-major).
+ */
+export const INSTANCE_FLOATS = 25;
+
+/**
+ * The instances of one draw (a `BrioInstancedMesh`, package R-08): one world-space transform per instance, computed
+ * once on the CPU when the instances or the object move, so every backend reads the same data. Instances whose
+ * transform mirrors (negative determinant, so their faces wind clockwise) come last, from `mirroredStart`.
+ */
+export interface SubmittedInstances {
+    /** `INSTANCE_FLOATS` floats per instance (world matrix, then normal matrix), in world space; read `count`. */
+    readonly data: Float32Array;
+    /** Number of instances. */
+    readonly count: number;
+    /** Index of the first mirrored instance (`count` when none mirrors). */
+    readonly mirroredStart: number;
+    /**
+     * Linear RGB tint per instance (3 floats, in the order of `data`), multiplied with the material color;
+     * `undefined` when no instance has a color.
+     */
+    readonly colors: Float32Array | undefined;
+    /** Changes whenever `data`, `count` or `colors` change: a backend that keeps a GPU copy uploads it again. */
+    readonly version: number;
+}
+
+/**
  * One draw handed to `RenderBackend.submit()`: what to draw and where, without any backend state. The backend derives
  * its program, sort key and depth from these fields.
  */
@@ -25,6 +52,11 @@ export interface SubmittedDraw {
      * into the view. Backends without shadows skip it.
      */
     shadowOnly: boolean;
+    /**
+     * Instances of the draw (`BrioInstancedMesh`): the mesh is drawn once per instance, at `world` of each instance
+     * (`world` above then only places the draw for sorting). `undefined` for a single draw.
+     */
+    instances?: SubmittedInstances;
 }
 
 /** Placeholder written into pooled draws until a pass fills them. */
@@ -93,6 +125,7 @@ export class RenderSubmission {
             draw.mesh = mesh;
             draw.material = material;
             draw.world = EMPTY_WORLD;
+            draw.instances = undefined;
         }
         this.#used = 0;
         this.#count = 0;
@@ -107,6 +140,7 @@ export class RenderSubmission {
      * @param opacity Object opacity, multiplied with `material.opacity`
      * @param shadowFlags `SHADOW_CAST | SHADOW_RECEIVE` bits
      * @param shadowOnly Whether the draw only casts into the shadow map
+     * @param instances Instances of the draw (`BrioInstancedMesh`), held by reference until the pass ends
      */
     public add(
         mesh: BrioMesh,
@@ -115,6 +149,7 @@ export class RenderSubmission {
         opacity: number,
         shadowFlags: number,
         shadowOnly: boolean,
+        instances?: SubmittedInstances,
     ): void {
         let draw = this.#draws[this.#count];
         if (draw === undefined) {
@@ -125,6 +160,7 @@ export class RenderSubmission {
                 opacity: 1,
                 shadowFlags: 0,
                 shadowOnly: false,
+                instances: undefined,
             };
             this.#draws.push(draw);
         }
@@ -134,6 +170,7 @@ export class RenderSubmission {
         draw.opacity = opacity;
         draw.shadowFlags = shadowFlags;
         draw.shadowOnly = shadowOnly;
+        draw.instances = instances;
         this.#count++;
         if (this.#count > this.#used) this.#used = this.#count;
     }

@@ -11,7 +11,7 @@ import {
     RenderCapabilities,
     RenderPassDescriptor,
 } from "./contracts/RenderBackend";
-import type { RenderSubmission } from "./gpu/RenderSubmission";
+import { INSTANCE_FLOATS, type RenderSubmission } from "./gpu/RenderSubmission";
 import { sortInPlace } from "../tools/sort";
 import { BrioConsole } from "../debugging/BrioConsole";
 import {
@@ -178,6 +178,8 @@ export class Canvas2DBackend implements RenderBackend {
     #ctx?: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
     #activeViewport: ViewportRect = { x: 0, y: 0, width: 1, height: 1 };
     readonly #mvpScratch: Mat4 = Matrix4.create();
+    /** World matrix of the instance being drawn (`SubmittedDraw.instances`). */
+    readonly #instanceWorld: Mat4 = Matrix4.create();
     /** Reusable triangle records so rasterizing a mesh does not allocate per frame. */
     readonly #trianglePool: ProjectedTriangle[] = [];
     /**
@@ -300,7 +302,9 @@ export class Canvas2DBackend implements RenderBackend {
         const viewProjection = this.#viewProjection;
         for (let i = 0; i < submission.count; i++) {
             const draw = draws[i];
-            if (!draw.shadowOnly) {
+            if (draw.shadowOnly) continue;
+            const instances = draw.instances;
+            if (!instances) {
                 this.renderMesh3D(
                     draw.mesh,
                     draw.material,
@@ -308,6 +312,16 @@ export class Canvas2DBackend implements RenderBackend {
                     viewProjection,
                     draw.opacity,
                 );
+                continue;
+            }
+            // One projected mesh per instance (color tints are not drawn here); renderMesh3D() reads the matrix
+            // at once, so one scratch matrix serves every instance
+            const world = this.#instanceWorld;
+            const data = instances.data;
+            for (let k = 0; k < instances.count; k++) {
+                const o = k * INSTANCE_FLOATS;
+                for (let c = 0; c < 16; c++) world[c] = data[o + c];
+                this.renderMesh3D(draw.mesh, draw.material, world, viewProjection, draw.opacity);
             }
         }
     }

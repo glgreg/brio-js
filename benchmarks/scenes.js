@@ -112,6 +112,43 @@ export const SCENES = {
         },
     },
 
+    "meshes-4k-instanced": {
+        description:
+            "The 4,000 cubes of meshes-4k-static as one BrioInstancedMesh (one entity, instances uploaded once)",
+        objects: 4_000,
+        async build(B) {
+            const count = this.objects;
+            const game = createGame(B, "3d", 32);
+            game.preload(() => [
+                B.BrioMesh.createBox("mesh_box", 0.8, 0.8, 0.8),
+                new B.BrioMaterial("mat_box", { color: "#8aa4c8" }),
+            ]);
+            game.load(() => {
+                const grid = new B.BrioInstancedMesh("grid", "mesh_box", "mat_box", count);
+                const side = Math.ceil(Math.sqrt(count));
+                const m = new Float32Array(16);
+                m[0] = m[5] = m[10] = m[15] = 1;
+                for (let i = 0; i < count; i++) {
+                    m[12] = (i % side) - side / 2;
+                    m[14] = Math.floor(i / side) - side / 2;
+                    grid.setMatrixAt(i, m);
+                }
+                return [
+                    new B.BrioCamera3D("cam", {
+                        position: { x: 0, y: 40, z: 60 },
+                        target: { x: 0, y: 0, z: 0 },
+                        aspect: WIDTH / HEIGHT,
+                        far: 400,
+                    }),
+                    new B.BrioLight("sun", "directional"),
+                    grid,
+                ];
+            });
+            await game.ready();
+            return { game, tick() {} };
+        },
+    },
+
     "meshes-2k-20": {
         description:
             "2,000 rotating objects sharing 20 meshes and 20 materials (the instancing case of R-08)",

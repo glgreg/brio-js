@@ -60,7 +60,8 @@ Defined in [`scenes.js`](./scenes.js), built with the public API only:
 | `sprites-10k-canvas2d` | The same scene with `renderer2D: "canvas2d"`           | The 2D canvas path, for comparison    |
 | `sprites-50k`          | 50,000 moving sprites on one dynamic layer             | GPU 2D renderer, WP-35 acceptance     |
 | `sprites-50k-canvas2d` | The same scene with `renderer2D: "canvas2d"`           | The 2D canvas path, for comparison    |
-| `meshes-4k-static`     | 4,000 static lit cubes                                 | One draw per cube until R-08          |
+| `meshes-4k-static`     | 4,000 static lit cubes                                 | Automatic instancing (R-08 slice 1)   |
+| `meshes-4k-instanced`  | The same cubes as one `BrioInstancedMesh`              | Explicit instancing (R-08 slice 2)    |
 | `meshes-2k-20`         | 2,000 rotating objects over 20 meshes and 20 materials | The automatic instancing case of R-08 |
 | `meshes-1k-split4`     | 1,000 static cubes seen by 4 quarter-screen cameras    | One composite per frame (R-01, D-09)  |
 | `meshes-4k-hierarchy`  | 4,000 cubes in 500 chains of 8; every root turns       | The transform hierarchy pass of WP-08 |

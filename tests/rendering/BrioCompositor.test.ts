@@ -32,7 +32,11 @@ describe("BrioCompositor integration in BrioGame", () => {
         });
     });
 
-    afterEach(() => {
+    afterEach(async () => {
+        // Each game imports its backend asynchronously: let that finish under this test's stub, so a late
+        // initialization never creates contexts in the next test's list (whose first entry is its game canvas)
+        await vi.dynamicImportSettled();
+        await new Promise((resolve) => setTimeout(resolve, 0));
         vi.restoreAllMocks();
     });
 

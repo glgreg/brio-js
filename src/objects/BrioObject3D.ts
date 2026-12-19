@@ -412,12 +412,7 @@ export class BrioObject3D implements VisualSlotOwner {
      * ```
      */
     public static clone(source: BrioObject3D, name: string = source.#name): BrioObject3D {
-        const copy = new BrioObject3D(
-            name,
-            source.#mesh,
-            source.#material,
-            source.#transform.depth,
-        );
+        const copy = source.createCopy(name);
         copy.tag = source.tag;
         copy.body = source.#body?.clone();
         copy.castShadow = source.castShadow;
@@ -449,6 +444,17 @@ export class BrioObject3D implements VisualSlotOwner {
             copy.addChild(BrioObject3D.clone(child, childName));
         }
         return copy;
+    }
+
+    /**
+     * Creates the bare copy that `clone()` fills: an object of the same class with the same mesh, material and
+     * depth. Subclasses that hold more data (such as `BrioInstancedMesh`) override it to copy that data too.
+     *
+     * @param name Name of the copy
+     * @returns The new object
+     */
+    protected createCopy(name: string): BrioObject3D {
+        return new BrioObject3D(name, this.#mesh, this.#material, this.#transform.depth);
     }
 
     /**
