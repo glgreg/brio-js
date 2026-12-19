@@ -19,6 +19,7 @@ import {
     SHADOW_RECEIVE,
 } from "./contracts/RenderBackend";
 import type { RenderSubmission } from "./gpu/RenderSubmission";
+import { isRenderTarget, renderTargetAttachment, type BrioRenderTarget } from "./BrioRenderTarget";
 import {
     buildLightingEnvironment,
     createLightingEnvironment,
@@ -49,6 +50,7 @@ const PASS_FLOATS = 32;
 const PASS_VIEW_PROJ = 16;
 
 /** What `WebGL2Backend` implements (`RenderBackend.capabilities`). */
+/** Capabilities before `init()` reads the device limits (WebGL2 guarantees 4 color attachments). */
 const WEBGL2_CAPABILITIES: RenderCapabilities = Object.freeze({
     gpu: true,
     textures: true,
@@ -57,7 +59,28 @@ const WEBGL2_CAPABILITIES: RenderCapabilities = Object.freeze({
     shadowMapReuse: true,
     customShaders: true,
     gpuTimer: true,
+    maxColorAttachments: 4,
+    floatRenderTargets: false,
 });
+
+/** Clear value of the extra color attachments of a render target. */
+const ZERO_COLOR = new Float32Array(4);
+
+/** Internal formats of `RenderTargetColorFormat`. */
+const COLOR_FORMATS = {
+    srgba8: 0x8c43, // SRGB8_ALPHA8
+    rgba8: 0x8058, // RGBA8
+    rgba16f: 0x881a, // RGBA16F
+} as const;
+
+/** GPU copy of one `BrioRenderTarget`. */
+interface GpuRenderTarget {
+    framebuffer: WebGLFramebuffer;
+    colors: WebGLTexture[];
+    depth: WebGLTexture | null;
+    /** `BrioRenderTarget.version` the copy was allocated for. */
+    version: number;
+}
 /** `uFogParams.w` value of each tone mapping operator. */
 const TONE_MAPPING_CODES: Readonly<Record<RenderPassParameters["toneMapping"], number>> = {
     none: 0,
@@ -492,8 +515,10 @@ void main() {
         color = mix(color, uFogColor.rgb, fog);
     }
     color = toneMap(color * uCameraPosition.w, uFogParams.w);
-    // Premultiplied output, matching the canvas compositor and the ONE / ONE_MINUS_SRC_ALPHA blend
-    fragColor = vec4(linearToSrgb(color) * base.a, base.a);
+    // Premultiplied output, matching the canvas compositor and the ONE / ONE_MINUS_SRC_ALPHA blend. The canvas gets
+    // sRGB-encoded values; a render target gets linear ones (its "srgba8" storage encodes them on write)
+    vec3 outColor = uTimeParams.y > 0.5 ? linearToSrgb(color) : color;
+    fragColor = vec4(outColor * base.a, base.a);
 }`;
 
 /** Removes `item` from `list` (swap with the last element; order is irrelevant for owned-resource lists). */
@@ -709,6 +734,21 @@ export class WebGL2Backend implements RenderBackend {
     #ownedBuffers: WebGLBuffer[] = [];
     #ownedVaos: WebGLVertexArrayObject[] = [];
     #ownedTextures: WebGLTexture[] = [];
+    #ownedFramebuffers: WebGLFramebuffer[] = [];
+    /** GPU copies of the render targets drawn into or sampled so far. */
+    #renderTargets = new WeakMap<BrioRenderTarget, GpuRenderTarget>();
+    /** Targets whose framebuffer could not be completed (reported once each). */
+    readonly #failedTargets = new WeakSet<BrioRenderTarget>();
+    /** Capabilities, completed with the device limits by `init()`. */
+    #capabilities: RenderCapabilities = WEBGL2_CAPABILITIES;
+    /** Render target of the current pass, `undefined` for the canvas or the presentation target. */
+    #passTarget: BrioRenderTarget | undefined;
+    /** Framebuffer of the current pass (`null` for the internal canvas). */
+    #passFramebuffer: WebGLFramebuffer | null = null;
+    /** Whether the current pass draws nothing (its render target could not be allocated). */
+    #skipPass = false;
+    /** Destination of the readback in `finish()`. */
+    readonly #finishPixel = new Uint8Array(4);
     #programs = new Map<number, ProgramInfo>();
     #linearColors = new Map<string, Float32Array>();
     /**
@@ -815,6 +855,8 @@ export class WebGL2Backend implements RenderBackend {
     constructor() {
         // Exposure 1 until a pass sets its parameters
         this.#passData[3] = 1;
+        // Output encoding flag (uTimeParams.y): the canvas takes sRGB-encoded values
+        this.#passData[13] = 1;
         this.setLights(
             buildLightingEnvironment(BrioLight.createDefaultRig(), createLightingEnvironment()),
         );
@@ -985,7 +1027,7 @@ export class WebGL2Backend implements RenderBackend {
 
     /** What this backend supports: everything, including the GPU timer when the extension exists. */
     public get capabilities(): RenderCapabilities {
-        return WEBGL2_CAPABILITIES;
+        return this.#capabilities;
     }
 
     /**
@@ -1082,7 +1124,7 @@ export class WebGL2Backend implements RenderBackend {
      * @param pass Viewport, clear color, camera matrix and parameters of the pass
      */
     public beginPass(pass: Readonly<RenderPassDescriptor>): void {
-        this.#beginPassCore(pass.viewport, pass.clearColor);
+        this.#beginPassCore(pass.viewport, pass.clearColor, pass.target);
         this.setPassParameters(pass.parameters);
         this.#passData.set(pass.viewProjection, PASS_VIEW_PROJ);
         this.#viewProjPending = false;
@@ -1111,8 +1153,29 @@ export class WebGL2Backend implements RenderBackend {
     public endPass(): void {
         const gl = this.#gl;
         if (!gl || this.#contextLost) return;
+        if (this.#skipPass) {
+            this.#skipPass = false;
+            this.#list.reset();
+            this.#drawCalls = 0;
+            this.#trianglesRendered = 0;
+            this.#stats.drawCalls = 0;
+            this.#stats.triangles = 0;
+            return;
+        }
         this.#drawPass(gl);
-        if (!this.#target) this.#recordComposite();
+        if (!this.#target && !this.#passTarget) this.#recordComposite();
+    }
+
+    /**
+     * Blocks until the GPU has finished the submitted commands; for benchmarks and tools only. A one-pixel readback
+     * of the canvas framebuffer waits in every browser, where `gl.finish()` may return before the GPU is done.
+     */
+    public finish(): void {
+        const gl = this.#gl;
+        if (!gl || this.#contextLost) return;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.#finishPixel);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.#passFramebuffer);
     }
 
     /**
@@ -1131,10 +1194,120 @@ export class WebGL2Backend implements RenderBackend {
      *
      * @param resource Mesh or texture whose GPU buffers are released
      */
-    public release(resource: BrioMesh | BrioTexture): void {
-        // Duck-typed, so a mesh from another copy of the module is still recognized: only meshes have indices
-        if ("indices" in resource) this.releaseMesh(resource);
+    public release(resource: BrioMesh | BrioTexture | BrioRenderTarget): void {
+        // Duck-typed, so resources from another copy of the module are still recognized: only meshes have indices
+        if (isRenderTarget(resource)) this.#releaseRenderTarget(resource);
+        else if ("indices" in resource) this.releaseMesh(resource);
         else this.releaseTexture(resource);
+    }
+
+    /** Frees the framebuffer and attachments allocated for `target`. */
+    #releaseRenderTarget(target: BrioRenderTarget): void {
+        const gpu = this.#renderTargets.get(target);
+        if (!gpu) return;
+        this.#renderTargets.delete(target);
+        this.#deleteRenderTarget(gpu);
+    }
+
+    #deleteRenderTarget(gpu: GpuRenderTarget): void {
+        const gl = this.#gl;
+        const live = gl !== null && !this.#contextLost;
+        removeItem(this.#ownedFramebuffers, gpu.framebuffer);
+        if (live) gl.deleteFramebuffer(gpu.framebuffer);
+        const textures = gpu.depth ? [...gpu.colors, gpu.depth] : gpu.colors;
+        for (const texture of textures) {
+            removeItem(this.#ownedTextures, texture);
+            if (live) gl.deleteTexture(texture);
+            if (this.#boundTexture0 === texture) this.#boundTexture0 = undefined;
+            if (this.#boundTexture1 === texture) this.#boundTexture1 = undefined;
+        }
+    }
+
+    /**
+     * The GPU copy of `target`, allocated (or reallocated after `resize()`) on first use; `undefined` when its
+     * framebuffer cannot be completed (unsupported format, too many attachments), reported once per target.
+     */
+    #renderTargetFor(
+        gl: WebGL2RenderingContext,
+        target: BrioRenderTarget,
+    ): GpuRenderTarget | undefined {
+        const cached = this.#renderTargets.get(target);
+        if (cached && cached.version === target.version) return cached;
+        if (this.#failedTargets.has(target)) return undefined;
+        if (cached) {
+            this.#renderTargets.delete(target);
+            this.#deleteRenderTarget(cached);
+        }
+        const capabilities = this.#capabilities;
+        let problem: string | undefined;
+        if (target.colors.length > capabilities.maxColorAttachments) {
+            problem = `${target.colors.length} color attachments, the device allows ${capabilities.maxColorAttachments}`;
+        } else if (!capabilities.floatRenderTargets && target.colors.includes("rgba16f")) {
+            problem = `"rgba16f" needs EXT_color_buffer_float, which this device lacks`;
+        }
+        if (problem) {
+            this.#failedTargets.add(target);
+            BrioConsole.report(
+                "error",
+                `BrioJS WebGL2Backend: render target '${target.name}' cannot be used (${problem}); passes into it draw nothing.`,
+            );
+            return undefined;
+        }
+
+        const width = target.width;
+        const height = target.height;
+        const framebuffer = gl.createFramebuffer();
+        this.#ownedFramebuffers.push(framebuffer);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        const filter = target.filter === "nearest" ? gl.NEAREST : gl.LINEAR;
+        const colors: WebGLTexture[] = [];
+        const drawBuffers: number[] = [];
+        for (let i = 0; i < target.colors.length; i++) {
+            const texture = gl.createTexture();
+            this.#ownedTextures.push(texture);
+            this.#bindTexture(gl, 0, texture);
+            gl.texStorage2D(gl.TEXTURE_2D, 1, COLOR_FORMATS[target.colors[i]], width, height);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.framebufferTexture2D(
+                gl.FRAMEBUFFER,
+                gl.COLOR_ATTACHMENT0 + i,
+                gl.TEXTURE_2D,
+                texture,
+                0,
+            );
+            colors.push(texture);
+            drawBuffers.push(gl.COLOR_ATTACHMENT0 + i);
+        }
+        let depth: WebGLTexture | null = null;
+        if (target.depth) {
+            depth = gl.createTexture();
+            this.#ownedTextures.push(depth);
+            this.#bindTexture(gl, 0, depth);
+            gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, width, height);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
+        }
+        gl.drawBuffers(drawBuffers);
+        const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.#passFramebuffer);
+        const gpu: GpuRenderTarget = { framebuffer, colors, depth, version: target.version };
+        if (!complete) {
+            this.#deleteRenderTarget(gpu);
+            this.#failedTargets.add(target);
+            BrioConsole.report(
+                "error",
+                `BrioJS WebGL2Backend: the framebuffer of render target '${target.name}' is incomplete; passes into it draw nothing.`,
+            );
+            return undefined;
+        }
+        this.#renderTargets.set(target, gpu);
+        return gpu;
     }
 
     /**
@@ -1199,21 +1372,47 @@ export class WebGL2Backend implements RenderBackend {
         this.present();
     }
 
-    /** Body of `beginPass()` and `beginFrame()`: viewport, scissor and clears. */
-    #beginPassCore(viewport: ViewportRect, clearColor: string | undefined): void {
+    /** Body of `beginPass()` and `beginFrame()`: framebuffer, viewport, scissor and clears. */
+    #beginPassCore(
+        viewport: ViewportRect,
+        clearColor: string | undefined,
+        renderTarget?: BrioRenderTarget,
+    ): void {
         this.#list.reset();
+        this.#skipPass = false;
+        this.#passTarget = renderTarget;
         const gl = this.#gl;
         if (!gl || !this.#surface || !this.#glCanvas || this.#contextLost) return;
 
-        const target = this.#target;
-        const w = target ? target.width : this.#surface.width;
-        const h = target ? target.height : this.#surface.height;
-        if (!target && (this.#glCanvas.width !== w || this.#glCanvas.height !== h)) {
-            this.#glCanvas.width = Math.max(1, w);
-            this.#glCanvas.height = Math.max(1, h);
-            this.#canvasStale = true;
+        const offscreen = renderTarget ? this.#renderTargetFor(gl, renderTarget) : undefined;
+        if (renderTarget && !offscreen) {
+            this.#skipPass = true;
+            return;
         }
-        gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.framebuffer : null);
+        const target = this.#target;
+        let w: number;
+        let h: number;
+        if (renderTarget && offscreen) {
+            w = renderTarget.width;
+            h = renderTarget.height;
+            this.#passFramebuffer = offscreen.framebuffer;
+        } else {
+            w = target ? target.width : this.#surface.width;
+            h = target ? target.height : this.#surface.height;
+            if (!target && (this.#glCanvas.width !== w || this.#glCanvas.height !== h)) {
+                this.#glCanvas.width = Math.max(1, w);
+                this.#glCanvas.height = Math.max(1, h);
+                this.#canvasStale = true;
+            }
+            this.#passFramebuffer = target ? target.framebuffer : null;
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.#passFramebuffer);
+        // Shaders encode sRGB for the canvas and write linear values into render targets
+        const encode = renderTarget ? 0 : 1;
+        if (this.#passData[13] !== encode) {
+            this.#passData[13] = encode;
+            this.#passDirty = true;
+        }
 
         this.#px = Math.round(viewport.x * w);
         this.#py = Math.round(viewport.y * h);
@@ -1224,7 +1423,7 @@ export class WebGL2Backend implements RenderBackend {
         this.#glY = glY;
         this.#shadowReady = false;
 
-        if (!target && this.#canvasStale) {
+        if (!target && !renderTarget && this.#canvasStale) {
             // The union composite of present() also copies the space between viewports: keep it transparent
             this.#canvasStale = false;
             if (this.#px > 0 || this.#py > 0 || this.#pw < w || this.#ph < h) {
@@ -1237,7 +1436,15 @@ export class WebGL2Backend implements RenderBackend {
         gl.scissor(this.#px, glY, this.#pw, this.#ph);
 
         const rgba = clearColor ? this.#clearColorOf(clearColor) : undefined;
-        if (rgba) {
+        if (rgba && renderTarget) {
+            // A render target holds linear values (its "srgba8" storage encodes them), like the shader output
+            gl.clearColor(
+                srgbToLinear(rgba[0] / 255) * rgba[3],
+                srgbToLinear(rgba[1] / 255) * rgba[3],
+                srgbToLinear(rgba[2] / 255) * rgba[3],
+                rgba[3],
+            );
+        } else if (rgba) {
             // Clear values are written as-is to the sRGB canvas, premultiplied like the shader output
             gl.clearColor(
                 (rgba[0] / 255) * rgba[3],
@@ -1250,6 +1457,12 @@ export class WebGL2Backend implements RenderBackend {
         }
         this.#setDepthMask(true);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        if (renderTarget) {
+            // Extra attachments hold data, not color: they start each pass at zero
+            for (let i = 1; i < renderTarget.colors.length; i++) {
+                gl.clearBufferfv(gl.COLOR, i, ZERO_COLOR);
+            }
+        }
         // Without an opaque clear color the 2D content under the viewport is erased, like Canvas2DBackend
         this.#clearOn2D = !rgba || rgba[3] < 1;
     }
@@ -1262,7 +1475,8 @@ export class WebGL2Backend implements RenderBackend {
         opacity: number,
         shadowFlags: number,
     ): void {
-        if (!this.#gl || this.#contextLost || mesh.indices.length === 0 || opacity <= 0) return;
+        if (!this.#gl || this.#contextLost || this.#skipPass) return;
+        if (mesh.indices.length === 0 || opacity <= 0) return;
 
         const item = this.#list.next();
         item.mesh = mesh;
@@ -1302,7 +1516,7 @@ export class WebGL2Backend implements RenderBackend {
 
     /** Queues one draw for the shadow map only. */
     #queueShadowCaster(mesh: BrioMesh, material: BrioMaterial, worldMatrix: Mat4): void {
-        if (!this.#gl || this.#contextLost || mesh.indices.length === 0) return;
+        if (!this.#gl || this.#contextLost || this.#skipPass || mesh.indices.length === 0) return;
         if (this.#shadowLight < 0 || material.wireframe) return;
         const item = this.#list.next();
         item.mesh = mesh;
@@ -1450,6 +1664,7 @@ export class WebGL2Backend implements RenderBackend {
             for (const buffer of this.#ownedBuffers) gl.deleteBuffer(buffer);
             for (const vao of this.#ownedVaos) gl.deleteVertexArray(vao);
             for (const texture of this.#ownedTextures) gl.deleteTexture(texture);
+            for (const framebuffer of this.#ownedFramebuffers) gl.deleteFramebuffer(framebuffer);
             for (const info of this.#programs.values()) gl.deleteProgram(info.program);
             if (this.#lightsUbo) gl.deleteBuffer(this.#lightsUbo);
             if (this.#passUbo) gl.deleteBuffer(this.#passUbo);
@@ -1470,6 +1685,19 @@ export class WebGL2Backend implements RenderBackend {
     #setupContext(): void {
         const gl = this.#gl;
         if (!gl) return;
+        const attachments: unknown = gl.getParameter(gl.MAX_COLOR_ATTACHMENTS);
+        const drawBuffers: unknown = gl.getParameter(gl.MAX_DRAW_BUFFERS);
+        this.#capabilities = Object.freeze({
+            ...WEBGL2_CAPABILITIES,
+            maxColorAttachments: Math.max(
+                4,
+                Math.min(
+                    typeof attachments === "number" ? attachments : 4,
+                    typeof drawBuffers === "number" ? drawBuffers : 4,
+                ),
+            ),
+            floatRenderTargets: gl.getExtension("EXT_color_buffer_float") !== null,
+        });
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
         gl.enable(gl.SCISSOR_TEST);
@@ -1516,6 +1744,9 @@ export class WebGL2Backend implements RenderBackend {
         this.#ownedBuffers = [];
         this.#ownedVaos = [];
         this.#ownedTextures = [];
+        this.#ownedFramebuffers = [];
+        this.#renderTargets = new WeakMap();
+        this.#passFramebuffer = null;
         this.#programs.clear();
         this.#lightsUbo = null;
         this.#lightsDirty = true;
@@ -1545,7 +1776,16 @@ export class WebGL2Backend implements RenderBackend {
     #featuresOf(material: BrioMaterial): number {
         if (material.wireframe) return 0;
         let features = 0;
-        if (material.texture && this.#textureFor(material.texture)) features |= FEATURE_MAP;
+        const texture = material.texture;
+        // A pass never samples the render target it draws into (a feedback loop): the texture is left out
+        const attachment = texture ? renderTargetAttachment(texture) : undefined;
+        if (
+            texture &&
+            (!attachment || attachment.target !== this.#passTarget) &&
+            this.#textureFor(texture)
+        ) {
+            features |= FEATURE_MAP;
+        }
         if (material.shading !== "unlit") features |= FEATURE_LIT;
         if (material.shading === "flat") features |= FEATURE_FLAT;
         if (material.shading === "standard") features |= FEATURE_STANDARD;
@@ -1795,6 +2035,9 @@ export class WebGL2Backend implements RenderBackend {
         if (cached) return cached;
         const gl = this.#gl;
         if (!gl) return undefined;
+        const attachment = renderTargetAttachment(texture);
+        if (attachment)
+            return this.#renderTargetFor(gl, attachment.target)?.colors[attachment.index];
         const source: TexImageSource | undefined =
             texture.bitmap ??
             (texture.isDecoded || (texture.element.complete && texture.element.naturalWidth > 0)
@@ -2058,7 +2301,7 @@ export class WebGL2Backend implements RenderBackend {
             this.#drawCalls++;
         }
         gl.disable(gl.POLYGON_OFFSET_FILL);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.#target ? this.#target.framebuffer : null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.#passFramebuffer);
         gl.viewport(this.#px, this.#glY, this.#pw, this.#ph);
         gl.scissor(this.#px, this.#glY, this.#pw, this.#ph);
         this.#shadowReady = true;
@@ -2116,7 +2359,7 @@ export class WebGL2Backend implements RenderBackend {
         gl.drawBuffers([gl.NONE]);
         gl.readBuffer(gl.NONE);
         const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.#target ? this.#target.framebuffer : null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.#passFramebuffer);
         this.#shadowTexture = texture;
         this.#shadowFramebuffer = framebuffer;
         this.#shadowResolution = resolution;

@@ -31,6 +31,13 @@ While the major version is `0`, minor releases may include breaking changes.
   of a pass (`SubmittedDraw`) in a pool, so a steady scene allocates nothing per frame. `WebGL2Backend` and
   `Canvas2DBackend` implement it.
 - Benchmark scene `meshes-1k-split4`: 1,000 cubes seen by four quarter-screen cameras.
+- Render targets (R-01, third slice): `BrioRenderTarget` is an offscreen surface with one or more color attachments
+  (`"srgba8"`, `"rgba8"` or `"rgba16f"`) and an optional depth attachment. Set `RenderPassDescriptor.target` to draw a
+  pass into it, then sample `target.texture(i)` like any texture. `WebGL2Backend` allocates the framebuffer on first
+  use, reallocates it after `resize()`, never samples a target in the pass that draws into it, and frees it in
+  `release(target)`. `Canvas2DBackend` and legacy backends skip passes into a target (`Canvas2DBackend` warns once).
+- `RenderBackend.finish()`: blocks until the GPU has finished the submitted work, for tools that time frames without
+  vsync. `RenderCapabilities` gains `maxColorAttachments` and `floatRenderTargets`.
 
 ### Changed
 
@@ -49,6 +56,9 @@ While the major version is `0`, minor releases may include breaking changes.
 - A camera with `views` (the eyes of a headset) renders the directional shadow map once per frame instead of once
   per view: later views reuse the first view's map through the new optional `RenderPassParameters.reuseShadowMap`.
   The image is unchanged and a stereo frame does half the shadow work.
+- The benchmark site waits for the GPU through `game.renderBackend.finish()` instead of reading the backend's WebGL
+  context, and releases that context explicitly after each run. **Breaking for code that implements
+  `RenderBackend`**: `finish()` is required by the type (a `LegacyRenderBackend` may omit it).
 
 ### Deprecated
 

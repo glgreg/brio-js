@@ -14,6 +14,7 @@ import type {
 } from "./contracts/RenderBackend";
 import type { RenderSubmission } from "./gpu/RenderSubmission";
 import type { LightingEnvironment } from "./lighting";
+import { isRenderTarget, type BrioRenderTarget } from "./BrioRenderTarget";
 
 /**
  * Drives a backend written against the first render contract (`beginFrame()` / `renderMesh3D()` / `endFrame()`)
@@ -29,6 +30,8 @@ class LegacyBackendAdapter implements RenderBackend {
     readonly #capabilities: RenderCapabilities;
     readonly #stats = { drawCalls: 0, triangles: 0, programs: 0 };
     #viewProjection: Mat4 | undefined;
+    /** Whether the current pass targets a render target, which the first contract cannot draw into. */
+    #skipPass = false;
 
     constructor(inner: LegacyRenderBackend) {
         this.#inner = inner;
@@ -42,6 +45,8 @@ class LegacyBackendAdapter implements RenderBackend {
                 inner.renderShadowCaster3D !== undefined && inner.setPassParameters !== undefined,
             customShaders: false,
             gpuTimer: inner.beginGpuTimer !== undefined,
+            maxColorAttachments: 0,
+            floatRenderTargets: false,
         });
     }
 
@@ -85,6 +90,8 @@ class LegacyBackendAdapter implements RenderBackend {
     }
 
     public beginPass(pass: Readonly<RenderPassDescriptor>): void {
+        this.#skipPass = pass.target !== undefined;
+        if (this.#skipPass) return;
         const viewport: ViewportRect = pass.viewport;
         this.#inner.beginFrame(viewport, pass.clearColor);
         this.#inner.setPassParameters?.(pass.parameters);
@@ -94,7 +101,7 @@ class LegacyBackendAdapter implements RenderBackend {
     public submit(submission: Readonly<RenderSubmission>): void {
         const inner = this.#inner;
         const viewProjection = this.#viewProjection;
-        if (!viewProjection) return;
+        if (!viewProjection || this.#skipPass) return;
         const draws = submission.draws;
         for (let i = 0; i < submission.count; i++) {
             const draw = draws[i];
@@ -114,6 +121,12 @@ class LegacyBackendAdapter implements RenderBackend {
     }
 
     public endPass(): void {
+        if (this.#skipPass) {
+            this.#skipPass = false;
+            this.#stats.drawCalls = 0;
+            this.#stats.triangles = 0;
+            return;
+        }
         this.#inner.endFrame();
         this.#viewProjection = undefined;
         this.#stats.drawCalls = this.#inner.drawCalls ?? 0;
@@ -121,6 +134,10 @@ class LegacyBackendAdapter implements RenderBackend {
     }
 
     public present(): void {}
+
+    public finish(): void {
+        this.#inner.finish?.();
+    }
 
     /** @deprecated Since 0.3: use `beginPass()`. */
     public beginFrame(viewport: ViewportRect, clearColor?: string): void {
@@ -164,8 +181,9 @@ class LegacyBackendAdapter implements RenderBackend {
         this.#inner.releaseTexture?.(texture);
     }
 
-    public release(resource: BrioMesh | BrioTexture): void {
-        // Duck-typed: a mesh has index data, a texture does not
+    public release(resource: BrioMesh | BrioTexture | BrioRenderTarget): void {
+        // The first contract has no render targets; a mesh has index data, a texture does not
+        if (isRenderTarget(resource)) return;
         if ("indices" in resource) this.#inner.releaseMesh?.(resource);
         else this.#inner.releaseTexture?.(resource);
     }

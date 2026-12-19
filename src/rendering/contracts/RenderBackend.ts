@@ -6,6 +6,7 @@ import { ViewportRect } from "../../core/BrioViewport";
 import { Mat4 } from "../../math/mat4";
 import { LightingEnvironment } from "../lighting";
 import type { RenderSubmission } from "../gpu/RenderSubmission";
+import type { BrioRenderTarget } from "../BrioRenderTarget";
 
 /** `renderMesh3D` shadow flag: the mesh casts shadows. */
 export const SHADOW_CAST = 1;
@@ -74,6 +75,13 @@ export interface RenderCapabilities {
     readonly customShaders: boolean;
     /** Whether `beginGpuTimer()` / `gpuTime` can measure GPU time (may still be unavailable on a given device). */
     readonly gpuTimer: boolean;
+    /**
+     * Most color attachments a `BrioRenderTarget` may have; `0` when passes cannot draw into render targets (such a
+     * pass draws nothing). The device value is known after `init()`; WebGL2 guarantees at least 4.
+     */
+    readonly maxColorAttachments: number;
+    /** Whether `"rgba16f"` color attachments can be drawn into (`EXT_color_buffer_float` on WebGL2). */
+    readonly floatRenderTargets: boolean;
 }
 
 /** Counters of the last ended pass (`RenderBackend.stats`). */
@@ -91,7 +99,12 @@ export interface RenderBackendStats {
  * values of the pass (`RenderBackend.beginPass()`). The object is reused by the caller; copy what you keep.
  */
 export interface RenderPassDescriptor {
-    /** Normalized `[0..1]` region of the canvas (or presentation target) the pass draws into. */
+    /**
+     * Render target the pass draws into, or `undefined` for the canvas (or the presentation target). A pass into a
+     * render target is not part of `present()`.
+     */
+    target?: BrioRenderTarget | undefined;
+    /** Normalized `[0..1]` region of the canvas, presentation target or render target the pass draws into. */
     viewport: ViewportRect;
     /** CSS color the viewport is filled with first; without it (or with a translucent one) the 2D content under the viewport is erased. */
     clearColor: string | undefined;
@@ -168,11 +181,18 @@ export interface RenderBackend {
     readonly stats: RenderBackendStats;
 
     /**
-     * Optional: frees the GPU copy of `resource` (called by `game.unloadAsset()`); it is uploaded again if used later.
-     *
-     * @param resource Mesh or texture whose GPU copy is released
+     * Blocks until the GPU has finished every command submitted so far. For tools that time frames without vsync
+     * (benchmarks, profilers): it stalls the pipeline, so a game never calls it. A no-op for software backends.
      */
-    release?(resource: BrioMesh | BrioTexture): void;
+    finish(): void;
+
+    /**
+     * Optional: frees the GPU copy of `resource` (called by `game.unloadAsset()`); a mesh or texture is uploaded again
+     * and a render target allocated again if used later.
+     *
+     * @param resource Mesh, texture or render target whose GPU copy is released
+     */
+    release?(resource: BrioMesh | BrioTexture | BrioRenderTarget): void;
 
     /**
      * Begins a frame pass within the specified normalized `viewport`.
@@ -308,6 +328,8 @@ export interface LegacyRenderBackend
         | "endPass"
         | "present"
         | "stats"
+        | "finish"
+        | "release"
         | "beginFrame"
         | "renderMesh3D"
         | "endFrame"
@@ -325,4 +347,8 @@ export interface LegacyRenderBackend
     ): void;
     /** Ends the pass and brings it onto the canvas. */
     endFrame(): void;
+    /** Optional: blocks until the GPU is done. */
+    finish?(): void;
+    /** Optional: frees the GPU copy of a mesh or texture. */
+    release?(resource: BrioMesh | BrioTexture): void;
 }

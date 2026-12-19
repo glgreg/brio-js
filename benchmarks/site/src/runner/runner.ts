@@ -163,13 +163,13 @@ export async function runScenario(def: ScenarioDefinition, options: RunOptions):
     profile.smoothing = 1;
     profile.enabled = true;
 
-    // The WebGL2 backend renders into its own canvas and composites each pass onto the game's 2D canvas, so the
-    // GPU work is waited for on the backend's context (a 2D canvas readback could drop it out of acceleration)
-    const backend = game.renderBackend as { context?: WebGL2RenderingContext | null } | undefined;
-    const gl = backend?.context ?? null;
-    const pixel = new Uint8Array(4);
+    // The WebGL2 backend renders into its own canvas, so the GPU work is waited for through the backend
+    // (RenderBackend.finish(); a 2D canvas readback could drop the game canvas out of acceleration)
+    const backend = game.renderBackend;
+    // Kept to release the context right after the run (browsers cap live contexts; dispose() leaves it to the GC)
+    const context = (backend as { context?: WebGL2RenderingContext | null } | undefined)?.context ?? null;
     const sync = (): void => {
-        if (mode === "unlocked" && gl) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        if (mode === "unlocked") backend?.finish();
     };
 
     const warmupFrames = Math.round(def.warmup / DT);
@@ -353,7 +353,7 @@ export async function runScenario(def: ScenarioDefinition, options: RunOptions):
 
     instance.dispose?.();
     game.end();
-    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    context?.getExtension("WEBGL_lose_context")?.loseContext();
     settings.container.replaceChildren();
     return result;
 }
