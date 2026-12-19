@@ -49,7 +49,8 @@ export class BrioInstancedMesh extends BrioObject3D {
     /** What the world-space data was last built for: instance version, object world matrix and mesh bounds. */
     #builtVersion: number = -1;
     readonly #builtWorld = new Float32Array(16);
-    readonly #builtBounds = new Float32Array(4);
+    /** Double precision: the bounds arrive as doubles, which a `Float32Array` would round and never match again. */
+    readonly #builtBounds = new Float64Array(4);
     readonly #set: InstanceSet;
     #boundsX: number = 0;
     #boundsY: number = 0;
