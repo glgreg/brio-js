@@ -146,6 +146,7 @@ describe("WebGL2Backend render contract v2", () => {
             // The fake context reports 16 for every limit and no extension
             maxColorAttachments: 16,
             floatRenderTargets: false,
+            sprites2D: true,
         });
         const submission = new RenderSubmission();
         const mesh = BrioMesh.createBox("m");
@@ -459,6 +460,7 @@ describe("compositor on render contract v2", () => {
                 gpuTimer: false,
                 maxColorAttachments: 0,
                 floatRenderTargets: false,
+                sprites2D: false,
             },
             stats: { drawCalls: 1, triangles: 12, programs: 1 },
             init: vi.fn(async () => true),

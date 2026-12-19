@@ -143,6 +143,7 @@ const CANVAS2D_CAPABILITIES: RenderCapabilities = Object.freeze({
     gpuTimer: false,
     maxColorAttachments: 0,
     floatRenderTargets: false,
+    sprites2D: false,
 });
 
 /**

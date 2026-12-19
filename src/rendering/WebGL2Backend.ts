@@ -17,9 +17,11 @@ import {
     RenderPassParameters,
     SHADOW_CAST,
     SHADOW_RECEIVE,
+    type SpriteDraw,
 } from "./contracts/RenderBackend";
 import type { RenderSubmission } from "./gpu/RenderSubmission";
 import { isRenderTarget, renderTargetAttachment, type BrioRenderTarget } from "./BrioRenderTarget";
+import { WebGL2SpriteBatcher } from "./WebGL2SpriteBatcher";
 import {
     buildLightingEnvironment,
     createLightingEnvironment,
@@ -60,6 +62,7 @@ const WEBGL2_CAPABILITIES: RenderCapabilities = Object.freeze({
     gpuTimer: true,
     maxColorAttachments: 4,
     floatRenderTargets: false,
+    sprites2D: true,
 });
 
 /** Clear value of the extra color attachments of a render target. */
@@ -862,6 +865,19 @@ export class WebGL2Backend implements RenderBackend {
     readonly #normalMatrix = new Float32Array(9);
     readonly #colorScratch = new Float32Array(4);
     #drawCalls = 0;
+    /** GPU 2D renderer (T-01): instanced sprites, drawn between `beginSprites()` and `endSprites()`. */
+    readonly #sprites = new WebGL2SpriteBatcher();
+    /** Canvas rectangle of the open sprite run (`#spriteRunOpen`), copied onto the 2D canvas by `endSprites()`. */
+    #spriteX = 0;
+    #spriteY = 0;
+    #spriteW = 0;
+    #spriteH = 0;
+    #spriteRunOpen = false;
+    /** Bounding box of the sprites drawn in the open run (canvas pixels): `endSprites()` copies only that. */
+    #inkLeft = Infinity;
+    #inkTop = Infinity;
+    #inkRight = -Infinity;
+    #inkBottom = -Infinity;
     #trianglesRendered = 0;
     /** Counters of the last ended pass, returned by `stats` (one object, updated in place). */
     readonly #stats = { drawCalls: 0, triangles: 0, programs: 0 };
@@ -1190,6 +1206,141 @@ export class WebGL2Backend implements RenderBackend {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.#finishPixel);
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.#passFramebuffer);
+    }
+
+    /**
+     * Starts a run of 2D sprites in a rectangle of the canvas (canvas pixels): clears it on the WebGL2 canvas and
+     * sets the 2D state (no depth test, premultiplied blending). `endSprites()` blends it over the 2D canvas.
+     *
+     * @returns `false` without a usable context or with a presentation target (sprites then draw through the 2D
+     * canvas)
+     */
+    public beginSprites(
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+        smooth: boolean,
+    ): boolean {
+        const gl = this.#gl;
+        const surface = this.#surface;
+        const glCanvas = this.#glCanvas;
+        if (!gl || !surface || !glCanvas || this.#contextLost || this.#target) return false;
+        // A run never ended (an exception mid-frame): its sprites are dropped, not blended over newer 2D draws
+        if (this.#spriteRunOpen) this.#abandonSprites();
+        const w = Math.max(1, surface.width);
+        const h = Math.max(1, surface.height);
+        if (glCanvas.width !== w || glCanvas.height !== h) {
+            glCanvas.width = w;
+            glCanvas.height = h;
+        }
+        const left = Math.max(0, Math.round(x));
+        const top = Math.max(0, Math.round(y));
+        const right = Math.min(w, Math.round(x + width));
+        const bottom = Math.min(h, Math.round(y + height));
+        if (right <= left || bottom <= top) return false;
+        if (!this.#sprites.begin(gl, w, h, smooth)) {
+            this.#forgetBindings();
+            return false;
+        }
+        // The sprites leave pixels on the WebGL2 canvas: the next 3D pass clears it whole
+        this.#canvasStale = true;
+        this.#passFramebuffer = null;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, w, h);
+        gl.scissor(left, h - bottom, right - left, bottom - top);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.disable(gl.DEPTH_TEST);
+        this.#setBlend(true);
+        this.#setCull(false);
+        this.#spriteX = left;
+        this.#spriteY = top;
+        this.#spriteW = right - left;
+        this.#spriteH = bottom - top;
+        this.#inkLeft = Infinity;
+        this.#inkTop = Infinity;
+        this.#inkRight = -Infinity;
+        this.#inkBottom = -Infinity;
+        this.#spriteRunOpen = true;
+        return true;
+    }
+
+    /**
+     * Adds one sprite to the open run.
+     *
+     * @returns `false` when no run is open or the image cannot be drawn on the GPU (larger than the context's
+     * `MAX_TEXTURE_SIZE`): the caller draws the sprite through the 2D canvas
+     */
+    public drawSprite(sprite: Readonly<SpriteDraw>): boolean {
+        const gl = this.#gl;
+        if (!this.#spriteRunOpen || !gl) return false;
+        if (!this.#sprites.add(gl, sprite)) return false;
+        const x0 = sprite.x;
+        const x1 = x0 + sprite.ux;
+        const x2 = x0 + sprite.vx;
+        const x3 = x1 + sprite.vx;
+        const y0 = sprite.y;
+        const y1 = y0 + sprite.uy;
+        const y2 = y0 + sprite.vy;
+        const y3 = y1 + sprite.vy;
+        this.#inkLeft = Math.min(this.#inkLeft, x0, x1, x2, x3);
+        this.#inkRight = Math.max(this.#inkRight, x0, x1, x2, x3);
+        this.#inkTop = Math.min(this.#inkTop, y0, y1, y2, y3);
+        this.#inkBottom = Math.max(this.#inkBottom, y0, y1, y2, y3);
+        return true;
+    }
+
+    /** Closes the open run without drawing or compositing it. */
+    #abandonSprites(): void {
+        this.#spriteRunOpen = false;
+        this.#sprites.discard();
+        const gl = this.#gl;
+        if (gl && !this.#contextLost) gl.enable(gl.DEPTH_TEST);
+        this.#forgetBindings();
+    }
+
+    /**
+     * Draws the sprites of the run and blends what they cover (their bounding box, clipped to the run's rectangle)
+     * over the 2D canvas.
+     */
+    public endSprites(): void {
+        if (!this.#spriteRunOpen) return;
+        this.#spriteRunOpen = false;
+        const gl = this.#gl;
+        if (!gl || this.#contextLost) return;
+        this.#sprites.flush(gl);
+        gl.enable(gl.DEPTH_TEST);
+        this.#forgetBindings();
+        const drawCalls = this.#sprites.drawCalls;
+        this.#drawCalls = drawCalls;
+        this.#trianglesRendered = 0;
+        this.#stats.drawCalls = drawCalls;
+        this.#stats.triangles = 0;
+        const ctx = this.#ctx2d;
+        if (drawCalls === 0 || !ctx || !this.#glCanvas) return;
+        // Only the pixels the sprites can cover: a sparse run copies a small part of the canvas
+        const x = Math.max(this.#spriteX, Math.floor(this.#inkLeft));
+        const y = Math.max(this.#spriteY, Math.floor(this.#inkTop));
+        const w = Math.min(this.#spriteX + this.#spriteW, Math.ceil(this.#inkRight)) - x;
+        const h = Math.min(this.#spriteY + this.#spriteH, Math.ceil(this.#inkBottom)) - y;
+        if (!(w > 0 && h > 0)) return;
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = "source-over";
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(this.#glCanvas as CanvasImageSource, x, y, w, h, x, y, w, h);
+        ctx.restore();
+    }
+
+    /** Drops the cached program, vertex array and texture bindings after another class bound its own. */
+    #forgetBindings(): void {
+        this.#currentProgram = null;
+        this.#currentVao = null;
+        this.#activeUnit = -1;
+        this.#boundTexture0 = undefined;
+        this.#boundTexture1 = undefined;
     }
 
     /**
@@ -1702,6 +1853,7 @@ export class WebGL2Backend implements RenderBackend {
             if (this.#errorProgram) gl.deleteProgram(this.#errorProgram.program);
             for (const query of this.#pendingQueries) gl.deleteQuery(query);
             if (this.#activeQuery) gl.deleteQuery(this.#activeQuery);
+            this.#sprites.dispose(gl);
         }
         this.#resetResources();
         this.#gl = null;
@@ -1776,6 +1928,8 @@ export class WebGL2Backend implements RenderBackend {
         this.#renderTargets = new WeakMap();
         this.#failedTargets = new WeakMap();
         this.#passFramebuffer = null;
+        this.#sprites.reset();
+        this.#spriteRunOpen = false;
         this.#programs.clear();
         this.#lightsUbo = null;
         this.#lightsDirty = true;

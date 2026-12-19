@@ -351,6 +351,8 @@ export type {
     RenderPassDescriptor,
     RenderPassParameters,
     LegacyRenderBackend,
+    SpriteDraw,
+    SpriteImage,
 } from "./rendering/contracts/RenderBackend";
 export type { SubmittedDraw } from "./rendering/gpu/RenderSubmission";
 export type {

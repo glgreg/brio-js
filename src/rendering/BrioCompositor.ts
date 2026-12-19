@@ -7,7 +7,7 @@ import { BrioRegistry } from "../core/BrioRegistry";
 import { BrioViewport, type ViewportRect } from "../core/BrioViewport";
 import { DirtyFlag } from "../ecs/ComponentStorage";
 import { ECSWorld } from "../ecs/ECSWorld";
-import { BrioSpriteRenderer } from "../game/BrioSpriteRenderer";
+import { BrioSpriteRenderer, SpriteDrawResult } from "../game/BrioSpriteRenderer";
 import { BrioObject2D } from "../objects/BrioObject2D";
 import { BrioObject3D } from "../objects/BrioObject3D";
 import { Mat4 } from "../math/index";
@@ -19,7 +19,9 @@ import {
     RenderPassParameters,
     SHADOW_CAST,
     SHADOW_RECEIVE,
+    type SpriteDraw,
 } from "./contracts/RenderBackend";
+import { Affine2D, type Transform2DSink } from "./gpu/Affine2D";
 import { RenderSubmission } from "./gpu/RenderSubmission";
 import { adaptRenderBackend } from "./LegacyBackendAdapter";
 import { buildLightingEnvironment, createLightingEnvironment } from "./lighting";
@@ -103,7 +105,20 @@ export interface CompositorStats {
     drawCalls3D: number;
     /** Triangles the 3D backend submitted in the last frame (`0` when the backend does not report them). */
     triangles3D: number;
+    /** `BrioObject2D` sprites drawn by the GPU 2D renderer in the last frame (also counted in `objectsDrawn`). */
+    gpuSprites2D: number;
+    /**
+     * Sprite runs of the GPU 2D renderer in the last frame. Each run costs a composite of its pixels onto the 2D
+     * canvas; after `MAX_SPRITE_RUNS_PER_FRAME` the rest of the frame draws on the 2D canvas.
+     */
+    spriteRuns2D: number;
 }
+
+/**
+ * Sprite runs the GPU 2D renderer opens per frame. Every object that needs the 2D canvas (text) ends a run, and each
+ * run composites its pixels: a layer that alternates sprites and text draws through the 2D canvas past this cap.
+ */
+export const MAX_SPRITE_RUNS_PER_FRAME = 16;
 
 /** Local bounds of a mesh: sphere (center and radius) and box, in mesh space. */
 interface MeshBounds {
@@ -184,6 +199,8 @@ export class BrioCompositor {
         objects3DShadowOnly: 0,
         drawCalls3D: 0,
         triangles3D: 0,
+        gpuSprites2D: 0,
+        spriteRuns2D: 0,
     };
     /** Material drawn in place of every 3D material by the `wireframe3D` debug view. */
     #wireframeMaterial: BrioMaterial | undefined;
@@ -239,6 +256,34 @@ export class BrioCompositor {
     };
     /** Canvas pixels per logical pixel of the frame being rendered. */
     #pixelRatio: number = 1;
+    /** Backend of the GPU 2D renderer (`capabilities.sprites2D`), or `undefined` to draw sprites on the 2D canvas. */
+    #backend2D: RenderBackend | undefined;
+    /** Whether a sprite run is open on `#backend2D` (nothing may draw on the 2D canvas until it ends). */
+    #spriteRun = false;
+    /** Set when `beginSprites()` refused in this frame: the rest of the frame draws on the 2D canvas. */
+    #spritesRefused = false;
+    /** Canvas-pixel rectangle of the sprite run to open (the camera viewport, or the whole canvas for `ui`). */
+    #runX = 0;
+    #runY = 0;
+    #runW = 0;
+    #runH = 0;
+    /** Canvas-pixel matrix of the layer being drawn (pixel ratio, viewport, camera). */
+    readonly #layerMatrix = new Affine2D();
+    /** Sprite record handed to `drawSprite()`, reused for every sprite. */
+    readonly #spriteDraw: SpriteDraw = {
+        image: undefined,
+        x: 0,
+        y: 0,
+        ux: 0,
+        uy: 0,
+        vx: 0,
+        vy: 0,
+        sx: 0,
+        sy: 0,
+        sw: 0,
+        sh: 0,
+        opacity: 1,
+    };
 
     /**
      * Creates a new `BrioCompositor`.
@@ -270,6 +315,24 @@ export class BrioCompositor {
         this.#backend3D = backend ? adaptRenderBackend(backend) : undefined;
         this.#meshes = meshes;
         this.#materials = materials;
+    }
+
+    /**
+     * Sets the backend of the GPU 2D renderer (T-01). Sprites of `"dynamic"` and `"ui"` layers then draw in batches
+     * on it; text, tile maps, `"static"` layer caches and debug overlays stay on the 2D canvas, in the same order.
+     *
+     * @param backend Initialized backend; ignored (sprites stay on the 2D canvas) unless `capabilities.sprites2D`
+     */
+    public configure2D(backend: RenderBackend | undefined): void {
+        this.#backend2D =
+            backend?.capabilities?.sprites2D && backend.beginSprites && backend.drawSprite
+                ? backend
+                : undefined;
+    }
+
+    /** Whether sprites draw through the GPU 2D renderer (`configure2D()` got a backend with `sprites2D`). */
+    public get gpuSprites(): boolean {
+        return this.#backend2D !== undefined;
     }
 
     /**
@@ -305,6 +368,11 @@ export class BrioCompositor {
         stats.objects3DShadowOnly = 0;
         stats.drawCalls3D = 0;
         stats.triangles3D = 0;
+        stats.gpuSprites2D = 0;
+        stats.spriteRuns2D = 0;
+        // A frame that threw left its run open: the backend drops it when the next run begins
+        this.#spriteRun = false;
+        this.#spritesRefused = false;
         this.#debug = debug;
         this.#pixelRatio = pixelRatio > 0 ? pixelRatio : 1;
 
@@ -327,6 +395,7 @@ export class BrioCompositor {
                 );
             }
 
+            this.#endSpriteRun();
             this.#render3DPasses(ctx, source, width, height);
         }
 
@@ -338,6 +407,7 @@ export class BrioCompositor {
                 const layer = layers[l];
                 if (!layer.visible || layer.policy !== "ui") continue;
                 if (layer.tileMaps.length > 0) {
+                    this.#endSpriteRun();
                     stats.tileChunksDrawn += drawTileMaps(
                         ctx,
                         layer.tileMaps,
@@ -349,12 +419,20 @@ export class BrioCompositor {
                     );
                 }
                 const objects = layer.getSortedObjects();
+                if (this.#backend2D) {
+                    const ratio = this.#pixelRatio;
+                    this.#setRunRect(0, 0, width * ratio, height * ratio);
+                    this.#layerMatrix.set(ratio, 0, 0, ratio, 0, 0);
+                    this.#queueObjects(ctx, objects, undefined, 1, undefined, layer, 0, 0, 0, 0);
+                    continue;
+                }
                 for (let i = 0; i < objects.length; i++) {
                     this.#sprites.renderObject(objects[i], ctx);
                 }
                 stats.objectsDrawn += objects.length;
             }
         }
+        this.#endSpriteRun();
 
         for (let s = 0; s < sources.length; s++) {
             const layers = sources[s].layers.list;
@@ -399,7 +477,34 @@ export class BrioCompositor {
             if (!layer.visible || layer.policy === "ui") continue;
 
             if (layer.policy === "static") {
+                this.#endSpriteRun();
                 this.#renderStaticLayer(ctx, source, layer, camera, vx, vy, vw, vh, gameScale);
+            } else if (this.#backend2D) {
+                if (layer.tileMaps.length > 0) {
+                    this.#endSpriteRun();
+                    ctx.save();
+                    ctx.translate(vx, vy);
+                    this.#applyCameraTransform(ctx, camera, layer, vw, vh, gameScale);
+                    this.#drawLayerTileMaps(ctx, layer, camera, vw, vh, gameScale);
+                    ctx.restore();
+                }
+                const ratio = this.#pixelRatio;
+                this.#setRunRect(vx * ratio, vy * ratio, vw * ratio, vh * ratio);
+                const matrix = this.#layerMatrix.set(ratio, 0, 0, ratio, 0, 0);
+                matrix.translate(vx, vy);
+                this.#applyCameraTransform(matrix, camera, layer, vw, vh, gameScale);
+                this.#queueObjects(
+                    ctx,
+                    layer.getSortedObjects(),
+                    layer.policy === "dynamic" ? camera : undefined,
+                    gameScale,
+                    camera,
+                    layer,
+                    vx,
+                    vy,
+                    vw,
+                    vh,
+                );
             } else {
                 ctx.save();
                 ctx.translate(vx, vy);
@@ -417,6 +522,8 @@ export class BrioCompositor {
             }
         }
 
+        // The run blends over the 2D canvas inside this pass's clip, before the debug outlines
+        this.#endSpriteRun();
         if (debug.showRenderBounds || debug.showCollisionBounds) {
             ctx.save();
             ctx.translate(vx, vy);
@@ -437,7 +544,7 @@ export class BrioCompositor {
     }
 
     #applyCameraTransform(
-        ctx: Context2D,
+        ctx: Transform2DSink,
         camera: BrioCamera2D,
         layer: BrioLayer,
         vw: number,
@@ -508,6 +615,106 @@ export class BrioCompositor {
             this.#sprites.renderObject(obj, ctx);
             this.#stats.objectsDrawn++;
         }
+    }
+
+    /** Sets the canvas rectangle of the next sprite run; ends the open run if it covers another rectangle. */
+    #setRunRect(x: number, y: number, w: number, h: number): void {
+        if (
+            this.#spriteRun &&
+            (x !== this.#runX || y !== this.#runY || w !== this.#runW || h !== this.#runH)
+        ) {
+            this.#endSpriteRun();
+        }
+        this.#runX = x;
+        this.#runY = y;
+        this.#runW = w;
+        this.#runH = h;
+    }
+
+    /** Ends the open sprite run, which blends it over the 2D canvas. */
+    #endSpriteRun(): void {
+        if (!this.#spriteRun) return;
+        this.#spriteRun = false;
+        this.#backend2D?.endSprites?.();
+    }
+
+    /**
+     * Draws `objects` through the GPU 2D renderer with `#layerMatrix` (set by the caller), opening a run on the first
+     * sprite. Objects that need the 2D canvas (text) end the run and draw there with the same camera transform, so
+     * the order of the layer is kept.
+     *
+     * @param camera Camera of the layer (`undefined` for `ui` layers, drawn in screen space)
+     */
+    #queueObjects(
+        ctx: Context2D,
+        objects: readonly BrioObject2D[],
+        cullCamera: BrioCamera2D | undefined,
+        gameScale: number,
+        camera: BrioCamera2D | undefined,
+        layer: BrioLayer,
+        vx: number,
+        vy: number,
+        vw: number,
+        vh: number,
+    ): void {
+        const backend = this.#backend2D;
+        const sprites = this.#sprites;
+        const draw = this.#spriteDraw;
+        const matrix = this.#layerMatrix;
+        const scrollFactor = layer.scrollFactor;
+        const stats = this.#stats;
+        for (let i = 0; i < objects.length; i++) {
+            const obj = objects[i];
+            if (cullCamera && !cullCamera.isVisible(obj, gameScale, scrollFactor)) {
+                stats.objectsCulled++;
+                continue;
+            }
+            stats.objectsDrawn++;
+            const result = sprites.spriteDrawOf(obj, matrix, draw);
+            if (result === SpriteDrawResult.Nothing) continue;
+            if (
+                result === SpriteDrawResult.Sprite &&
+                backend &&
+                this.#openSpriteRun(backend) &&
+                backend.drawSprite?.(draw)
+            ) {
+                stats.gpuSprites2D++;
+                continue;
+            }
+            this.#endSpriteRun();
+            ctx.save();
+            if (camera) {
+                ctx.translate(vx, vy);
+                this.#applyCameraTransform(ctx, camera, layer, vw, vh, gameScale);
+            }
+            sprites.renderObject(obj, ctx);
+            ctx.restore();
+        }
+    }
+
+    /**
+     * Opens a sprite run over `#runX..#runH` unless one is open; `false` when the backend refuses or the frame has
+     * opened `MAX_SPRITE_RUNS_PER_FRAME` runs.
+     */
+    #openSpriteRun(backend: RenderBackend): boolean {
+        if (this.#spriteRun) return true;
+        if (this.#spritesRefused) return false;
+        if (this.#stats.spriteRuns2D >= MAX_SPRITE_RUNS_PER_FRAME) {
+            this.#spritesRefused = true;
+            return false;
+        }
+        const opened =
+            backend.beginSprites?.(
+                this.#runX,
+                this.#runY,
+                this.#runW,
+                this.#runH,
+                this.#sprites.smooth,
+            ) ?? false;
+        if (opened) this.#stats.spriteRuns2D++;
+        else this.#spritesRefused = true;
+        this.#spriteRun = opened;
+        return opened;
     }
 
     #renderStaticLayer(

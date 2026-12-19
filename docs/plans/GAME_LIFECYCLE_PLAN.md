@@ -534,7 +534,7 @@ Accept: a jointed 2D character plays a blended clip with one draw call.
 
 The letter T (two-dimensional) is used because `D-nn` already names the defects of the earlier study.
 
-#### T-01 GPU 2D renderer `[ ]`
+#### T-01 GPU 2D renderer `[~]` (slice 1: `feat/t-01-sprite-batcher`)
 
 P1, L. Depends on R-01, F-04. Design: WP-35 and the `canvas` domain of WP-23. Stones: `rendering`, `objects`.
 
@@ -543,6 +543,31 @@ P1, L. Depends on R-01, F-04. Design: WP-35 and the `canvas` domain of WP-23. St
 - One GPU frame in which 2D layers and 3D passes follow the layer order (T-07 uses this).
 
 Accept: as in WP-35.
+
+Slices: (1) instanced sprite batcher on WebGL2 for `"dynamic"` and `"ui"` layers, `renderer2D`, runs that end
+before anything drawn on the 2D canvas; (2) `"static"` layers into render targets, tile maps and text through the
+batcher, several textures per batch; (3) `canvas` shader domain and `BrioObject2D.material`; (4) one GPU frame with 2D
+and 3D in layer order, and the direct-presentation decision of WP-35, by measurement.
+
+Done (slice 1, branch `feat/t-01-sprite-batcher`):
+- `WebGL2SpriteBatcher` (instanced quads, 16,384 per buffer, one draw per image run) behind
+  `RenderBackend.beginSprites()` / `drawSprite()` / `endSprites()` and `capabilities.sprites2D`.
+- `BrioGameConfig.renderer2D`, `"auto"` by default. A `"2d"` game starts a WebGL2 backend for sprites; text, tile
+  maps, static caches and debug overlays stay on the 2D canvas, in layer order.
+- `BrioSpriteRenderer` builds the frame of an object once for both paths (`Transform2DSink`), so the GPU path places
+  sprites exactly where the 2D canvas does.
+- Browser test: the same scene (rotation, flip, skew, scale, opacity, sheet cell, child of a rotated parent, text
+  between sprites) differs on 0.5% of the painted pixels between the two paths; the golden frames of the examples are
+  unchanged with the new default.
+- F-03 (SwiftShader, interleaved, `--runs 3`): `sprites-10k` 64.55 / 55.6 ms against `sprites-10k-canvas2d` 59.45 /
+  55.2 ms; `sprites-50k` 226.85 ms against `sprites-50k-canvas2d` 294.4 ms. SwiftShader rasterizes the GPU path on
+  the CPU and that cost lands in the composite, so these runs cannot show the hardware gain; a CPU profile shows the
+  main-thread work outside rasterization going from about 31 ms to about 5 ms at 10,000 sprites. A hardware run
+  (`--gpu` or the benchmark site) is still to be recorded.
+- Review follow-up: sprite textures with mipmaps, canvases uploaded once per run, textures freed with their image,
+  oversized images and refused sprites drawn on the 2D canvas, at most 16 runs per frame (`spriteRuns2D`), composite
+  limited to the sprites' bounding box, a run left open by an exception dropped, `end()` turns the path off; the
+  browser test gained a pixel ratio 2, two-camera, parallax and ui variant.
 
 #### T-02 2D visual set, fonts, tile map remainder `[ ]`
 

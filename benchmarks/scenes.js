@@ -13,7 +13,7 @@ const WIDTH = 1280;
 const HEIGHT = 720;
 
 /** Creates a game in `#game` with a fixed size and pixel ratio, so results do not depend on the window. */
-function createGame(B, dimension, maxEntities) {
+function createGame(B, dimension, maxEntities, renderer2D = "auto") {
     return new B.BrioGame({
         width: WIDTH,
         height: HEIGHT,
@@ -21,22 +21,24 @@ function createGame(B, dimension, maxEntities) {
         dimension,
         pixelRatio: 1,
         maxEntities,
+        renderer2D,
         pauseWhenHidden: false,
         seed: 1,
     });
 }
 
 /**
- * Scenes by id. `pending` marks a scene whose engine feature does not exist yet; the runner records it as pending
- * with the package that will make it measurable, instead of measuring a stand-in.
+ * `count` moving 8-pixel sprites on one dynamic 2D layer, drawn by the GPU 2D renderer (`"auto"`, T-01) or by the
+ * 2D canvas (`"canvas2d"`), so the two paths can be compared on the same machine.
  */
-export const SCENES = {
-    "sprites-10k": {
-        description: "10,000 moving sprites on one dynamic 2D layer",
-        objects: 10_000,
+function spriteScene(count, renderer2D) {
+    return {
+        description: `${count.toLocaleString("en-US")} moving sprites on one dynamic 2D layer (${
+            renderer2D === "canvas2d" ? "2D canvas" : "GPU 2D renderer"
+        })`,
+        objects: count,
         async build(B) {
-            const count = this.objects;
-            const game = createGame(B, "2d", count + 16);
+            const game = createGame(B, "2d", count + 16, renderer2D);
             game.preload(() => [new B.BrioSprite("spr_dot", square(8, "#f6c343"))]);
             const sprites = [];
             game.load(() => {
@@ -62,7 +64,18 @@ export const SCENES = {
                 },
             };
         },
-    },
+    };
+}
+
+/**
+ * Scenes by id. `pending` marks a scene whose engine feature does not exist yet; the runner records it as pending
+ * with the package that will make it measurable, instead of measuring a stand-in.
+ */
+export const SCENES = {
+    "sprites-10k": spriteScene(10_000, "auto"),
+    "sprites-10k-canvas2d": spriteScene(10_000, "canvas2d"),
+    "sprites-50k": spriteScene(50_000, "auto"),
+    "sprites-50k-canvas2d": spriteScene(50_000, "canvas2d"),
 
     "meshes-4k-static": {
         description:
