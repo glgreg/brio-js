@@ -143,6 +143,9 @@ describe("WebGL2Backend render contract v2", () => {
             shadowMapReuse: true,
             customShaders: true,
             gpuTimer: true,
+            // The fake context reports 16 for every limit and no extension
+            maxColorAttachments: 16,
+            floatRenderTargets: false,
         });
         const submission = new RenderSubmission();
         const mesh = BrioMesh.createBox("m");
@@ -454,6 +457,8 @@ describe("compositor on render contract v2", () => {
                 shadowMapReuse: false,
                 customShaders: true,
                 gpuTimer: false,
+                maxColorAttachments: 0,
+                floatRenderTargets: false,
             },
             stats: { drawCalls: 1, triangles: 12, programs: 1 },
             init: vi.fn(async () => true),
@@ -465,6 +470,7 @@ describe("compositor on render contract v2", () => {
             submit: vi.fn((s: RenderSubmission) => log.push(`submit:${s.count}`)),
             endPass: vi.fn(() => log.push("endPass")),
             present: vi.fn(() => log.push("present")),
+            finish: vi.fn(),
             dispose: vi.fn(),
         });
         vi.spyOn(BrioRenderer, "initBackend").mockResolvedValue(backend);

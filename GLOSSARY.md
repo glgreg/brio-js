@@ -130,6 +130,10 @@ _Avoid_: Draw List, Command List (for the submission)
 The call that brings every 3D pass ended since the previous one onto the visible canvas, once per compositor source. `WebGL2Backend` copies them in one `drawImage()`; `Canvas2DBackend` draws on the canvas directly and does nothing.
 _Avoid_: Flush, Swap (for this call)
 
+**Render Target (`BrioRenderTarget`)**:
+An offscreen surface a 3D pass draws into instead of the canvas (`RenderPassDescriptor.target`): one or more color attachments and an optional depth attachment, allocated by each backend on first use. Its colors are read back as textures with `target.texture(i)`.
+_Avoid_: Framebuffer, Offscreen Canvas (for the engine object)
+
 **Render List (`RenderList`)**:
 The draws a backend queued for one pass, pooled and split into opaque (sorted by a packed state key, then front-to-back) and transparent (back-to-front). It makes no graphics API call, so every GPU backend shares it.
 _Avoid_: Draw Queue, Command Buffer (for the list itself)

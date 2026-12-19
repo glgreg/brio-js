@@ -192,7 +192,7 @@ Done on 2026-12-10 (branch `feat/f-04-transform-hierarchy`): WP-08. `storage.par
 
 ### Track R: render core, materials, scale
 
-#### R-01 Render contract v2, render list, render targets `[~]` (slice 2: `feat/r-01-contract-v2`)
+#### R-01 Render contract v2, render list, render targets `[x]`
 
 P1, L. Depends on F-02. Design: WP-11. Stones: `rendering`, `scenes`, `game`.
 
@@ -239,8 +239,19 @@ Done (slice 2, branch `feat/r-01-contract-v2`):
   `meshes-4k-static` 42.9 and 42.9 ms before, 41.4 and 46.65 ms after; `meshes-2k-20` 76.85 and 71.5 ms before, 70
   and 78 ms after. The single-camera scenes stay within the noise of this machine (spreads up to 18 ms). Golden
   frames unchanged (`npm run test:e2e`, 44 passed).
-- Still open in R-01: render targets and `release()` of render targets (slice 3), and the documented GPU wait in
-  `capabilities` (the `finish()` bullet above).
+
+Done (slice 3, branch `feat/r-01-render-targets`):
+- `BrioRenderTarget` (color attachments `"srgba8"`, `"rgba8"`, `"rgba16f"`, optional depth) and
+  `RenderPassDescriptor.target`. The `createRenderTarget` of WP-11 became the target's constructor: each backend
+  allocates the GPU side on first use, so a target is not tied to one backend. `release(target)` frees it.
+- `WebGL2Backend` writes linear color into targets and encodes sRGB only for the canvas; a pass never samples its own
+  target; unsupported formats and incomplete framebuffers are reported once and skip the pass. `Canvas2DBackend` and
+  legacy backends skip target passes.
+- `RenderBackend.finish()` is the documented GPU wait (the bullet above); the benchmark site uses it.
+- Tests: unit tests on the fake context and a browser test that draws into a target and samples it on a wall (exact
+  red and mid-gray, so a double sRGB encoding fails it). F-03 against `develop` (interleaved, `--runs 3 --frames
+  200`): `meshes-4k-static` 37.1 and 37.3 ms before, 37.2 and 39.1 ms after; `meshes-1k-split4` 36.75 and 40.0 ms
+  before, 37.75 and 38.5 ms after, so no change outside the noise.
 
 #### R-02 Mesh and texture v2 `[ ]`
 

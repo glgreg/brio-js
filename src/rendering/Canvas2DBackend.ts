@@ -13,6 +13,7 @@ import {
 } from "./contracts/RenderBackend";
 import type { RenderSubmission } from "./gpu/RenderSubmission";
 import { sortInPlace } from "../tools/sort";
+import { BrioConsole } from "../debugging/BrioConsole";
 import {
     buildLightingEnvironment,
     createLightingEnvironment,
@@ -140,6 +141,8 @@ const CANVAS2D_CAPABILITIES: RenderCapabilities = Object.freeze({
     shadowMapReuse: false,
     customShaders: false,
     gpuTimer: false,
+    maxColorAttachments: 0,
+    floatRenderTargets: false,
 });
 
 /**
@@ -185,6 +188,10 @@ export class Canvas2DBackend implements RenderBackend {
     /** Work buffer of the depth sort (`Array.prototype.sort` allocates one on every call). */
     readonly #sortScratch: (ProjectedTriangle | undefined)[] = [];
     #trianglesRendered = 0;
+    /** Whether the current pass draws nothing (it targets a render target, which this backend cannot draw into). */
+    #skipPass = false;
+    /** Whether the render target warning was logged. */
+    #warnedTarget = false;
     /** View-projection of the current pass (`beginPass()`). */
     #viewProjection: Mat4 = Matrix4.create();
     /** Counters of the last ended pass, returned by `stats` (one object, updated in place). */
@@ -264,6 +271,18 @@ export class Canvas2DBackend implements RenderBackend {
      * @param pass Viewport, clear color and view-projection of the pass
      */
     public beginPass(pass: Readonly<RenderPassDescriptor>): void {
+        this.#skipPass = pass.target !== undefined;
+        if (this.#skipPass) {
+            this.#triangleCount = 0;
+            if (!this.#warnedTarget) {
+                this.#warnedTarget = true;
+                BrioConsole.report(
+                    "warn",
+                    "BrioJS Canvas2DBackend: render targets are not supported; passes into one draw nothing.",
+                );
+            }
+            return;
+        }
         this.beginFrame(pass.viewport, pass.clearColor);
         this.#viewProjection = pass.viewProjection;
     }
@@ -275,6 +294,7 @@ export class Canvas2DBackend implements RenderBackend {
      * @param submission Draws recorded for this pass
      */
     public submit(submission: Readonly<RenderSubmission>): void {
+        if (this.#skipPass) return;
         const draws = submission.draws;
         const viewProjection = this.#viewProjection;
         for (let i = 0; i < submission.count; i++) {
@@ -293,11 +313,19 @@ export class Canvas2DBackend implements RenderBackend {
 
     /** Rasterizes the queued triangles of the pass back-to-front, then restores the viewport clip. */
     public endPass(): void {
+        if (this.#skipPass) {
+            this.#skipPass = false;
+            this.#stats.triangles = 0;
+            return;
+        }
         this.endFrame();
     }
 
     /** Does nothing: passes are rasterized onto the canvas directly. */
     public present(): void {}
+
+    /** Does nothing: there is no GPU work to wait for. */
+    public finish(): void {}
 
     /** Does nothing: the software projector keeps no GPU copies. */
     public release(): void {}
