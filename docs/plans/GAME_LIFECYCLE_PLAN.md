@@ -564,6 +564,10 @@ Done (slice 1, branch `feat/t-01-sprite-batcher`):
   the CPU and that cost lands in the composite, so these runs cannot show the hardware gain; a CPU profile shows the
   main-thread work outside rasterization going from about 31 ms to about 5 ms at 10,000 sprites. A hardware run
   (`--gpu` or the benchmark site) is still to be recorded.
+- Review follow-up: sprite textures with mipmaps, canvases uploaded once per run, textures freed with their image,
+  oversized images and refused sprites drawn on the 2D canvas, at most 16 runs per frame (`spriteRuns2D`), composite
+  limited to the sprites' bounding box, a run left open by an exception dropped, `end()` turns the path off; the
+  browser test gained a pixel ratio 2, two-camera, parallax and ui variant.
 
 #### T-02 2D visual set, fonts, tile map remainder `[ ]`
 

@@ -67,6 +67,7 @@ const CONSTANTS: Record<string, number> = {
     TRIANGLE_STRIP: 0x0005,
     STREAM_DRAW: 0x88e0,
     BROWSER_DEFAULT_WEBGL: 0x9244,
+    MAX_TEXTURE_SIZE: 0x0d33,
 };
 
 /**
@@ -92,7 +93,7 @@ export function createFakeWebGL2(): {
         getUniformLocation: (_program, name) => ({ uniform: name }),
         getUniformBlockIndex: () => 0,
         getExtension: () => null,
-        getParameter: () => 16,
+        getParameter: (name) => (name === CONSTANTS.MAX_TEXTURE_SIZE ? 4096 : 16),
         getShaderInfoLog: () => "",
         getProgramInfoLog: () => "",
         checkFramebufferStatus: () => CONSTANTS.FRAMEBUFFER_COMPLETE,

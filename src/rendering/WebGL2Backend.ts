@@ -873,6 +873,11 @@ export class WebGL2Backend implements RenderBackend {
     #spriteW = 0;
     #spriteH = 0;
     #spriteRunOpen = false;
+    /** Bounding box of the sprites drawn in the open run (canvas pixels): `endSprites()` copies only that. */
+    #inkLeft = Infinity;
+    #inkTop = Infinity;
+    #inkRight = -Infinity;
+    #inkBottom = -Infinity;
     #trianglesRendered = 0;
     /** Counters of the last ended pass, returned by `stats` (one object, updated in place). */
     readonly #stats = { drawCalls: 0, triangles: 0, programs: 0 };
@@ -1221,7 +1226,8 @@ export class WebGL2Backend implements RenderBackend {
         const surface = this.#surface;
         const glCanvas = this.#glCanvas;
         if (!gl || !surface || !glCanvas || this.#contextLost || this.#target) return false;
-        if (this.#spriteRunOpen) this.endSprites();
+        // A run never ended (an exception mid-frame): its sprites are dropped, not blended over newer 2D draws
+        if (this.#spriteRunOpen) this.#abandonSprites();
         const w = Math.max(1, surface.width);
         const h = Math.max(1, surface.height);
         if (glCanvas.width !== w || glCanvas.height !== h) {
@@ -1252,18 +1258,52 @@ export class WebGL2Backend implements RenderBackend {
         this.#spriteY = top;
         this.#spriteW = right - left;
         this.#spriteH = bottom - top;
+        this.#inkLeft = Infinity;
+        this.#inkTop = Infinity;
+        this.#inkRight = -Infinity;
+        this.#inkBottom = -Infinity;
         this.#spriteRunOpen = true;
         return true;
     }
 
-    /** Adds one sprite to the open run (ignored when no run is open). */
-    public drawSprite(sprite: Readonly<SpriteDraw>): void {
+    /**
+     * Adds one sprite to the open run.
+     *
+     * @returns `false` when no run is open or the image cannot be drawn on the GPU (larger than the context's
+     * `MAX_TEXTURE_SIZE`): the caller draws the sprite through the 2D canvas
+     */
+    public drawSprite(sprite: Readonly<SpriteDraw>): boolean {
         const gl = this.#gl;
-        if (!this.#spriteRunOpen || !gl) return;
-        this.#sprites.add(gl, sprite);
+        if (!this.#spriteRunOpen || !gl) return false;
+        if (!this.#sprites.add(gl, sprite)) return false;
+        const x0 = sprite.x;
+        const x1 = x0 + sprite.ux;
+        const x2 = x0 + sprite.vx;
+        const x3 = x1 + sprite.vx;
+        const y0 = sprite.y;
+        const y1 = y0 + sprite.uy;
+        const y2 = y0 + sprite.vy;
+        const y3 = y1 + sprite.vy;
+        this.#inkLeft = Math.min(this.#inkLeft, x0, x1, x2, x3);
+        this.#inkRight = Math.max(this.#inkRight, x0, x1, x2, x3);
+        this.#inkTop = Math.min(this.#inkTop, y0, y1, y2, y3);
+        this.#inkBottom = Math.max(this.#inkBottom, y0, y1, y2, y3);
+        return true;
     }
 
-    /** Draws the sprites of the run and blends its rectangle over the 2D canvas. */
+    /** Closes the open run without drawing or compositing it. */
+    #abandonSprites(): void {
+        this.#spriteRunOpen = false;
+        this.#sprites.discard();
+        const gl = this.#gl;
+        if (gl && !this.#contextLost) gl.enable(gl.DEPTH_TEST);
+        this.#forgetBindings();
+    }
+
+    /**
+     * Draws the sprites of the run and blends what they cover (their bounding box, clipped to the run's rectangle)
+     * over the 2D canvas.
+     */
     public endSprites(): void {
         if (!this.#spriteRunOpen) return;
         this.#spriteRunOpen = false;
@@ -1279,10 +1319,12 @@ export class WebGL2Backend implements RenderBackend {
         this.#stats.triangles = 0;
         const ctx = this.#ctx2d;
         if (drawCalls === 0 || !ctx || !this.#glCanvas) return;
-        const x = this.#spriteX;
-        const y = this.#spriteY;
-        const w = this.#spriteW;
-        const h = this.#spriteH;
+        // Only the pixels the sprites can cover: a sparse run copies a small part of the canvas
+        const x = Math.max(this.#spriteX, Math.floor(this.#inkLeft));
+        const y = Math.max(this.#spriteY, Math.floor(this.#inkTop));
+        const w = Math.min(this.#spriteX + this.#spriteW, Math.ceil(this.#inkRight)) - x;
+        const h = Math.min(this.#spriteY + this.#spriteH, Math.ceil(this.#inkBottom)) - y;
+        if (!(w > 0 && h > 0)) return;
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = 1;

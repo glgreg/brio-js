@@ -107,7 +107,18 @@ export interface CompositorStats {
     triangles3D: number;
     /** `BrioObject2D` sprites drawn by the GPU 2D renderer in the last frame (also counted in `objectsDrawn`). */
     gpuSprites2D: number;
+    /**
+     * Sprite runs of the GPU 2D renderer in the last frame. Each run costs a composite of its pixels onto the 2D
+     * canvas; after `MAX_SPRITE_RUNS_PER_FRAME` the rest of the frame draws on the 2D canvas.
+     */
+    spriteRuns2D: number;
 }
+
+/**
+ * Sprite runs the GPU 2D renderer opens per frame. Every object that needs the 2D canvas (text) ends a run, and each
+ * run composites its pixels: a layer that alternates sprites and text draws through the 2D canvas past this cap.
+ */
+export const MAX_SPRITE_RUNS_PER_FRAME = 16;
 
 /** Local bounds of a mesh: sphere (center and radius) and box, in mesh space. */
 interface MeshBounds {
@@ -189,6 +200,7 @@ export class BrioCompositor {
         drawCalls3D: 0,
         triangles3D: 0,
         gpuSprites2D: 0,
+        spriteRuns2D: 0,
     };
     /** Material drawn in place of every 3D material by the `wireframe3D` debug view. */
     #wireframeMaterial: BrioMaterial | undefined;
@@ -357,6 +369,9 @@ export class BrioCompositor {
         stats.drawCalls3D = 0;
         stats.triangles3D = 0;
         stats.gpuSprites2D = 0;
+        stats.spriteRuns2D = 0;
+        // A frame that threw left its run open: the backend drops it when the next run begins
+        this.#spriteRun = false;
         this.#spritesRefused = false;
         this.#debug = debug;
         this.#pixelRatio = pixelRatio > 0 ? pixelRatio : 1;
@@ -657,8 +672,12 @@ export class BrioCompositor {
             stats.objectsDrawn++;
             const result = sprites.spriteDrawOf(obj, matrix, draw);
             if (result === SpriteDrawResult.Nothing) continue;
-            if (result === SpriteDrawResult.Sprite && backend && this.#openSpriteRun(backend)) {
-                backend.drawSprite?.(draw);
+            if (
+                result === SpriteDrawResult.Sprite &&
+                backend &&
+                this.#openSpriteRun(backend) &&
+                backend.drawSprite?.(draw)
+            ) {
                 stats.gpuSprites2D++;
                 continue;
             }
@@ -673,10 +692,17 @@ export class BrioCompositor {
         }
     }
 
-    /** Opens a sprite run over `#runX..#runH` unless one is open; `false` when the backend refuses. */
+    /**
+     * Opens a sprite run over `#runX..#runH` unless one is open; `false` when the backend refuses or the frame has
+     * opened `MAX_SPRITE_RUNS_PER_FRAME` runs.
+     */
     #openSpriteRun(backend: RenderBackend): boolean {
         if (this.#spriteRun) return true;
         if (this.#spritesRefused) return false;
+        if (this.#stats.spriteRuns2D >= MAX_SPRITE_RUNS_PER_FRAME) {
+            this.#spritesRefused = true;
+            return false;
+        }
         const opened =
             backend.beginSprites?.(
                 this.#runX,
@@ -685,7 +711,8 @@ export class BrioCompositor {
                 this.#runH,
                 this.#sprites.smooth,
             ) ?? false;
-        if (!opened) this.#spritesRefused = true;
+        if (opened) this.#stats.spriteRuns2D++;
+        else this.#spritesRefused = true;
         this.#spriteRun = opened;
         return opened;
     }

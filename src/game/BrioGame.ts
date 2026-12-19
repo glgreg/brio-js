@@ -3590,6 +3590,8 @@ export class BrioGame {
             this.#backend3D = undefined;
             this.#compositor.configure3D(undefined, this.#assets.meshes, this.#assets.materials);
         }
+        // The GPU 2D renderer drew through that backend: sprites draw on the 2D canvas until the next start()
+        this.#compositor.configure2D(undefined);
 
         // Clearing asset and state registries
         this.#assets.audios.clear();

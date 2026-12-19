@@ -135,7 +135,7 @@ The path that draws 2D sprites as instanced quads on a GPU backend instead of on
 _Avoid_: WebGL Mode, Hardware Canvas (for this path)
 
 **Sprite Run (`beginSprites()` / `endSprites()`)**:
-Consecutive sprites the GPU 2D Renderer draws inside one canvas rectangle before anything draws on the 2D canvas again; it ends at the end of a camera pass, before a static layer, a tile map or text, and is then blended over the 2D canvas in one copy.
+Consecutive sprites the GPU 2D Renderer draws inside one canvas rectangle before anything draws on the 2D canvas again; it ends at the end of a camera pass, before a static layer, a tile map or text, and the area its sprites cover is then blended over the 2D canvas in one copy. A frame opens at most `MAX_SPRITE_RUNS_PER_FRAME` (16) runs; the rest of it draws on the 2D canvas.
 _Avoid_: Batch (a run holds one batch per image), Flush (for the whole run)
 
 **Render Target (`BrioRenderTarget`)**:

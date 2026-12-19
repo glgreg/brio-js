@@ -244,16 +244,19 @@ export interface RenderBackend {
      * @param height Height in canvas pixels
      * @param smooth Whether images are filtered (`game.rendering.mode === "smooth"`) or sampled nearest
      * @returns `false` when the backend cannot draw sprites now (no context, presentation target); draw through the
-     * 2D canvas instead
+     * 2D canvas instead. A run left open (the caller threw before `endSprites()`) is dropped, not drawn.
      */
     beginSprites?(x: number, y: number, width: number, height: number, smooth: boolean): boolean;
 
     /**
-     * Optional (`capabilities.sprites2D`): adds one sprite to the current run, in submission order.
+     * Optional (`capabilities.sprites2D`): adds one sprite to the current run, in submission order. An image that has
+     * not loaded draws nothing and still returns `true`, like `drawImage()`.
      *
      * @param sprite Image, corners and opacity (reused by the caller)
+     * @returns `false` when the backend cannot draw this sprite (no open run, image larger than its texture limit):
+     * end the run and draw it through the 2D canvas
      */
-    drawSprite?(sprite: Readonly<SpriteDraw>): void;
+    drawSprite?(sprite: Readonly<SpriteDraw>): boolean;
 
     /** Optional (`capabilities.sprites2D`): draws the sprites of the run and blends them over the 2D canvas. */
     endSprites?(): void;

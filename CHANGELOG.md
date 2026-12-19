@@ -47,8 +47,13 @@ While the major version is `0`, minor releases may include breaking changes.
   maps, `"static"` layer caches and debug overlays still draw on the 2D canvas, in layer order. A `"2d"` game starts
   a WebGL2 backend for this (`game.renderBackend`); `"3d"` and `"hybrid"` games share the backend of their 3D passes.
   The image matches the 2D canvas within filtering differences (0.5% of the painted pixels in the browser test).
-- `RenderBackend.beginSprites()`, `drawSprite()` (`SpriteDraw`) and `endSprites()`, optional members behind the new
-  `RenderCapabilities.sprites2D`. `CompositorStats.gpuSprites2D` counts the sprites the GPU path drew.
+- `RenderBackend.beginSprites()`, `drawSprite()` (`SpriteDraw`; returns `false` for a sprite the backend cannot draw,
+  which then draws on the 2D canvas) and `endSprites()`, optional members behind the new
+  `RenderCapabilities.sprites2D`. `CompositorStats.gpuSprites2D` counts the sprites the GPU path drew and
+  `spriteRuns2D` the runs; a frame opens at most `MAX_SPRITE_RUNS_PER_FRAME` (16) runs, so a layer that alternates
+  sprites and text does not pay one composite per sprite. Sprite textures have mipmaps (trilinear in `"smooth"` mode),
+  canvases used as sprite images upload once per run, an image larger than `MAX_TEXTURE_SIZE` draws on the 2D canvas,
+  and a run composites only the bounding box of its sprites.
 - Benchmark scenes `sprites-10k-canvas2d`, `sprites-50k` and `sprites-50k-canvas2d`, so the two 2D paths are compared
   on the same machine.
 

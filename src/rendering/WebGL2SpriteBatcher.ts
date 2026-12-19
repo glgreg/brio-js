@@ -45,10 +45,14 @@ interface SpriteTexture {
     texture: WebGLTexture;
     width: number;
     height: number;
-    /** Filter the texture currently samples with (`true`: linear). */
+    /** Filter the texture currently samples with (`true`: linear with mipmaps). */
     smooth: boolean;
-    /** Set when the image loads again (new `src`): uploaded again before its next use. */
+    /** Set when an image loads again (new `src`): uploaded again before its next use. */
     stale: boolean;
+    /** A canvas can be redrawn at any time: uploaded again once per run. */
+    dynamic: boolean;
+    /** Run the texture was last uploaded in. */
+    run: number;
 }
 
 /** Natural size of `image`, `0` while an image element has not decoded. */
@@ -58,11 +62,25 @@ function imageWidth(image: SpriteImage): number {
 function imageHeight(image: SpriteImage): number {
     return "naturalHeight" in image ? (image.complete ? image.naturalHeight : 0) : image.height;
 }
+/** Whether the pixels of `image` can change without a `load` event (canvases; images and bitmaps cannot). */
+function isDynamic(image: SpriteImage): boolean {
+    return (
+        !("naturalWidth" in image) &&
+        !(typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap)
+    );
+}
+
+/** What `#textureOf()` found for an image. */
+const NOT_READY = 0;
+const TOO_LARGE = 1;
 
 /**
  * Draws 2D sprites as instanced quads for `WebGL2Backend` (T-01): one instance per sprite in a pooled buffer, one
  * draw call per run of sprites that share an image, at most `SPRITE_BATCH_CAPACITY` per call. Images are uploaded
- * once, premultiplied, as 8-bit RGBA without sRGB decoding, so blending matches the 2D canvas.
+ * once (canvases once per run), premultiplied, as 8-bit RGBA without sRGB decoding, so blending matches the 2D
+ * canvas, with mipmaps so sprites drawn smaller than their image do not shimmer.
+ *
+ * A texture lives as long as its image: it is deleted when the image is garbage-collected, or by `dispose()`.
  *
  * The caller (the backend) sets the framebuffer, viewport, scissor, blend and depth state, and forgets its cached
  * program, vertex array and texture bindings after a run: this class binds its own.
@@ -78,13 +96,25 @@ export class WebGL2SpriteBatcher {
     #buffer: WebGLBuffer | null = null;
     #uInvSize: WebGLUniformLocation | null = null;
     #uHalfTexel: WebGLUniformLocation | null = null;
+    #maxTextureSize = 4096;
     #textures = new WeakMap<SpriteImage, SpriteTexture>();
-    #owned: WebGLTexture[] = [];
+    #owned = new Set<WebGLTexture>();
+    /** Context the textures belong to, for the finalizer. */
+    #gl: WebGL2RenderingContext | null = null;
+    /** Deletes the texture of an image that was garbage-collected. */
+    readonly #finalizer =
+        typeof FinalizationRegistry !== "undefined"
+            ? new FinalizationRegistry<WebGLTexture>((texture) => {
+                  if (!this.#owned.delete(texture)) return;
+                  this.#gl?.deleteTexture(texture);
+              })
+            : undefined;
     /** Texture of the sprites in the buffer, and the image it came from. */
     #current: SpriteTexture | undefined;
     #lastImage: SpriteImage | undefined;
     #smooth = true;
     #drawCalls = 0;
+    #run = 0;
 
     /** Draw calls issued since `begin()`. */
     public get drawCalls(): number {
@@ -112,19 +142,28 @@ export class WebGL2SpriteBatcher {
         this.#current = undefined;
         this.#lastImage = undefined;
         this.#drawCalls = 0;
+        this.#run++;
         return true;
     }
 
-    /** Adds one sprite; draws the buffer first when the image changes or the buffer is full. */
-    public add(gl: WebGL2RenderingContext, sprite: Readonly<SpriteDraw>): void {
+    /**
+     * Adds one sprite; draws the buffer first when the image changes or the buffer is full.
+     *
+     * @returns `false` when this image cannot be drawn on the GPU (larger than `MAX_TEXTURE_SIZE`): the caller
+     * draws it on the 2D canvas. An image still loading returns `true` and draws nothing, like `drawImage()`.
+     */
+    public add(gl: WebGL2RenderingContext, sprite: Readonly<SpriteDraw>): boolean {
         const image = sprite.image;
-        if (!image) return;
-        let entry: SpriteTexture | undefined;
-        if (image === this.#lastImage && this.#current && !this.#current.stale) {
-            entry = this.#current;
+        if (!image) return true;
+        let entry: SpriteTexture;
+        const current = this.#current;
+        if (image === this.#lastImage && current && !current.stale) {
+            entry = current;
         } else {
-            entry = this.#textureOf(gl, image);
-            if (!entry) return;
+            const found = this.#textureOf(gl, image);
+            if (found === NOT_READY) return true;
+            if (found === TOO_LARGE) return false;
+            entry = found;
             if (entry !== this.#current) {
                 this.flush(gl);
                 this.#current = entry;
@@ -150,6 +189,7 @@ export class WebGL2SpriteBatcher {
         data[o + 9] = whole ? 1 : (sprite.sy + sprite.sh) / height;
         data[o + 10] = sprite.opacity;
         this.#count++;
+        return true;
     }
 
     /** Draws the sprites in the buffer with one instanced call. */
@@ -158,17 +198,29 @@ export class WebGL2SpriteBatcher {
         if (this.#count === 0 || !entry) return;
         gl.bindTexture(gl.TEXTURE_2D, entry.texture);
         if (entry.smooth !== this.#smooth) {
-            const filter = this.#smooth ? gl.LINEAR : gl.NEAREST;
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+            this.#applyFilter(gl);
             entry.smooth = this.#smooth;
         }
         gl.uniform2f(this.#uHalfTexel, 0.5 / entry.width, 0.5 / entry.height);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.#buffer);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.#data, 0, this.#count * FLOATS_PER_SPRITE);
+        // A new store sized to the batch: the driver never waits for the previous draw that read the old one
+        gl.bufferData(
+            gl.ARRAY_BUFFER,
+            this.#data,
+            gl.STREAM_DRAW,
+            0,
+            this.#count * FLOATS_PER_SPRITE,
+        );
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.#count);
         this.#drawCalls++;
         this.#count = 0;
+    }
+
+    /** Drops the sprites queued since the last flush (a run that was never ended). */
+    public discard(): void {
+        this.#count = 0;
+        this.#current = undefined;
+        this.#lastImage = undefined;
     }
 
     /** Forgets every GPU object after a context loss (they died with the context). */
@@ -178,10 +230,8 @@ export class WebGL2SpriteBatcher {
         this.#vao = null;
         this.#buffer = null;
         this.#textures = new WeakMap();
-        this.#owned = [];
-        this.#current = undefined;
-        this.#lastImage = undefined;
-        this.#count = 0;
+        this.#owned.clear();
+        this.discard();
     }
 
     /** Deletes every GPU object this batcher created. */
@@ -193,19 +243,33 @@ export class WebGL2SpriteBatcher {
             if (this.#program) gl.deleteProgram(this.#program);
         }
         this.reset();
+        this.#gl = null;
     }
 
-    #textureOf(gl: WebGL2RenderingContext, image: SpriteImage): SpriteTexture | undefined {
+    #textureOf(
+        gl: WebGL2RenderingContext,
+        image: SpriteImage,
+    ): SpriteTexture | typeof NOT_READY | typeof TOO_LARGE {
         let entry = this.#textures.get(image);
-        if (entry && !entry.stale) return entry;
+        if (entry && !entry.stale && (!entry.dynamic || entry.run === this.#run)) return entry;
         const width = imageWidth(image);
         const height = imageHeight(image);
         // An image still loading (or broken) draws nothing, like drawImage()
-        if (width === 0 || height === 0) return undefined;
+        if (width === 0 || height === 0) return NOT_READY;
+        if (width > this.#maxTextureSize || height > this.#maxTextureSize) return TOO_LARGE;
         if (!entry) {
             const texture = gl.createTexture();
-            this.#owned.push(texture);
-            entry = { texture, width, height, smooth: this.#smooth, stale: false };
+            this.#owned.add(texture);
+            this.#finalizer?.register(image, texture);
+            entry = {
+                texture,
+                width,
+                height,
+                smooth: this.#smooth,
+                stale: false,
+                dynamic: isDynamic(image),
+                run: this.#run,
+            };
             this.#textures.set(image, entry);
             const created = entry;
             // A new src decodes into the same element: upload it again then
@@ -221,22 +285,34 @@ export class WebGL2SpriteBatcher {
         gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-        const filter = this.#smooth ? gl.LINEAR : gl.NEAREST;
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        this.#applyFilter(gl);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         entry.width = width;
         entry.height = height;
         entry.smooth = this.#smooth;
         entry.stale = false;
+        entry.run = this.#run;
         // The bound texture changed under the batch in progress
         this.#current = undefined;
         return entry;
     }
 
+    /** Filters of the bound texture: trilinear for `"smooth"` (like a downscaling 2D canvas), nearest otherwise. */
+    #applyFilter(gl: WebGL2RenderingContext): void {
+        const smooth = this.#smooth;
+        gl.texParameteri(
+            gl.TEXTURE_2D,
+            gl.TEXTURE_MIN_FILTER,
+            smooth ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST,
+        );
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, smooth ? gl.LINEAR : gl.NEAREST);
+    }
+
     #setup(gl: WebGL2RenderingContext): boolean {
         if (this.#failed) return false;
+        this.#gl = gl;
         const vs = gl.createShader(gl.VERTEX_SHADER);
         const fs = gl.createShader(gl.FRAGMENT_SHADER);
         const program = gl.createProgram();
@@ -259,6 +335,8 @@ export class WebGL2SpriteBatcher {
             this.#failed = true;
             return false;
         }
+        const maxSize: unknown = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+        if (typeof maxSize === "number" && maxSize > 0) this.#maxTextureSize = maxSize;
         this.#program = program;
         this.#uInvSize = gl.getUniformLocation(program, "uInvSize");
         this.#uHalfTexel = gl.getUniformLocation(program, "uHalfTexel");
@@ -269,7 +347,6 @@ export class WebGL2SpriteBatcher {
         this.#buffer = gl.createBuffer();
         gl.bindVertexArray(this.#vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.#buffer);
-        gl.bufferData(gl.ARRAY_BUFFER, this.#data.byteLength, gl.STREAM_DRAW);
         const attribute = (location: number, size: number, offset: number): void => {
             gl.enableVertexAttribArray(location);
             gl.vertexAttribPointer(location, size, gl.FLOAT, false, STRIDE, offset);
