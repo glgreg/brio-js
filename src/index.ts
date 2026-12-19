@@ -88,6 +88,7 @@ import { BrioRenderer as Renderer } from "./rendering/BrioRenderer";
 import { Canvas2DBackend } from "./rendering/Canvas2DBackend";
 import { WebGL2Backend } from "./rendering/WebGL2Backend";
 import { RenderSubmission } from "./rendering/gpu/RenderSubmission";
+import { BrioRenderTarget } from "./rendering/BrioRenderTarget";
 export type { WebGL2PresentationTarget } from "./rendering/WebGL2Backend";
 import { BrioConsole as Console } from "./debugging/BrioConsole";
 import { BrioDebugger as Debugger } from "./debugging/BrioDebugger";
@@ -352,6 +353,10 @@ export type {
     LegacyRenderBackend,
 } from "./rendering/contracts/RenderBackend";
 export type { SubmittedDraw } from "./rendering/gpu/RenderSubmission";
+export type {
+    BrioRenderTargetOptions,
+    RenderTargetColorFormat,
+} from "./rendering/BrioRenderTarget";
 export type { Vec2, Vec2Bool, Vec3, Vec3Bool, Quat, Mat4 } from "./math/index";
 export type {
     DebugConsoleProperties,
@@ -469,6 +474,7 @@ export {
     Canvas2DBackend,
     WebGL2Backend,
     RenderSubmission,
+    BrioRenderTarget,
     Console as BrioConsole,
     Debugger as BrioDebugger,
     BrioProfiler,
@@ -565,6 +571,7 @@ const Brio = {
     Canvas2DBackend,
     WebGL2Backend,
     RenderSubmission,
+    RenderTarget: BrioRenderTarget,
     Console,
     Debugger,
     Profiler: BrioProfiler,
