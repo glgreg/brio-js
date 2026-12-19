@@ -12,12 +12,15 @@ import {
 } from "../../src/rendering/contracts/RenderBackend";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioMaterial } from "../../src/assets/BrioMaterial";
+import { BrioTexture } from "../../src/assets/BrioTexture";
+import { BrioShader } from "../../src/assets/BrioShader";
 import { BrioLight } from "../../src/objects/BrioLight";
 import { buildLightingEnvironment, createLightingEnvironment } from "../../src/rendering/lighting";
 import { Matrix4 } from "../../src/math/index";
 import { createFakeWebGL2, GL } from "../helpers/fakeWebGL2";
 import { createRecordingContext } from "../helpers/recordingContext";
 import { stubCanvasContext } from "../helpers/canvas";
+import { fake as double } from "../helpers/fake";
 
 // Automatic instancing (R-08 slice 1): consecutive opaque items that share mesh, material and program become one
 // drawElementsInstanced call with per-instance matrices.
@@ -315,6 +318,141 @@ describe("WebGL2Backend automatic instancing", () => {
             ),
         ).toBe(true);
         expect(backend.stats.instances).toBe(4);
+    });
+
+    it("instances textured standard materials, uploading the material and texture once per run", async () => {
+        const backend = await createBackend();
+        const bitmap = double<ImageBitmap>({ width: 8, height: 8, close() {} });
+        const material = new BrioMaterial("mat_tex", {
+            texture: new BrioTexture("tex", bitmap),
+            shading: "standard",
+            roughness: 0.3,
+        });
+        const mesh = BrioMesh.createBox("box");
+        const submission = new RenderSubmission();
+        for (let i = 0; i < 5; i++)
+            submission.add(mesh, material, translation(i, 0, -5), 1, 0, false);
+        render(backend, submission);
+        expect(fake.callsOf("drawElementsInstanced").map((args) => args[4])).toEqual([5]);
+        expect(fake.count("bindTexture")).toBeGreaterThanOrEqual(1);
+        const textureBinds = fake
+            .callsOf("bindTexture")
+            .filter((args) => args[0] === GL.TEXTURE_2D);
+        // Upload (one bind) plus the draw: the texture is not rebound per instance
+        expect(textureBinds.length).toBeLessThanOrEqual(2);
+        expect(fake.count("uniform2f")).toBe(1);
+        const sources = fake.callsOf("shaderSource").map((args) => String(args[1]));
+        expect(sources.some((src) => src.includes("#define USE_INSTANCING"))).toBe(true);
+        expect(sources.some((src) => src.includes("#define STANDARD_SHADING"))).toBe(true);
+    });
+
+    it("instances a shader with a vertex hook, not one whose fragment hook reads uWorld", async () => {
+        const backend = await createBackend();
+        const wave = new BrioShader("wave", {
+            vertex: "void vertex(inout vec3 position, inout vec3 normal) { position.y += uWorld[3].x; }",
+        });
+        const tint = new BrioShader("tint", {
+            fragment:
+                "uniform mat4 uWorld;\nvoid surface(inout BrioSurface s) { s.baseColor *= uWorld[3].xyz; }",
+        });
+        const mesh = BrioMesh.createBox("box");
+        const waving = new BrioMaterial("mat_wave", { shader: wave });
+        const tinted = new BrioMaterial("mat_tint", { shader: tint });
+        const submission = new RenderSubmission();
+        for (let i = 0; i < 3; i++) {
+            submission.add(mesh, waving, translation(i, 0, -5), 1, 0, false);
+            submission.add(mesh, tinted, translation(i, 1, -5), 1, 0, false);
+        }
+        render(backend, submission);
+        expect(fake.callsOf("drawElementsInstanced").map((args) => args[4])).toEqual([3]);
+        expect(fake.count("drawElements")).toBe(3);
+        expect(uniformWorlds()).toBe(3);
+    });
+
+    it("splits shadow casters on winding and double-sidedness, and casts one by one without the instanced depth program", async () => {
+        const sun = new BrioLight("sun", "directional", { castShadow: true });
+        const backend = await createBackend([sun]);
+        const crate = BrioMesh.createBox("crate");
+        const single = new BrioMaterial("mat_single");
+        const double2 = new BrioMaterial("mat_double", { doubleSided: true });
+        const submission = new RenderSubmission();
+        const flags = SHADOW_CAST;
+        for (let i = 0; i < 3; i++)
+            submission.add(crate, single, translation(i, 0, -5), 1, flags, false);
+        const mirrored = translation(5, 0, -5);
+        Matrix4.scale(mirrored, mirrored, { x: -1, y: 1, z: 1 });
+        submission.add(crate, single, mirrored, 1, flags, false);
+        for (let i = 0; i < 3; i++)
+            submission.add(crate, double2, translation(i, 2, -5), 1, flags, false);
+        render(backend, submission);
+        const depthDraws = (): number[] =>
+            fake.calls
+                .filter((c) => c.name === "drawElementsInstanced")
+                .map((c) => c.args[4] as number);
+        // Color: two runs (one per material); shadow: single-sided 3 + mirrored 1, then double-sided 3
+        expect(depthDraws()).toEqual([3, 1, 3, 3, 1, 3]);
+
+        // A second backend whose instanced depth program fails: casters draw one by one, color still instances
+        const failing = await createBackend([sun]);
+        const sources = new Map<unknown, string>();
+        const attached = new Map<unknown, unknown[]>();
+        fake.stub("shaderSource", (shader, source) => sources.set(shader, String(source)));
+        fake.stub("attachShader", (program, shader) => {
+            attached.set(program, [...(attached.get(program) ?? []), shader]);
+        });
+        fake.stub(
+            "getProgramParameter",
+            (program) =>
+                !(attached.get(program) ?? []).some((shader) =>
+                    sources.get(shader)?.includes("in mat4 aWorld;\nuniform mat4 uLightViewProj"),
+                ),
+        );
+        const report = vi.spyOn(console, "error").mockImplementation(() => {});
+        render(failing, submission);
+        expect(report).toHaveBeenCalled();
+        // Color passes instance (2 runs, the mirrored instance apart); the 7 casters draw one by one
+        expect(depthDraws()).toEqual([3, 1, 3]);
+        expect(fake.count("drawElements")).toBe(7);
+    });
+
+    it("rebuilds the instance buffer and vertex arrays after a context loss", async () => {
+        const listeners = vi.spyOn(HTMLCanvasElement.prototype, "addEventListener");
+        const backend = await createBackend();
+        const restored = listeners.mock.calls.findIndex(
+            (call) => call[0] === "webglcontextrestored",
+        );
+        const canvas = listeners.mock.contexts[restored] as HTMLCanvasElement;
+        const mesh = BrioMesh.createBox("box");
+        const material = new BrioMaterial("mat");
+        const submission = new RenderSubmission();
+        for (let i = 0; i < 3; i++)
+            submission.add(mesh, material, translation(i, 0, -5), 1, 0, false);
+        render(backend, submission);
+        canvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+        canvas.dispatchEvent(new Event("webglcontextrestored"));
+        fake.clear();
+        render(backend, submission);
+        // The mesh VAO and the instanced VAO, and the instance buffer, come back with the new context
+        expect(fake.count("createVertexArray")).toBe(2);
+        expect(fake.callsOf("vertexAttribDivisor")).toHaveLength(7);
+        expect(fake.callsOf("drawElementsInstanced").map((args) => args[4])).toEqual([3]);
+    });
+
+    it("frees the instanced vertex array with its mesh", async () => {
+        const backend = await createBackend();
+        const mesh = BrioMesh.createBox("box");
+        const material = new BrioMaterial("mat");
+        const submission = new RenderSubmission();
+        for (let i = 0; i < 3; i++)
+            submission.add(mesh, material, translation(i, 0, -5), 1, 0, false);
+        render(backend, submission);
+        const created = fake.callsOf("createVertexArray").length;
+        expect(created).toBe(2);
+        fake.clear();
+        backend.releaseMesh(mesh);
+        expect(fake.count("deleteVertexArray")).toBe(2);
+        // The shared instance buffer outlives the mesh
+        expect(fake.count("deleteBuffer")).toBe(4);
     });
 
     it("draws an instanced run one by one when the instanced program fails to link", async () => {

@@ -118,4 +118,5 @@ test("autoInstancing draws the same image with fewer draw calls", async ({ page 
     // A real scene (shading, shadows, several colors), drawn identically both ways
     expect(result.distinct).toBeGreaterThan(200);
     expect(result.differing).toBe(0);
+    expect(result.maxDiff).toBe(0);
 });

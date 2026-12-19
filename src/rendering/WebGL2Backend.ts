@@ -104,7 +104,10 @@ const MAX_ANISOTROPY = 8;
 const ATTR_POSITION = 0;
 const ATTR_NORMAL = 1;
 const ATTR_UV = 2;
-/** Per-instance world matrix of instanced draws: a `mat4` attribute takes locations 3 to 6. */
+/**
+ * Per-instance world matrix of instanced draws: a `mat4` attribute takes locations 3 to 6 (with the normal matrix,
+ * 3 to 9 are reserved for instancing; new mesh attributes go from 10).
+ */
 const ATTR_INSTANCE_WORLD = 3;
 /** Per-instance normal matrix of instanced draws: a `mat3` attribute takes locations 7 to 9. */
 const ATTR_INSTANCE_NORMAL = 7;
@@ -840,6 +843,8 @@ export class WebGL2Backend implements RenderBackend {
      * The image is the same either way; turn it off to compare.
      */
     public autoInstancing = true;
+    /** Whether a shader's fragment hook reads the object matrices, by shader source version (`#instanceable()`). */
+    #hookReadsMatrices = new WeakMap<BrioShader, { version: number; reads: boolean }>();
     /** Shared per-instance attribute buffer, re-specified for every instanced draw (orphaning). */
     #instanceBuffer: WebGLBuffer | null = null;
     /** CPU copy of one instanced draw, allocated on the first one. */
@@ -1745,7 +1750,8 @@ export class WebGL2Backend implements RenderBackend {
         item.world.set(worldMatrix);
         item.features = this.#featuresOf(material);
         item.materialId = this.#materialId(material);
-        item.meshKey = this.#meshId(mesh);
+        // Without instancing the list keeps its former order (state, then front-to-back across meshes)
+        item.meshKey = this.autoInstancing ? this.#meshId(mesh) : 0;
         const vp = this.#passData;
         const x = worldMatrix[12];
         const y = worldMatrix[13];
@@ -1786,7 +1792,7 @@ export class WebGL2Backend implements RenderBackend {
         item.world.set(worldMatrix);
         item.features = 0;
         item.materialId = 0;
-        item.meshKey = this.#meshId(mesh);
+        item.meshKey = this.autoInstancing ? this.#meshId(mesh) : 0;
         item.depth = 0;
         item.opacity = 1;
         item.castsShadow = true;
@@ -1843,14 +1849,18 @@ export class WebGL2Backend implements RenderBackend {
             }
             // The list groups items by program, material, then mesh: a run of one mesh is consecutive
             let end = i + 1;
-            if (instancing && !item.material.wireframe) {
+            if (instancing && !item.material.wireframe && this.#instanceable(item.shader)) {
                 const limit = Math.min(opaqueCount, i + MAX_INSTANCES_PER_DRAW);
                 while (end < limit) {
                     const next = opaque[end];
+                    // The state key already implies program and material; the material and opacity are compared
+                    // too, because the first item's values are uploaded for the whole run
                     if (
                         next.shadowOnly ||
                         next.stateKey !== item.stateKey ||
                         next.mesh !== item.mesh ||
+                        next.material !== item.material ||
+                        next.opacity !== item.opacity ||
                         next.shader !== item.shader
                     ) {
                         break;
@@ -1920,7 +1930,9 @@ export class WebGL2Backend implements RenderBackend {
         const buffers = geometry.wireBuffer
             ? [...geometry.buffers, geometry.wireBuffer]
             : geometry.buffers;
-        const vaos = geometry.wireVao ? [geometry.vao, geometry.wireVao] : [geometry.vao];
+        const vaos = [geometry.vao];
+        if (geometry.wireVao) vaos.push(geometry.wireVao);
+        if (geometry.instanceVao) vaos.push(geometry.instanceVao);
         for (const buffer of buffers) {
             removeItem(this.#ownedBuffers, buffer);
             if (gl && !this.#contextLost) gl.deleteBuffer(buffer);
@@ -2090,6 +2102,19 @@ export class WebGL2Backend implements RenderBackend {
         if (material.shading === "standard") features |= FEATURE_STANDARD;
         if (material.alphaCutoff > 0) features |= FEATURE_ALPHA_TEST;
         return features;
+    }
+
+    /**
+     * Whether items drawn with `shader` can be instanced: not when its fragment hook reads `uWorld` or
+     * `uNormalMatrix`, which the instanced variant only provides to the vertex stage (checked once per source).
+     */
+    #instanceable(shader: BrioShader | undefined): boolean {
+        if (!shader?.fragment) return true;
+        const cached = this.#hookReadsMatrices.get(shader);
+        if (cached && cached.version === shader.version) return !cached.reads;
+        const reads = /\bu(World|NormalMatrix)\b/.test(shader.fragment);
+        this.#hookReadsMatrices.set(shader, { version: shader.version, reads });
+        return !reads;
     }
 
     #meshId(mesh: BrioMesh): number {

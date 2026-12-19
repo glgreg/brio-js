@@ -166,11 +166,10 @@ describe("WebGL2Backend", () => {
 
     it("draws opaque meshes front-to-back, then transparent ones back-to-front with blending and no depth writes", async () => {
         const backend = await createBackend();
-        // One mesh and material for the opaque pair: the list orders a group of one mesh front-to-back (instancing
-        // off, so each item is its own draw)
+        // With instancing off the list ignores meshes: opaque items of one material go front-to-back
         backend.autoInstancing = false;
-        const near = BrioMesh.createBox("solid", 1, 1, 1);
-        const far = near;
+        const near = BrioMesh.createBox("near", 1, 1, 1);
+        const far = BrioMesh.createBox("far", 1, 1, 1);
         const glassNear = BrioMesh.createBox("glass_near", 1, 1, 1);
         const glassFar = BrioMesh.createBox("glass_far", 1, 1, 1);
         const solid = new BrioMaterial("solid");
@@ -185,12 +184,12 @@ describe("WebGL2Backend", () => {
         fake.clear();
         backend.endFrame();
 
-        // Each mesh gets its own VAO on first draw; the opaque pair shares one
+        // Each mesh gets its own VAO on first draw, so VAO creation order is the draw order
         const vaos = fake
             .callsOf("bindVertexArray")
             .map((args) => (args[0] as { handle: number }).handle);
         const created = fake.callsOf("createVertexArray").length;
-        expect(created).toBe(3);
+        expect(created).toBe(4);
         const order = fake.calls
             .filter(
                 (c) =>
@@ -209,7 +208,7 @@ describe("WebGL2Backend", () => {
             "depthMask(true)",
         ]);
         // near (z=-4) before far (z=-20); glass far (z=-15) before glass near (z=-3)
-        expect(vaos).toHaveLength(3);
+        expect(vaos).toHaveLength(4);
         const uniformWorlds = fake
             .callsOf("uniformMatrix4fv")
             .filter((args) => (args[0] as { uniform: string }).uniform === "uWorld")
