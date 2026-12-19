@@ -2,7 +2,10 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { BrioRenderer } from "../../src/rendering/BrioRenderer";
 import { Canvas2DBackend } from "../../src/rendering/Canvas2DBackend";
 import { WebGL2Backend } from "../../src/rendering/WebGL2Backend";
-import { RenderBackend, RenderBackendType } from "../../src/rendering/contracts/RenderBackend";
+import {
+    LegacyRenderBackend,
+    RenderBackendType,
+} from "../../src/rendering/contracts/RenderBackend";
 import { PlatformAdapter, PlatformCapabilities } from "../../src/tools/PlatformAdapter";
 import { createRecordingContext } from "../helpers/recordingContext";
 import { fake } from "../helpers/fake";
@@ -23,7 +26,7 @@ function fakeBackend(
     type: RenderBackendType,
     result: boolean | Error,
     log: string[],
-): RenderBackend {
+): LegacyRenderBackend {
     return {
         backendType: type,
         init: async () => {

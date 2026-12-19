@@ -5,6 +5,7 @@ import type { ToneMappingMode } from "../../cameras/BrioCamera3D";
 import { ViewportRect } from "../../core/BrioViewport";
 import { Mat4 } from "../../math/mat4";
 import { LightingEnvironment } from "../lighting";
+import type { RenderSubmission } from "../gpu/RenderSubmission";
 
 /** `renderMesh3D` shadow flag: the mesh casts shadows. */
 export const SHADOW_CAST = 1;
@@ -52,6 +53,50 @@ export interface RenderPassParameters {
 }
 
 /**
+ * What a backend implements (`RenderBackend.capabilities`), so callers can decide before relying on a feature
+ * instead of discovering a silent fallback.
+ */
+export interface RenderCapabilities {
+    /** Whether the backend draws on a GPU (`false` for the `Canvas2DBackend` software projector). */
+    readonly gpu: boolean;
+    /** Whether `material.texture` is sampled. */
+    readonly textures: boolean;
+    /** Whether the backend keeps a depth buffer (otherwise triangles are sorted back-to-front). */
+    readonly depthBuffer: boolean;
+    /** Whether a directional light with `castShadow` renders a shadow map. */
+    readonly shadows: boolean;
+    /** Whether `BrioShader` hooks run. */
+    readonly customShaders: boolean;
+    /** Whether `beginGpuTimer()` / `gpuTime` can measure GPU time (may still be unavailable on a given device). */
+    readonly gpuTimer: boolean;
+}
+
+/** Counters of the last ended pass (`RenderBackend.stats`). */
+export interface RenderBackendStats {
+    /** Draw calls issued by the last `endPass()`. */
+    readonly drawCalls: number;
+    /** Triangles submitted by the last `endPass()`. */
+    readonly triangles: number;
+    /** Shader programs (or pipelines) currently linked, `0` for backends without programs. */
+    readonly programs: number;
+}
+
+/**
+ * One 3D pass: where it draws, how it clears, the camera matrix shared by every draw of the pass, and the camera
+ * values of the pass (`RenderBackend.beginPass()`). The object is reused by the caller; copy what you keep.
+ */
+export interface RenderPassDescriptor {
+    /** Normalized `[0..1]` region of the canvas (or presentation target) the pass draws into. */
+    viewport: ViewportRect;
+    /** CSS color the viewport is filled with first; without it (or with a translucent one) the 2D content under the viewport is erased. */
+    clearColor: string | undefined;
+    /** View-projection matrix of the pass camera, shared by every draw of the pass (uploaded once per pass). */
+    viewProjection: Mat4;
+    /** Camera position, fog, tone mapping, exposure and shadow reuse of the pass. */
+    parameters: Readonly<RenderPassParameters>;
+}
+
+/**
  * Rendering backend identifiers. The automatic cascade is `webgpu -> webgl2 -> canvas2d` (ADR-0001).
  *
  * `"webgl1"` is deprecated and will be removed in 1.0: BrioJS has no WebGL1 backend and does not plan one (decision
@@ -64,8 +109,15 @@ export type RenderBackendType = "webgpu" | "webgl2" | "webgl1" | "canvas2d";
  * Rendering contract (`RenderBackend`) implemented by every BrioJS graphics backend (ADR-0001), so the same
  * compositor calls drive each API. Backends render the 3D passes only (2D layers are drawn by the game canvas
  * context). Output is equivalent in geometry, camera and draw order, not pixel-identical: `Canvas2DBackend`, for
- * example, has no texture sampling and shades one color per triangle. `WebGL2Backend` and `Canvas2DBackend` are
- * implemented; other types are plugged in with `BrioRenderer.registerBackend()`.
+ * example, has no texture sampling and shades one color per triangle (see `capabilities`). `WebGL2Backend` and
+ * `Canvas2DBackend` are implemented; other types are plugged in with `BrioRenderer.registerBackend()`.
+ *
+ * A frame is a sequence of passes, `beginPass()`, `submit()`, `endPass()`, one per 3D camera view, followed by
+ * `present()`, which brings everything drawn since the previous `present()` onto the visible canvas (render contract
+ * v2, package R-01). The compositor calls `present()` once per compositor source, after its 3D passes, so 2D content
+ * of a later source still draws above them. The per-object `beginFrame()` / `renderMesh3D()` / `endFrame()` calls of
+ * the first contract remain as deprecated, optional members; a backend that implements only those
+ * (`LegacyRenderBackend`) keeps working: `BrioRenderer` and the compositor drive it through an internal adapter.
  */
 export interface RenderBackend {
     /** Identifier of the active graphics API. */
@@ -79,13 +131,53 @@ export interface RenderBackend {
      */
     init(surface: HTMLCanvasElement | OffscreenCanvas): Promise<boolean>;
 
+    /** Features this backend implements. */
+    readonly capabilities: RenderCapabilities;
+
+    /**
+     * Starts a 3D pass: sets the viewport, clears it, and records the camera matrix and values every draw of the
+     * pass shares (uploaded once per pass).
+     *
+     * @param pass Viewport, clear color, view-projection and camera values (reused by the caller)
+     */
+    beginPass(pass: Readonly<RenderPassDescriptor>): void;
+
+    /**
+     * Adds the draws of `submission` to the current pass. May be called more than once per pass; the backend sorts
+     * all of them at `endPass()`. The submission is reused by the caller after the call returns.
+     *
+     * @param submission Draws in submission order (mesh, material, world matrix, opacity, shadow flags)
+     */
+    submit(submission: Readonly<RenderSubmission>): void;
+
+    /** Sorts and draws the submitted items of the pass. The result reaches the canvas at `present()`. */
+    endPass(): void;
+
+    /**
+     * Brings every pass ended since the previous `present()` onto the visible canvas, in one composite where the
+     * backend draws off-screen. A no-op for backends that draw on the canvas directly.
+     */
+    present(): void;
+
+    /** Counters of the last ended pass. */
+    readonly stats: RenderBackendStats;
+
+    /**
+     * Optional: frees the GPU copy of `resource` (called by `game.unloadAsset()`); it is uploaded again if used later.
+     *
+     * @param resource Mesh or texture whose GPU copy is released
+     */
+    release?(resource: BrioMesh | BrioTexture): void;
+
     /**
      * Begins a frame pass within the specified normalized `viewport`.
      *
+     * @deprecated Since 0.3 (render contract v2): use `beginPass()`. Kept for backends and code written against the
+     * first contract.
      * @param viewport Normalized `[0..1]` viewport region
      * @param clearColor Optional CSS color the viewport is filled with first (cleared to transparent when omitted)
      */
-    beginFrame(viewport: ViewportRect, clearColor?: string): void;
+    beginFrame?(viewport: ViewportRect, clearColor?: string): void;
 
     /**
      * Sets the lights used by the following `renderMesh3D()` calls (called by the compositor before each 3D pass).
@@ -97,8 +189,9 @@ export interface RenderBackend {
 
     /**
      * Sets the camera-dependent values of the following pass (camera position for specular highlights, fog, tone
-     * mapping, exposure); called by the compositor after `beginFrame()` of each 3D camera. Optional.
+     * mapping, exposure). Optional.
      *
+     * @deprecated Since 0.3 (render contract v2): `beginPass()` carries these values.
      * @param parameters Values of the pass (the object is reused by the caller; copy what you keep)
      */
     setPassParameters?(parameters: Readonly<RenderPassParameters>): void;
@@ -106,6 +199,8 @@ export interface RenderBackend {
     /**
      * Renders a 3D `BrioMesh` with `BrioMaterial` transformed by `worldMatrix` and `viewProjMatrix`.
      *
+     * @deprecated Since 0.3 (render contract v2): use `submit()`. A backend that implements `submit()` uses the
+     * view-projection of the first call in a pass for the whole pass.
      * @param mesh 3D geometry buffers
      * @param material 3D surface appearance
      * @param worldMatrix Object 4x4 local-to-world matrix
@@ -113,7 +208,7 @@ export interface RenderBackend {
      * @param opacity Object opacity (`transform.opacity`, defaults to `1`), multiplied with `material.opacity`
      * @param shadowFlags `SHADOW_CAST | SHADOW_RECEIVE` bits of the object (defaults to both)
      */
-    renderMesh3D(
+    renderMesh3D?(
         mesh: BrioMesh,
         material: BrioMaterial,
         worldMatrix: Mat4,
@@ -128,6 +223,7 @@ export interface RenderBackend {
      * dropped but that lie inside the shadow light's box, so a shadow does not vanish when its caster leaves the
      * view. Backends without shadows omit it.
      *
+     * @deprecated Since 0.3 (render contract v2): submit the item with `shadowOnly` set.
      * @param mesh 3D geometry buffers
      * @param material Surface of the mesh (wireframe materials do not cast)
      * @param worldMatrix Object 4x4 local-to-world matrix
@@ -136,13 +232,23 @@ export interface RenderBackend {
 
     /**
      * Finalizes the current frame pass and flushes pending draw calls.
+     *
+     * @deprecated Since 0.3 (render contract v2): use `endPass()` followed by `present()`.
      */
-    endFrame(): void;
+    endFrame?(): void;
 
-    /** Optional: draw calls issued by the last `endFrame()` (read by the compositor after each 3D pass). */
+    /**
+     * Optional: draw calls issued by the last pass.
+     *
+     * @deprecated Since 0.3 (render contract v2): read `stats.drawCalls`.
+     */
     readonly drawCalls?: number;
 
-    /** Optional: triangles submitted by the last `endFrame()`. */
+    /**
+     * Optional: triangles submitted by the last pass.
+     *
+     * @deprecated Since 0.3 (render contract v2): read `stats.triangles`.
+     */
     readonly trianglesRendered?: number;
 
     /**
@@ -162,11 +268,15 @@ export interface RenderBackend {
 
     /**
      * Optional: frees the GPU copy of `mesh` (called when the mesh is unloaded with `game.unloadAsset()`).
+     *
+     * @deprecated Since 0.3 (render contract v2): use `release()`.
      */
     releaseMesh?(mesh: BrioMesh): void;
 
     /**
      * Optional: frees the GPU copy of `texture` (called when its last material is unloaded).
+     *
+     * @deprecated Since 0.3 (render contract v2): use `release()`.
      */
     releaseTexture?(texture: BrioTexture): void;
 
@@ -174,4 +284,40 @@ export interface RenderBackend {
      * Releases all GPU/context resources associated with this backend.
      */
     dispose(): void;
+}
+
+/**
+ * A backend written against the first render contract: per-object `renderMesh3D()` calls between `beginFrame()` and
+ * `endFrame()`, which composites each pass. `BrioRenderer.registerBackend()` still accepts one and wraps it, so it
+ * draws through the v2 calls of the compositor (each submitted draw becomes one `renderMesh3D()` call).
+ *
+ * @deprecated Since 0.3 (render contract v2): implement `RenderBackend` (`beginPass()`, `submit()`, `endPass()`,
+ * `present()`).
+ */
+export interface LegacyRenderBackend
+    extends Omit<
+        RenderBackend,
+        | "capabilities"
+        | "beginPass"
+        | "submit"
+        | "endPass"
+        | "present"
+        | "stats"
+        | "beginFrame"
+        | "renderMesh3D"
+        | "endFrame"
+    > {
+    /** Begins a pass within the normalized `viewport`, cleared to `clearColor` (transparent when omitted). */
+    beginFrame(viewport: ViewportRect, clearColor?: string): void;
+    /** Draws (or queues) one mesh of the pass. */
+    renderMesh3D(
+        mesh: BrioMesh,
+        material: BrioMaterial,
+        worldMatrix: Mat4,
+        viewProjMatrix: Mat4,
+        opacity?: number,
+        shadowFlags?: number,
+    ): void;
+    /** Ends the pass and brings it onto the canvas. */
+    endFrame(): void;
 }

@@ -107,7 +107,8 @@ describe("WebGL2Backend lights uniform buffer", () => {
             backend.endFrame();
         };
         draw();
-        expect(fake.count("bufferSubData")).toBe(1);
+        // BrioLights once, BrioPass once (its camera matrix changed from the initial upload)
+        expect(fake.count("bufferSubData")).toBe(2);
         expect(fake.count("uniformBlockBinding")).toBe(2);
         const fragment = fake
             .callsOf("shaderSource")
@@ -115,14 +116,15 @@ describe("WebGL2Backend lights uniform buffer", () => {
             .find((src) => src.includes("BrioLights"));
         expect(fragment).toContain("uDirLightColor[4]");
 
+        // Same lights and camera: neither block is uploaded again
         backend.setLights(buildLightingEnvironment(lights, env));
         draw();
-        expect(fake.count("bufferSubData")).toBe(1);
+        expect(fake.count("bufferSubData")).toBe(2);
 
         lights[0].intensity = 3;
         backend.setLights(buildLightingEnvironment(lights, env));
         draw();
-        expect(fake.count("bufferSubData")).toBe(2);
+        expect(fake.count("bufferSubData")).toBe(3);
     });
 });
 

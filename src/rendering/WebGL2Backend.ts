@@ -10,11 +10,15 @@ import { BrioLight } from "../objects/BrioLight";
 import { parseCanvasColor, srgbToLinear } from "./color";
 import {
     RenderBackend,
+    RenderBackendStats,
     RenderBackendType,
+    RenderCapabilities,
+    RenderPassDescriptor,
     RenderPassParameters,
     SHADOW_CAST,
     SHADOW_RECEIVE,
 } from "./contracts/RenderBackend";
+import type { RenderSubmission } from "./gpu/RenderSubmission";
 import {
     buildLightingEnvironment,
     createLightingEnvironment,
@@ -38,9 +42,21 @@ const PUNCTUAL_OFFSET = 16 + MAX_DIRECTIONAL_LIGHTS * 8;
 const LIGHTS_FLOATS = PUNCTUAL_OFFSET + MAX_PUNCTUAL_LIGHTS * 16;
 /**
  * `BrioPass` std140 layout: camera position + exposure, fog color + mode, fog near / far / density + tone mapping,
- * game time (`TIME`).
+ * game time (`TIME`), then the view-projection matrix of the pass (one upload per pass instead of one per program).
  */
-const PASS_FLOATS = 16;
+const PASS_FLOATS = 32;
+/** Offset of the view-projection matrix in the `BrioPass` data. */
+const PASS_VIEW_PROJ = 16;
+
+/** What `WebGL2Backend` implements (`RenderBackend.capabilities`). */
+const WEBGL2_CAPABILITIES: RenderCapabilities = Object.freeze({
+    gpu: true,
+    textures: true,
+    depthBuffer: true,
+    shadows: true,
+    customShaders: true,
+    gpuTimer: true,
+});
 /** `uFogParams.w` value of each tone mapping operator. */
 const TONE_MAPPING_CODES: Readonly<Record<RenderPassParameters["toneMapping"], number>> = {
     none: 0,
@@ -128,7 +144,13 @@ void main() {}`,
 export const ERROR_MATERIAL_SHADERS = {
     vertex: `#version 300 es
 layout(location = 0) in vec3 aPosition;
-uniform mat4 uViewProj;
+layout(std140) uniform BrioPass {
+    vec4 uCameraPosition;
+    vec4 uFogColor;
+    vec4 uFogParams;
+    vec4 uTimeParams;
+    mat4 uViewProj;
+};
 uniform mat4 uWorld;
 void main() {
     gl_Position = uViewProj * (uWorld * vec4(aPosition, 1.0));
@@ -165,19 +187,19 @@ const VERTEX_SHADER = `
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
-uniform mat4 uViewProj;
 uniform mat4 uWorld;
 uniform mat3 uNormalMatrix;
 out vec3 vNormal;
 out vec3 vWorldPosition;
 out vec2 vUv;
-#ifdef USE_VERTEX_HOOK
 layout(std140) uniform BrioPass {
     vec4 uCameraPosition;
     vec4 uFogColor;
     vec4 uFogParams;
     vec4 uTimeParams;
+    mat4 uViewProj;
 };
+#ifdef USE_VERTEX_HOOK
 #define TIME uTimeParams.x
 #define CAMERA_POSITION uCameraPosition.xyz
 ${VERTEX_HOOK_MARKER}
@@ -217,6 +239,7 @@ layout(std140) uniform BrioPass {
     vec4 uFogColor;
     vec4 uFogParams;
     vec4 uTimeParams;
+    mat4 uViewProj;
 };
 #ifdef USE_LIGHTING
 layout(std140) uniform BrioLights {
@@ -494,7 +517,6 @@ interface GpuGeometry {
 
 interface ProgramInfo {
     program: WebGLProgram;
-    uViewProj: WebGLUniformLocation | null;
     uWorld: WebGLUniformLocation | null;
     uNormalMatrix: WebGLUniformLocation | null;
     uColor: WebGLUniformLocation | null;
@@ -512,8 +534,6 @@ interface ProgramInfo {
     parameters: Map<string, WebGLUniformLocation | null>;
     // Values last uploaded to this program (uniforms are program state that persists across draws and frames):
     // a draw that would upload the same value skips the call. NaN and -1 mean "never uploaded".
-    /** View-projection version (`#viewProjVersion`) last uploaded to `uViewProj`. */
-    viewProjVersion: number;
     /** Last `uColor` (linear RGB, alpha times opacity). */
     color: Float32Array;
     /** Last `uEmissive`. */
@@ -539,9 +559,6 @@ interface DrawItem extends RenderItem {
     mesh: BrioMesh;
     material: BrioMaterial;
     world: Float32Array;
-    viewProj: Float32Array;
-    /** Version of `viewProj` (equal versions hold equal matrices), so programs upload it once per change. */
-    viewProjVersion: number;
     features: number;
     materialId: number;
     /** Object opacity (`transform.opacity`), multiplied with `material.opacity`. */
@@ -608,8 +625,6 @@ function createDrawItem(): DrawItem {
         mesh: unusedMesh,
         material: unusedMaterial,
         world: new Float32Array(16),
-        viewProj: new Float32Array(16),
-        viewProjVersion: -1,
         features: 0,
         materialId: 0,
         opacity: 1,
@@ -637,9 +652,10 @@ export interface WebGL2PresentationTarget {
  *
  * Mesh buffers are uploaded to the GPU once (cached per `BrioMesh`, one VAO each) and every frame only
  * issues one draw call per mesh, so per-frame cost no longer grows with triangle count on the CPU. Inside a
- * pass, `renderMesh3D()` only queues draw items; `endFrame()` sorts opaque items by program, material, and
- * depth (front-to-back) and transparent items back-to-front, draws them with redundant GL state changes
- * skipped, and copies the viewport onto the 2D canvas so 2D layers and UI keep compositing on top. While a
+ * pass, `submit()` only queues draw items; `endPass()` sorts opaque items by program, material, and depth
+ * (front-to-back) and transparent items back-to-front and draws them with redundant GL state changes skipped. The
+ * camera matrix of the pass lives in the `BrioPass` uniform block, uploaded once per pass. `present()` copies every
+ * pass of the frame onto the 2D canvas in one `drawImage()`, so 2D layers and UI keep compositing on top. While a
  * presentation target is set (`setPresentationTarget()`), passes draw into that framebuffer and nothing is copied.
  *
  * Shading: ambient, hemisphere, up to `MAX_DIRECTIONAL_LIGHTS` directional lights and up to
@@ -655,9 +671,17 @@ export interface WebGL2PresentationTarget {
  * ```ts
  * const backend = new WebGL2Backend();
  * if (await backend.init(canvas)) {
- *     backend.beginFrame({ x: 0, y: 0, width: 1, height: 1 }, "#0b1220");
- *     backend.renderMesh3D(mesh, material, obj.transform.worldMatrix, cam.viewProjectionMatrix);
- *     backend.endFrame();
+ *     const submission = new RenderSubmission();
+ *     backend.beginPass({
+ *         viewport: { x: 0, y: 0, width: 1, height: 1 },
+ *         clearColor: "#0b1220",
+ *         viewProjection: cam.viewProjectionMatrix,
+ *         parameters: passParameters, // RenderPassParameters: fog, tone mapping, camera position
+ *     });
+ *     submission.add(mesh, material, obj.transform.worldMatrix, 1, SHADOW_CAST | SHADOW_RECEIVE, false);
+ *     backend.submit(submission);
+ *     backend.endPass();
+ *     backend.present();
  * }
  * ```
  */
@@ -703,6 +727,23 @@ export class WebGL2Backend implements RenderBackend {
     #pw = 0;
     #ph = 0;
     #clearOn2D = false;
+    /**
+     * Union of the pixel rects of the passes ended since the last `present()` (`#presentRight < 0` when none), and
+     * the rects that erase the 2D content under them (passes without an opaque clear color), four numbers each.
+     */
+    #presentLeft = 0;
+    #presentTop = 0;
+    #presentRight = -1;
+    #presentBottom = -1;
+    readonly #eraseRects: number[] = [];
+    #eraseCount = 0;
+    /**
+     * Whether the internal canvas must be cleared whole before the next pass: after a composite it may still hold
+     * the earlier image, and the union composite copies the space between viewports too.
+     */
+    #canvasStale = true;
+    /** Set by the deprecated `beginFrame()`: the first `renderMesh3D()` of the pass supplies its view-projection. */
+    #viewProjPending = false;
 
     // Cached GL state (mirrors three.js WebGLState: skip calls that would not change anything)
     #currentProgram: WebGLProgram | null = null;
@@ -715,12 +756,6 @@ export class WebGL2Backend implements RenderBackend {
     #activeUnit = -1;
     #boundTexture0: WebGLTexture | null | undefined = undefined;
     #boundTexture1: WebGLTexture | null | undefined = undefined;
-    /**
-     * Last view-projection queued and its version: consecutive `renderMesh3D()` calls with the same camera matrix
-     * share a version, so each program uploads `uViewProj` once per camera change instead of once per draw.
-     */
-    readonly #lastViewProj = new Float32Array(16).fill(Number.NaN);
-    #viewProjVersion = 0;
     /** Bumped each time the shadow map is rendered (its matrix may have moved), see `ProgramInfo.shadowVersion`. */
     #shadowVersion = 0;
 
@@ -731,6 +766,8 @@ export class WebGL2Backend implements RenderBackend {
     #passUbo: WebGLBuffer | null = null;
     readonly #passData = new Float32Array(PASS_FLOATS);
     #passDirty = true;
+    /** Contents of the `BrioPass` buffer on the GPU: a pass with the same camera and values skips the upload. */
+    readonly #passUploaded = new Float32Array(PASS_FLOATS);
     /** `BrioShader.version` each custom shader's cached programs were built from. */
     readonly #shaderVersions = new Map<number, number>();
     /** Programs that failed to compile or link: logged once, then their draws are skipped (D-07). */
@@ -771,6 +808,8 @@ export class WebGL2Backend implements RenderBackend {
     readonly #colorScratch = new Float32Array(4);
     #drawCalls = 0;
     #trianglesRendered = 0;
+    /** Counters of the last ended pass, returned by `stats` (one object, updated in place). */
+    readonly #stats = { drawCalls: 0, triangles: 0, programs: 0 };
 
     constructor() {
         // Exposure 1 until a pass sets its parameters
@@ -943,12 +982,34 @@ export class WebGL2Backend implements RenderBackend {
         return this.#target;
     }
 
-    /** Number of draw calls issued by the last `endFrame()`. */
+    /** What this backend supports: everything, including the GPU timer when the extension exists. */
+    public get capabilities(): RenderCapabilities {
+        return WEBGL2_CAPABILITIES;
+    }
+
+    /**
+     * Counters of the last ended pass: draw calls, triangles submitted (back faces are culled later on the GPU) and
+     * programs compiled so far. The same object is returned each time and updated in place.
+     */
+    public get stats(): Readonly<RenderBackendStats> {
+        this.#stats.programs = this.#programs.size;
+        return this.#stats;
+    }
+
+    /**
+     * Number of draw calls issued by the last ended pass.
+     *
+     * @deprecated Since 0.3: read `stats.drawCalls`.
+     */
     public get drawCalls(): number {
         return this.#drawCalls;
     }
 
-    /** Number of triangles submitted by the last `endFrame()` (back faces are culled later on the GPU). */
+    /**
+     * Number of triangles submitted by the last ended pass (back faces are culled later on the GPU).
+     *
+     * @deprecated Since 0.3: read `stats.triangles`.
+     */
     public get trianglesRendered(): number {
         return this.#trianglesRendered;
     }
@@ -1014,12 +1075,130 @@ export class WebGL2Backend implements RenderBackend {
     }
 
     /**
-     * Begins a pass: restricts drawing to `viewport` and clears its color (or transparency) and depth.
+     * Begins a pass: restricts drawing to its viewport, clears its color (or transparency) and depth, and writes its
+     * view-projection and parameters into the `BrioPass` block. Draws queued by `submit()` are drawn by `endPass()`.
+     *
+     * @param pass Viewport, clear color, camera matrix and parameters of the pass
+     */
+    public beginPass(pass: Readonly<RenderPassDescriptor>): void {
+        this.#beginPassCore(pass.viewport, pass.clearColor);
+        this.setPassParameters(pass.parameters);
+        this.#passData.set(pass.viewProjection, PASS_VIEW_PROJ);
+        this.#viewProjPending = false;
+        this.#passDirty = true;
+    }
+
+    /**
+     * Queues the draws of `submission` for the current pass: color draws (with their shadow casting) and, while a
+     * directional light casts shadows, the draws that only cast. The view-projection of the pass orders them.
+     *
+     * @param submission Draws recorded for this pass; read now, so it can be reset right after
+     */
+    public submit(submission: RenderSubmission): void {
+        const draws = submission.draws;
+        for (let i = 0; i < submission.count; i++) {
+            const draw = draws[i];
+            if (draw.shadowOnly) this.#queueShadowCaster(draw.mesh, draw.material, draw.world);
+            else this.#queue(draw.mesh, draw.material, draw.world, draw.opacity, draw.shadowFlags);
+        }
+    }
+
+    /**
+     * Draws the queued items (shadow map, opaque, then transparent) and updates `stats`. Without a presentation
+     * target, the viewport is copied onto the 2D canvas by the next `present()`.
+     */
+    public endPass(): void {
+        const gl = this.#gl;
+        if (!gl || this.#contextLost) return;
+        this.#drawPass(gl);
+        if (!this.#target) this.#recordComposite();
+    }
+
+    /**
+     * Copies every pass ended since the last call onto the 2D canvas in one `drawImage()`, after erasing the 2D
+     * content under the passes that have no opaque clear color. Does nothing with a presentation target.
+     */
+    public present(): void {
+        if (this.#presentRight >= 0) this.#composite();
+        this.#presentRight = -1;
+        this.#presentBottom = -1;
+        this.#eraseCount = 0;
+    }
+
+    /**
+     * Frees the GPU copy of `resource` (it is uploaded again if drawn later).
+     *
+     * @param resource Mesh or texture whose GPU buffers are released
+     */
+    public release(resource: BrioMesh | BrioTexture): void {
+        if (resource instanceof BrioMesh) this.releaseMesh(resource);
+        else this.releaseTexture(resource);
+    }
+
+    /**
+     * Begins a pass whose view-projection comes from its first `renderMesh3D()` call.
      *
      * @param viewport Normalized viewport `[0..1]`
      * @param clearColor Optional CSS clear color; without it the viewport stays transparent
+     * @deprecated Since 0.3: use `beginPass()`.
      */
     public beginFrame(viewport: ViewportRect, clearColor?: string): void {
+        this.#beginPassCore(viewport, clearColor);
+        this.#viewProjPending = true;
+    }
+
+    /**
+     * Queues `mesh` for this pass. The first call after `beginFrame()` sets the view-projection of the pass; later
+     * calls in the same pass use it whatever `viewProjMatrix` they pass.
+     *
+     * @param mesh 3D `BrioMesh` geometry
+     * @param material `BrioMaterial` appearance
+     * @param worldMatrix Object 4x4 world matrix
+     * @param viewProjMatrix Camera 4x4 view-projection matrix
+     * @param opacity Object opacity (`transform.opacity`), multiplied with `material.opacity`
+     * @param shadowFlags `SHADOW_CAST` and `SHADOW_RECEIVE` bits
+     * @deprecated Since 0.3: record the draw in a `RenderSubmission` and call `submit()`.
+     */
+    public renderMesh3D(
+        mesh: BrioMesh,
+        material: BrioMaterial,
+        worldMatrix: Mat4,
+        viewProjMatrix: Mat4,
+        opacity: number = 1,
+        shadowFlags: number = SHADOW_CAST | SHADOW_RECEIVE,
+    ): void {
+        if (this.#viewProjPending) {
+            this.#passData.set(viewProjMatrix, PASS_VIEW_PROJ);
+            this.#passDirty = true;
+            this.#viewProjPending = false;
+        }
+        this.#queue(mesh, material, worldMatrix, opacity, shadowFlags);
+    }
+
+    /**
+     * Queues `mesh` for the shadow map of the pass only. Ignored while no directional light casts shadows.
+     *
+     * @param mesh Geometry drawn into the shadow map
+     * @param material Surface of the mesh (wireframe materials do not cast)
+     * @param worldMatrix Object 4x4 world matrix
+     * @deprecated Since 0.3: record the draw with `shadowOnly` in a `RenderSubmission` and call `submit()`.
+     */
+    public renderShadowCaster3D(mesh: BrioMesh, material: BrioMaterial, worldMatrix: Mat4): void {
+        this.#queueShadowCaster(mesh, material, worldMatrix);
+    }
+
+    /**
+     * Ends the pass and composites it onto the 2D canvas at once.
+     *
+     * @deprecated Since 0.3: use `endPass()`, then `present()` once after the last pass.
+     */
+    public endFrame(): void {
+        this.endPass();
+        this.present();
+    }
+
+    /** Body of `beginPass()` and `beginFrame()`: viewport, scissor and clears. */
+    #beginPassCore(viewport: ViewportRect, clearColor: string | undefined): void {
         this.#list.reset();
         const gl = this.#gl;
         if (!gl || !this.#surface || !this.#glCanvas || this.#contextLost) return;
@@ -1030,6 +1209,7 @@ export class WebGL2Backend implements RenderBackend {
         if (!target && (this.#glCanvas.width !== w || this.#glCanvas.height !== h)) {
             this.#glCanvas.width = Math.max(1, w);
             this.#glCanvas.height = Math.max(1, h);
+            this.#canvasStale = true;
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.framebuffer : null);
 
@@ -1041,6 +1221,16 @@ export class WebGL2Backend implements RenderBackend {
         const glY = h - this.#py - this.#ph;
         this.#glY = glY;
         this.#shadowReady = false;
+
+        if (!target && this.#canvasStale) {
+            // The union composite of present() also copies the space between viewports: keep it transparent
+            this.#canvasStale = false;
+            if (this.#px > 0 || this.#py > 0 || this.#pw < w || this.#ph < h) {
+                gl.scissor(0, 0, w, h);
+                gl.clearColor(0, 0, 0, 0);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+            }
+        }
         gl.viewport(this.#px, glY, this.#pw, this.#ph);
         gl.scissor(this.#px, glY, this.#pw, this.#ph);
 
@@ -1062,22 +1252,13 @@ export class WebGL2Backend implements RenderBackend {
         this.#clearOn2D = !rgba || rgba[3] < 1;
     }
 
-    /**
-     * Queues `mesh` for this pass; `endFrame()` sorts and draws the queue.
-     *
-     * @param mesh 3D `BrioMesh` geometry
-     * @param material `BrioMaterial` appearance
-     * @param worldMatrix Object 4x4 world matrix
-     * @param viewProjMatrix Camera 4x4 view-projection matrix
-     * @param opacity Object opacity (`transform.opacity`), multiplied with `material.opacity`
-     */
-    public renderMesh3D(
+    /** Queues one color draw; its depth for sorting comes from the view-projection of the pass. */
+    #queue(
         mesh: BrioMesh,
         material: BrioMaterial,
         worldMatrix: Mat4,
-        viewProjMatrix: Mat4,
-        opacity: number = 1,
-        shadowFlags: number = SHADOW_CAST | SHADOW_RECEIVE,
+        opacity: number,
+        shadowFlags: number,
     ): void {
         if (!this.#gl || this.#contextLost || mesh.indices.length === 0 || opacity <= 0) return;
 
@@ -1085,23 +1266,17 @@ export class WebGL2Backend implements RenderBackend {
         item.mesh = mesh;
         item.material = material;
         item.world.set(worldMatrix);
-        item.viewProj.set(viewProjMatrix);
-        const last = this.#lastViewProj;
-        for (let i = 0; i < 16; i++) {
-            if (last[i] !== item.viewProj[i]) {
-                last.set(item.viewProj);
-                this.#viewProjVersion++;
-                break;
-            }
-        }
-        item.viewProjVersion = this.#viewProjVersion;
         item.features = this.#featuresOf(material);
         item.materialId = this.#materialId(material);
-        const vp = viewProjMatrix;
+        const vp = this.#passData;
         const x = worldMatrix[12];
         const y = worldMatrix[13];
         const z = worldMatrix[14];
-        item.depth = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+        item.depth =
+            vp[PASS_VIEW_PROJ + 3] * x +
+            vp[PASS_VIEW_PROJ + 7] * y +
+            vp[PASS_VIEW_PROJ + 11] * z +
+            vp[PASS_VIEW_PROJ + 15];
         item.opacity = opacity;
         item.castsShadow = (shadowFlags & SHADOW_CAST) !== 0;
         item.shadowOnly = false;
@@ -1123,22 +1298,14 @@ export class WebGL2Backend implements RenderBackend {
         this.#list.push(item, material.opacity * opacity < 1);
     }
 
-    /**
-     * Queues `mesh` for the shadow map of the pass only (see `RenderBackend.renderShadowCaster3D`). Ignored while
-     * no directional light casts shadows.
-     *
-     * @param mesh Geometry drawn into the shadow map
-     * @param material Surface of the mesh (wireframe materials do not cast)
-     * @param worldMatrix Object 4x4 world matrix
-     */
-    public renderShadowCaster3D(mesh: BrioMesh, material: BrioMaterial, worldMatrix: Mat4): void {
+    /** Queues one draw for the shadow map only. */
+    #queueShadowCaster(mesh: BrioMesh, material: BrioMaterial, worldMatrix: Mat4): void {
         if (!this.#gl || this.#contextLost || mesh.indices.length === 0) return;
         if (this.#shadowLight < 0 || material.wireframe) return;
         const item = this.#list.next();
         item.mesh = mesh;
         item.material = material;
         item.world.set(worldMatrix);
-        item.viewProjVersion = -1;
         item.features = 0;
         item.materialId = 0;
         item.depth = 0;
@@ -1150,13 +1317,8 @@ export class WebGL2Backend implements RenderBackend {
         this.#list.push(item, false);
     }
 
-    /**
-     * Draws the queued items (opaque first, then transparent) and composites the viewport onto the 2D canvas.
-     */
-    public endFrame(): void {
-        const gl = this.#gl;
-        if (!gl || this.#contextLost) return;
-
+    /** Uploads the dirty blocks, then draws the shadow map, the opaque items and the transparent items. */
+    #drawPass(gl: WebGL2RenderingContext): void {
         this.#drawCalls = 0;
         this.#trianglesRendered = 0;
         if (this.#lightsDirty && this.#lightsUbo) {
@@ -1165,9 +1327,16 @@ export class WebGL2Backend implements RenderBackend {
             this.#lightsDirty = false;
         }
         if (this.#passDirty && this.#passUbo) {
-            gl.bindBuffer(gl.UNIFORM_BUFFER, this.#passUbo);
-            gl.bufferSubData(gl.UNIFORM_BUFFER, 0, this.#passData);
             this.#passDirty = false;
+            const data = this.#passData;
+            const uploaded = this.#passUploaded;
+            let i = 0;
+            while (i < PASS_FLOATS && data[i] === uploaded[i]) i++;
+            if (i < PASS_FLOATS) {
+                gl.bindBuffer(gl.UNIFORM_BUFFER, this.#passUbo);
+                gl.bufferSubData(gl.UNIFORM_BUFFER, 0, data);
+                uploaded.set(data);
+            }
         }
         // Unlike Array.prototype.sort, allocates no work buffer per frame
         const list = this.#list;
@@ -1197,7 +1366,37 @@ export class WebGL2Backend implements RenderBackend {
         }
 
         list.reset();
-        if (!this.#target) this.#composite();
+        this.#stats.drawCalls = this.#drawCalls;
+        this.#stats.triangles = this.#trianglesRendered;
+    }
+
+    /** Adds the pass rect to the union copied by `present()`, and to the rects it erases first when needed. */
+    #recordComposite(): void {
+        const x = this.#px;
+        const y = this.#py;
+        const right = x + this.#pw;
+        const bottom = y + this.#ph;
+        if (this.#pw <= 0 || this.#ph <= 0) return;
+        if (this.#presentRight < 0) {
+            this.#presentLeft = x;
+            this.#presentTop = y;
+            this.#presentRight = right;
+            this.#presentBottom = bottom;
+        } else {
+            this.#presentLeft = Math.min(this.#presentLeft, x);
+            this.#presentTop = Math.min(this.#presentTop, y);
+            this.#presentRight = Math.max(this.#presentRight, right);
+            this.#presentBottom = Math.max(this.#presentBottom, bottom);
+        }
+        if (this.#clearOn2D) {
+            const rects = this.#eraseRects;
+            const at = this.#eraseCount * 4;
+            rects[at] = x;
+            rects[at + 1] = y;
+            rects[at + 2] = this.#pw;
+            rects[at + 3] = this.#ph;
+            this.#eraseCount++;
+        }
     }
 
     /**
@@ -1286,6 +1485,7 @@ export class WebGL2Backend implements RenderBackend {
         gl.bindBuffer(gl.UNIFORM_BUFFER, this.#passUbo);
         gl.bufferData(gl.UNIFORM_BUFFER, this.#passData, gl.DYNAMIC_DRAW);
         gl.bindBufferBase(gl.UNIFORM_BUFFER, PASS_BINDING, this.#passUbo);
+        this.#passUploaded.set(this.#passData);
         this.#passDirty = false;
         // The prefixed name has no typed overload; it exposes the same constants as the standard one
         const prefixed: unknown = gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
@@ -1378,10 +1578,6 @@ export class WebGL2Backend implements RenderBackend {
 
         // Per-draw uniforms; the others are skipped when this program already holds the value (items are grouped
         // by program, then material, so a run of one material uploads its values once)
-        if (info.viewProjVersion !== item.viewProjVersion) {
-            gl.uniformMatrix4fv(info.uViewProj, false, item.viewProj);
-            info.viewProjVersion = item.viewProjVersion;
-        }
         gl.uniformMatrix4fv(info.uWorld, false, item.world);
         const mirrored = this.#computeNormalMatrix(item.world);
         gl.uniformMatrix3fv(info.uNormalMatrix, false, this.#normalMatrix);
@@ -1719,7 +1915,6 @@ export class WebGL2Backend implements RenderBackend {
     #programInfo(gl: WebGL2RenderingContext, program: WebGLProgram, custom: boolean): ProgramInfo {
         const info: ProgramInfo = {
             program,
-            uViewProj: gl.getUniformLocation(program, "uViewProj"),
             uWorld: gl.getUniformLocation(program, "uWorld"),
             uNormalMatrix: gl.getUniformLocation(program, "uNormalMatrix"),
             uColor: gl.getUniformLocation(program, "uColor"),
@@ -1733,7 +1928,6 @@ export class WebGL2Backend implements RenderBackend {
             uShadowStrength: gl.getUniformLocation(program, "uShadowStrength"),
             custom,
             parameters: new Map(),
-            viewProjVersion: -1,
             color: new Float32Array(4).fill(Number.NaN),
             emissive: new Float32Array(3).fill(Number.NaN),
             alphaCutoff: Number.NaN,
@@ -2012,27 +2206,29 @@ export class WebGL2Backend implements RenderBackend {
         return linear;
     }
 
-    /** Copies the pass viewport from the WebGL2 canvas onto the 2D canvas. */
+    /**
+     * Copies the union of the passes recorded since the last `present()` from the WebGL2 canvas onto the 2D canvas,
+     * after erasing the 2D content under the passes without an opaque clear color. The space between viewports is
+     * transparent on the WebGL2 canvas, so the single copy leaves the 2D content there as it was.
+     */
     #composite(): void {
+        this.#canvasStale = true;
         const ctx = this.#ctx2d;
-        if (!ctx || !this.#glCanvas || this.#pw <= 0 || this.#ph <= 0) return;
+        if (!ctx || !this.#glCanvas) return;
+        const x = this.#presentLeft;
+        const y = this.#presentTop;
+        const w = this.#presentRight - x;
+        const h = this.#presentBottom - y;
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = "source-over";
         ctx.imageSmoothingEnabled = false;
-        if (this.#clearOn2D) ctx.clearRect(this.#px, this.#py, this.#pw, this.#ph);
-        ctx.drawImage(
-            this.#glCanvas as CanvasImageSource,
-            this.#px,
-            this.#py,
-            this.#pw,
-            this.#ph,
-            this.#px,
-            this.#py,
-            this.#pw,
-            this.#ph,
-        );
+        const rects = this.#eraseRects;
+        for (let i = 0; i < this.#eraseCount * 4; i += 4) {
+            ctx.clearRect(rects[i], rects[i + 1], rects[i + 2], rects[i + 3]);
+        }
+        ctx.drawImage(this.#glCanvas as CanvasImageSource, x, y, w, h, x, y, w, h);
         ctx.restore();
     }
 

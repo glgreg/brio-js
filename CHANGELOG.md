@@ -25,12 +25,35 @@ While the major version is `0`, minor releases may include breaking changes.
   a `BrioCamera3D` in stereo through the three hooks above, and exposes the player `origin`, `worldScale`, the `head`
   pose and session events. Tested with a fake session and an emulated WebXR runtime in Playwright; not yet measured
   on a headset.
+- Render contract v2 (R-01, second slice): `RenderBackend.beginPass(pass)` (`RenderPassDescriptor`: viewport, clear
+  color, view-projection, pass parameters), `submit(submission)`, `endPass()`, `present()`, `capabilities`
+  (`RenderCapabilities`), `stats` (`RenderBackendStats`) and `release(resource)`. `RenderSubmission` holds the draws
+  of a pass (`SubmittedDraw`) in a pool, so a steady scene allocates nothing per frame. `WebGL2Backend` and
+  `Canvas2DBackend` implement it.
+- Benchmark scene `meshes-1k-split4`: 1,000 cubes seen by four quarter-screen cameras.
 
 ### Changed
+
+- 3D passes go through render contract v2. `WebGL2Backend` copies all the passes of a source onto the 2D canvas in one
+  `drawImage()` at `present()` instead of one copy per pass, and reads the camera matrix from the `BrioPass` uniform
+  block, uploaded once per pass (and skipped when unchanged), instead of a `uViewProj` uniform per program. Four
+  split-screen cameras over 1,000 cubes went from about 72 ms to about 42 ms per frame under SwiftShader, with an
+  identical image; single-camera scenes are unchanged. **Breaking for code that implements `RenderBackend`**: the v2
+  members are required by the type. A backend written against the first contract still runs: type it as
+  `LegacyRenderBackend` (accepted by `BrioRenderer.registerBackend()`), and the engine drives it through an internal
+  adapter.
 
 - A camera with `views` (the eyes of a headset) renders the directional shadow map once per frame instead of once
   per view: later views reuse the first view's map through the new optional `RenderPassParameters.reuseShadowMap`.
   The image is unchanged and a stereo frame does half the shadow work.
+
+### Deprecated
+
+- First render contract members, kept as optional members of `RenderBackend` and on the built-in backends:
+  `beginFrame()`, `setPassParameters()`, `renderMesh3D()`, `renderShadowCaster3D()`, `endFrame()`, `drawCalls`,
+  `trianglesRendered`, `releaseMesh()` and `releaseTexture()`. Use `beginPass()`, `submit()`, `endPass()`,
+  `present()`, `stats` and `release()`. On `WebGL2Backend`, the first `renderMesh3D()` of a pass now sets the
+  view-projection of the whole pass.
 
 ### Fixed
 

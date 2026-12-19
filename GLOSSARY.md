@@ -122,6 +122,14 @@ _Avoid_: Renderer (for the backend), Driver, Storage Backend (a storage tier is 
 The per-frame stage that draws the game, then the active scene: 2D passes per 2D camera, 3D passes per 3D camera, then every `ui` layer on top.
 _Avoid_: Render Loop, Pipeline (for the frame composition)
 
+**Render Submission (`RenderSubmission`)**:
+The draws the compositor hands to a backend for one 3D pass (`RenderBackend.submit()`): mesh, material, world matrix, opacity, shadow flags and whether the draw only casts a shadow, in submission order and pooled. The backend turns them into its own Render List.
+_Avoid_: Draw List, Command List (for the submission)
+
+**Present (`RenderBackend.present()`)**:
+The call that brings every 3D pass ended since the previous one onto the visible canvas, once per compositor source. `WebGL2Backend` copies them in one `drawImage()`; `Canvas2DBackend` draws on the canvas directly and does nothing.
+_Avoid_: Flush, Swap (for this call)
+
 **Render List (`RenderList`)**:
 The draws a backend queued for one pass, pooled and split into opaque (sorted by a packed state key, then front-to-back) and transparent (back-to-front). It makes no graphics API call, so every GPU backend shares it.
 _Avoid_: Draw Queue, Command Buffer (for the list itself)

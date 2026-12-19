@@ -156,6 +156,54 @@ export const SCENES = {
         },
     },
 
+    "meshes-1k-split4": {
+        description:
+            "1,000 static lit cubes seen by 4 cameras in quarter viewports (one composite per frame instead of 4, R-01)",
+        objects: 1_000,
+        async build(B) {
+            const count = this.objects;
+            const game = createGame(B, "3d", count + 16);
+            game.preload(() => [
+                B.BrioMesh.createBox("mesh_box", 0.6, 0.6, 0.6),
+                new B.BrioMaterial("mat_box", { color: "#7aa2c8" }),
+            ]);
+            game.load(() => {
+                const out = [new B.BrioLight("sun", "directional")];
+                const eyes = [
+                    { x: 0, y: 30, z: 40 },
+                    { x: 40, y: 30, z: 0 },
+                    { x: 0, y: 30, z: -40 },
+                    { x: -40, y: 30, z: 0 },
+                ];
+                for (let c = 0; c < 4; c++) {
+                    out.push(
+                        new B.BrioCamera3D(`cam_${c}`, {
+                            position: eyes[c],
+                            target: { x: 0, y: 0, z: 0 },
+                            viewport: new B.BrioViewport(
+                                (c % 2) * 0.5,
+                                Math.floor(c / 2) * 0.5,
+                                0.5,
+                                0.5,
+                            ),
+                            far: 300,
+                        }),
+                    );
+                }
+                const side = Math.ceil(Math.sqrt(count));
+                for (let i = 0; i < count; i++) {
+                    const object = new B.BrioObject3D(`obj_${i}`, "mesh_box", "mat_box");
+                    object.transform.position.x = (i % side) - side / 2;
+                    object.transform.position.z = Math.floor(i / side) - side / 2;
+                    out.push(object);
+                }
+                return out;
+            });
+            await game.ready();
+            return { game, tick() {} };
+        },
+    },
+
     "meshes-4k-hierarchy": {
         description:
             "4,000 lit cubes in 500 chains of 8 parts; each frame every root turns, so every world matrix changes (WP-08)",
