@@ -128,6 +128,12 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ### Fixed
 
+- 3D frustum culling and the shadow caster test no longer cut objects under shear. The bounding sphere of a mesh grew
+  by the longest column of its world matrix, which bounds the stretch only when the columns are orthogonal. A child
+  rotated 45 degrees under a parent scaled `(2, 1, 1)`, common in glTF models, reaches 2 along x while each column
+  is about 1.58 long, so an object whose only visible part was that edge disappeared. The compositor now uses the
+  Frobenius norm of the matrix, always an upper bound, when its columns are not orthogonal, and keeps the tight
+  bound for rotation and scale.
 - `BrioInputMap.isPressed()` no longer drops a second press that lands before the next frame. When an action was
   still held as one frame closed, and its key was then released and pressed again before the next frame, the map
   ignored the new press, although `game.keyboard.isPressed()` reported it. The miss showed up at low frame rates and

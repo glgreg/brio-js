@@ -1205,11 +1205,19 @@ export class BrioCompositor {
         c.x = world[0] * bounds.x + world[4] * bounds.y + world[8] * bounds.z + world[12];
         c.y = world[1] * bounds.x + world[5] * bounds.y + world[9] * bounds.z + world[13];
         c.z = world[2] * bounds.x + world[6] * bounds.y + world[10] * bounds.z + world[14];
-        // The largest axis scale bounds the stretched sphere
+        // Stretch of the sphere: the largest column length when the columns are orthogonal (rotation and scale),
+        // else the Frobenius norm, an upper bound under shear (a non-uniformly scaled parent over a rotated child)
         const sx = world[0] * world[0] + world[1] * world[1] + world[2] * world[2];
         const sy = world[4] * world[4] + world[5] * world[5] + world[6] * world[6];
         const sz = world[8] * world[8] + world[9] * world[9] + world[10] * world[10];
-        this.#cullRadius = bounds.radius * Math.sqrt(Math.max(sx, sy, sz));
+        const dxy = world[0] * world[4] + world[1] * world[5] + world[2] * world[6];
+        const dxz = world[0] * world[8] + world[1] * world[9] + world[2] * world[10];
+        const dyz = world[4] * world[8] + world[5] * world[9] + world[6] * world[10];
+        const sum = sx + sy + sz;
+        const tolerance = 1e-6 * sum * sum;
+        const orthogonal =
+            dxy * dxy <= tolerance && dxz * dxz <= tolerance && dyz * dyz <= tolerance;
+        this.#cullRadius = bounds.radius * Math.sqrt(orthogonal ? Math.max(sx, sy, sz) : sum);
         return true;
     }
 
