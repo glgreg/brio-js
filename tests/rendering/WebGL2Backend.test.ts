@@ -166,6 +166,8 @@ describe("WebGL2Backend", () => {
 
     it("draws opaque meshes front-to-back, then transparent ones back-to-front with blending and no depth writes", async () => {
         const backend = await createBackend();
+        // With instancing off the list ignores meshes: opaque items of one material go front-to-back
+        backend.autoInstancing = false;
         const near = BrioMesh.createBox("near", 1, 1, 1);
         const far = BrioMesh.createBox("far", 1, 1, 1);
         const glassNear = BrioMesh.createBox("glass_near", 1, 1, 1);
@@ -329,6 +331,8 @@ describe("WebGL2Backend", () => {
 
     it("skips uniform uploads and texture binds that would not change the program or unit state", async () => {
         const backend = await createBackend();
+        // One draw per item, so the per-draw uniforms show (instanced draws are covered in Instancing.test.ts)
+        backend.autoInstancing = false;
         const bitmap = double<ImageBitmap>({ width: 64, height: 32, close() {} });
         const textured = new BrioMaterial("mat_tex", {
             color: "#ff0000",

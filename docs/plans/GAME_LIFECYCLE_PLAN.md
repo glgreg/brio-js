@@ -317,7 +317,7 @@ P1, L. Depends on R-01. Design: WP-20.
 
 Accept: as in WP-20, and a static scene issues no shadow draw after its first frame.
 
-#### R-08 Instancing and static batches `[ ]`
+#### R-08 Instancing and static batches `[~]` (slice 1: `feat/r-08-instancing`)
 
 P1, L. Depends on R-01, F-04. Design: WP-14, extended. Decision DL-09. Stones: `rendering`, `objects`, `ecs`.
 
@@ -337,6 +337,20 @@ game.rendering.autoInstancing = true; // default; threshold decided by benchmark
 - Canvas2D: instances are expanded to single draws.
 
 Engine: the mechanism and the grouping. Developer: deciding what is static. Accept: 10,000 instances of 20 meshes within the draw-call budget of F-03; `renderStats` reports instances and merged draws.
+
+Slices: (1) automatic merging in the WebGL2 render list, color passes and shadow map, `game.rendering.autoInstancing`,
+counters; (2) `BrioInstancedMesh` with per-instance color, and static batches (`scene.addStatic()`) outside the ECS;
+(3) grid culling of instance groups, and the 10,000-instance acceptance scene.
+
+Done (slice 1, branch `feat/r-08-instancing`):
+- The render list groups opaque items of one material by mesh (`RenderItem.meshKey`); runs of three or more items
+  sharing program, material and mesh draw with `drawElementsInstanced` (2,048 per call, mirrored instances in a
+  second call), with an instanced program variant and an instanced shadow depth program.
+- Threshold by benchmark (SwiftShader, groups of k per mesh): pairs neutral, three and more faster, so 3.
+- Browser test: identical pixels with the setting on and off (standard shading, mirrored transforms, a vertex hook,
+  shadows, transparency), 12 draw calls against 126; golden frames unchanged.
+- F-03 (SwiftShader, interleaved, `--runs 3`): `meshes-4k-static` 4,000 draw calls to 2, 36.55 / 39.3 ms to
+  30.6 / 33.25 ms; `meshes-2k-20` 2,000 draw calls to 20, frame time unchanged (rasterization on the CPU dominates).
 
 #### R-09 Level of detail `[ ]`
 

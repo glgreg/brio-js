@@ -131,6 +131,10 @@ export interface RenderBackendStats {
     readonly triangles: number;
     /** Shader programs (or pipelines) currently linked, `0` for backends without programs. */
     readonly programs: number;
+    /** Items the last `endPass()` drew through instanced draws (also in `drawCalls` as merged draws); optional. */
+    readonly instances?: number;
+    /** Instanced draw calls of the last `endPass()` (included in `drawCalls`); optional. */
+    readonly instancedDraws?: number;
 }
 
 /**
@@ -218,6 +222,13 @@ export interface RenderBackend {
 
     /** Counters of the last ended pass. */
     readonly stats: RenderBackendStats;
+
+    /**
+     * Optional: whether the backend merges consecutive opaque draws that share mesh, material and program into
+     * instanced draws (R-08). It changes the number of draw calls, never the image. Set by `BrioGame` from
+     * `game.rendering.autoInstancing` every frame.
+     */
+    autoInstancing?: boolean;
 
     /**
      * Blocks until the GPU has finished every command submitted so far. For tools that time frames without vsync
