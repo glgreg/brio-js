@@ -105,6 +105,13 @@ export interface CompositorStats {
     drawCalls3D: number;
     /** Triangles the 3D backend submitted in the last frame (`0` when the backend does not report them). */
     triangles3D: number;
+    /**
+     * 3D items drawn through instanced draws in the last frame, color and shadow passes (`autoInstancing`, R-08;
+     * `0` when the backend does not report them).
+     */
+    instances3D: number;
+    /** Instanced draw calls of the last frame (included in `drawCalls3D`). */
+    instancedDraws3D: number;
     /** `BrioObject2D` sprites drawn by the GPU 2D renderer in the last frame (also counted in `objectsDrawn`). */
     gpuSprites2D: number;
     /**
@@ -199,6 +206,8 @@ export class BrioCompositor {
         objects3DShadowOnly: 0,
         drawCalls3D: 0,
         triangles3D: 0,
+        instances3D: 0,
+        instancedDraws3D: 0,
         gpuSprites2D: 0,
         spriteRuns2D: 0,
     };
@@ -368,6 +377,8 @@ export class BrioCompositor {
         stats.objects3DShadowOnly = 0;
         stats.drawCalls3D = 0;
         stats.triangles3D = 0;
+        stats.instances3D = 0;
+        stats.instancedDraws3D = 0;
         stats.gpuSprites2D = 0;
         stats.spriteRuns2D = 0;
         // A frame that threw left its run open: the backend drops it when the next run begins
@@ -941,6 +952,8 @@ export class BrioCompositor {
         const stats = backend.stats;
         this.#stats.drawCalls3D += stats.drawCalls;
         this.#stats.triangles3D += stats.triangles;
+        this.#stats.instances3D += stats.instances ?? 0;
+        this.#stats.instancedDraws3D += stats.instancedDraws ?? 0;
         if (this.#boundsCount > 0) {
             // The outlines go above this pass, so it reaches the canvas first
             backend.present();

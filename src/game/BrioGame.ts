@@ -254,13 +254,24 @@ interface GameStateCapture {
 }
 
 /**
- * Canvas 2D image interpolation settings exposed via `game.rendering`.
+ * Rendering settings exposed via `game.rendering`: 2D image interpolation, and 3D draw merging.
  */
 export interface CanvasRendering {
     /** Interpolation mode (`"smooth"` for bilinear/bicubic filtering, `"pixelated"` for nearest-neighbor pixel art). */
     mode: "smooth" | "pixelated";
     /** Browser smoothing quality level when `mode === "smooth"`. */
     smoothness: ImageSmoothingQuality;
+    /**
+     * Whether the GPU backend draws consecutive opaque 3D objects that share mesh and material with one instanced
+     * call (R-08); on unless `false`. The image is the same either way: turn it off to measure the difference.
+     * `renderStats.instances3D` and `instancedDraws3D` report what it merged.
+     *
+     * @example
+     * ```ts
+     * game.rendering.autoInstancing = false;
+     * ```
+     */
+    autoInstancing?: boolean;
 }
 
 /**
@@ -471,7 +482,7 @@ export class BrioGame {
     /** Spatial dimension preset (`"2d"`, `"3d"`, or `"hybrid"`). */
     #dimension: BrioGameDimension = "2d";
     /** Canvas image interpolation settings (`mode` and `smoothness`). */
-    #rendering: CanvasRendering = { mode: "smooth", smoothness: "medium" };
+    #rendering: CanvasRendering = { mode: "smooth", smoothness: "medium", autoInstancing: true };
     /** Global scale multiplier applied to all rendered objects. */
     #scale: number = 1;
     /** Requested pixel ratio (`"auto"` follows `devicePixelRatio`). */
@@ -2410,6 +2421,8 @@ export class BrioGame {
         sources.length = 0;
         sources.push(this.#source);
         if (this.#activeScene) sources.push(this.#activeScene.compositorSource);
+        const backend = this.#backend3D;
+        if (backend) backend.autoInstancing = this.#rendering.autoInstancing !== false;
 
         this.#compositor.renderFrame(
             this.ctx,

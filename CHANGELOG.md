@@ -56,6 +56,12 @@ While the major version is `0`, minor releases may include breaking changes.
   and a run composites only the bounding box of its sprites.
 - Benchmark scenes `sprites-10k-canvas2d`, `sprites-50k` and `sprites-50k-canvas2d`, so the two 2D paths are compared
   on the same machine.
+- Automatic instancing (R-08, first slice): `game.rendering.autoInstancing` (on unless `false`). `WebGL2Backend` draws
+  a run of three or more consecutive opaque objects that share mesh, material and program with one
+  `drawElementsInstanced` call (up to 2,048 per call), color passes and shadow map alike; mirrored transforms get a
+  second call with the other winding. A `BrioShader` vertex hook that reads `uWorld` keeps working. New counters:
+  `renderStats.instances3D` and `instancedDraws3D` (from the optional `RenderBackendStats.instances` and
+  `instancedDraws`), shown by the stats overlay, and the optional `RenderBackend.autoInstancing`.
 
 ### Changed
 
@@ -83,6 +89,12 @@ While the major version is `0`, minor releases may include breaking changes.
   10,000 sprites costs about the same on both paths and 50,000 sprites about 23% less on the GPU path; the main-thread
   work outside rasterization went from about 31 ms to about 5 ms at 10,000 sprites, which is the part a hardware GPU
   removes. **Breaking for code that implements `RenderBackend`**: `capabilities.sprites2D` is required by the type.
+
+- **Default change**: 3D objects that share mesh and material draw instanced (`game.rendering.autoInstancing`), and
+  the opaque draw order groups items of one material by mesh before depth. The image is unchanged (identical pixels
+  in the browser test, golden frames unchanged). `meshes-4k-static` went from 4,000 draw calls to 2 and about 16%
+  faster under SwiftShader; `meshes-2k-20` from 2,000 draw calls to 20 with the same frame time there, since
+  SwiftShader rasterizes on the CPU and the draw-call cost a hardware GPU saves does not show.
 
 ### Deprecated
 

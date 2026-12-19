@@ -130,6 +130,10 @@ _Avoid_: Draw List, Command List (for the submission)
 The call that brings every 3D pass ended since the previous one onto the visible canvas, once per compositor source. `WebGL2Backend` copies them in one `drawImage()`; `Canvas2DBackend` draws on the canvas directly and does nothing.
 _Avoid_: Flush, Swap (for this call)
 
+**Automatic Instancing (`game.rendering.autoInstancing`)**:
+The GPU backend draws a run of consecutive opaque objects that share mesh, material and program (three or more) with one instanced call, the per-object matrices read from an instance buffer, in color passes and in the shadow map. The image is the same with it off; `renderStats.instances3D` and `instancedDraws3D` report what it merged.
+_Avoid_: Batching (for this mechanism, which merges draws of one mesh only), GPU Instancing (for the setting)
+
 **GPU 2D Renderer (`renderer2D`)**:
 The path that draws 2D sprites as instanced quads on a GPU backend instead of one `drawImage()` per sprite: the compositor opens a Sprite Run per camera viewport and the backend blends it over the 2D canvas. Text, tile maps, static layer caches and debug overlays stay on the 2D canvas, in layer order.
 _Avoid_: WebGL Mode, Hardware Canvas (for this path)

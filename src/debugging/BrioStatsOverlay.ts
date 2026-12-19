@@ -47,6 +47,11 @@ export function statsOverlayLines(
             `3D     ${count(stats.objects3DDrawn)} drawn, ${count(stats.objects3DCulled)} culled`,
             `       ${count(stats.drawCalls3D)} calls, ${count(stats.triangles3D)} tris`,
         );
+        if (stats.instancedDraws3D > 0) {
+            lines.push(
+                `       ${count(stats.instances3D)} instanced in ${count(stats.instancedDraws3D)} calls`,
+            );
+        }
     }
     const timings = profile.systems;
     const shown = Math.min(systems, timings.length);

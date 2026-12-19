@@ -104,6 +104,30 @@ const MAX_ANISOTROPY = 8;
 const ATTR_POSITION = 0;
 const ATTR_NORMAL = 1;
 const ATTR_UV = 2;
+/** Per-instance world matrix of instanced draws: a `mat4` attribute takes locations 3 to 6. */
+const ATTR_INSTANCE_WORLD = 3;
+/** Per-instance normal matrix of instanced draws: a `mat3` attribute takes locations 7 to 9. */
+const ATTR_INSTANCE_NORMAL = 7;
+/** Floats per instance in the instance buffer: world matrix (16), then normal matrix (9). */
+const INSTANCE_FLOATS = 25;
+const INSTANCE_STRIDE = INSTANCE_FLOATS * 4;
+
+/**
+ * Most instances one instanced draw holds (R-08); a longer run of one mesh and material is split into several draws,
+ * so the instance buffer stays at 200 KB.
+ *
+ * @internal
+ */
+export const MAX_INSTANCES_PER_DRAW = 2048;
+
+/**
+ * Shortest run of opaque items sharing mesh, material and program that `autoInstancing` draws with one instanced
+ * call; shorter runs keep one draw per item. Decided by benchmark (R-08, rendering stone): pairs gained nothing,
+ * runs of three and more did.
+ *
+ * @internal
+ */
+export const MIN_AUTO_INSTANCES = 3;
 
 /** Program variant feature bits (one compiled program per combination in use). */
 const FEATURE_MAP = 1;
@@ -114,8 +138,10 @@ const FEATURE_STANDARD = 16;
 const FEATURE_SHADOW = 32;
 /** The map is a render target attachment, which holds premultiplied color. */
 const FEATURE_PREMULTIPLIED_MAP = 64;
+/** Instanced draw: the world and normal matrices come from per-instance attributes (vertex shader only). */
+const FEATURE_INSTANCED = 128;
 /** Program cache key span per custom shader: `features + FEATURE_KEY_SPAN * shader.id`. */
-const FEATURE_KEY_SPAN = 128;
+const FEATURE_KEY_SPAN = 256;
 
 /**
  * GLSL sources of the program variant with feature bits `features` (`FEATURE_*`), shared by the program cache and
@@ -138,6 +164,7 @@ export function buildShaderSources(
     let vertex = VERTEX_SHADER;
     let fragment = FRAGMENT_SHADER;
     const vertexDefines: string[] = [];
+    if (features & FEATURE_INSTANCED) vertexDefines.push("#define USE_INSTANCING");
     if (hooks?.vertex) {
         vertexDefines.push("#define USE_VERTEX_HOOK");
         vertex = vertex.replace(VERTEX_HOOK_MARKER, () => `#line 1 1\n${hooks.vertex}\n#line 0 0`);
@@ -168,6 +195,22 @@ void main() {
     fragment: `#version 300 es
 precision mediump float;
 void main() {}`,
+};
+
+/**
+ * Depth-only program of the shadow pass for instanced draws (R-08): the world matrix is an instance attribute.
+ *
+ * @internal
+ */
+export const SHADOW_DEPTH_INSTANCED_SHADERS = {
+    vertex: `#version 300 es
+layout(location = 0) in vec3 aPosition;
+layout(location = ${ATTR_INSTANCE_WORLD}) in mat4 aWorld;
+uniform mat4 uLightViewProj;
+void main() {
+    gl_Position = uLightViewProj * (aWorld * vec4(aPosition, 1.0));
+}`,
+    fragment: SHADOW_DEPTH_SHADERS.fragment,
 };
 
 /**
@@ -222,8 +265,16 @@ const VERTEX_SHADER = `
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
+#ifdef USE_INSTANCING
+// Instanced draw (R-08): one world and normal matrix per instance. Hooks that read uWorld keep working
+layout(location = ${ATTR_INSTANCE_WORLD}) in mat4 aWorld;
+layout(location = ${ATTR_INSTANCE_NORMAL}) in mat3 aNormalMatrix;
+#define uWorld aWorld
+#define uNormalMatrix aNormalMatrix
+#else
 uniform mat4 uWorld;
 uniform mat3 uNormalMatrix;
+#endif
 out vec3 vNormal;
 out vec3 vWorldPosition;
 out vec2 vUv;
@@ -549,8 +600,13 @@ function removeItem<T>(list: T[], item: T): void {
 interface GpuGeometry {
     vao: WebGLVertexArrayObject;
     buffers: WebGLBuffer[];
+    /** Vertex attributes the mesh supplies (location, components, buffer), replayed by the instanced vertex array. */
+    layout: { location: number; size: number; buffer: WebGLBuffer }[];
+    indexBuffer: WebGLBuffer;
     indexType: number;
     indexCount: number;
+    /** Vertex array with the shared instance buffer as matrix attributes, built on the first instanced draw. */
+    instanceVao?: WebGLVertexArrayObject;
     /** Line-list edge buffer, built on the first wireframe draw. */
     wireVao?: WebGLVertexArrayObject;
     wireBuffer?: WebGLBuffer;
@@ -663,6 +719,7 @@ function createDrawItem(): DrawItem {
     unusedMaterial ??= new BrioMaterial("mat_unused");
     return {
         stateKey: 0,
+        meshKey: 0,
         depth: 0,
         mesh: unusedMesh,
         material: unusedMaterial,
@@ -775,6 +832,21 @@ export class WebGL2Backend implements RenderBackend {
     readonly #clearColors = new Map<string, [number, number, number, number] | null>();
     #materialIds = new WeakMap<BrioMaterial, number>();
     #nextMaterialId = 1;
+    /** Mesh ids for the render list's mesh grouping (`RenderItem.meshKey`). */
+    #meshIds = new WeakMap<BrioMesh, number>();
+    #nextMeshId = 1;
+    /**
+     * Whether consecutive opaque items sharing mesh, material and program are drawn with one instanced call (R-08).
+     * The image is the same either way; turn it off to compare.
+     */
+    public autoInstancing = true;
+    /** Shared per-instance attribute buffer, re-specified for every instanced draw (orphaning). */
+    #instanceBuffer: WebGLBuffer | null = null;
+    /** CPU copy of one instanced draw, allocated on the first one. */
+    #instanceData: Float32Array | undefined;
+    /** Instances drawn by instanced calls in the last pass, and those calls. */
+    #instances = 0;
+    #instancedDraws = 0;
 
     /** Draws queued in the current pass (shared, API-free list: `src/rendering/gpu/RenderList.ts`). */
     readonly #list = new RenderList<DrawItem>(createDrawItem);
@@ -841,6 +913,8 @@ export class WebGL2Backend implements RenderBackend {
     #shadowFramebuffer: WebGLFramebuffer | null = null;
     #shadowResolution = 0;
     #depthProgram: DepthProgramInfo | null = null;
+    /** Instanced variant of the depth program; `null` until shadows first draw, `false` when it failed. */
+    #depthInstancedProgram: DepthProgramInfo | null | false = null;
     /** The error material's program, linked on first need; `false` once it failed (then the draws are skipped). */
     #errorProgram: ProgramInfo | null | false = null;
     /** Set once the depth program or framebuffer failed: shadows stay off instead of failing every frame. */
@@ -880,7 +954,13 @@ export class WebGL2Backend implements RenderBackend {
     #inkBottom = -Infinity;
     #trianglesRendered = 0;
     /** Counters of the last ended pass, returned by `stats` (one object, updated in place). */
-    readonly #stats = { drawCalls: 0, triangles: 0, programs: 0 };
+    readonly #stats = {
+        drawCalls: 0,
+        triangles: 0,
+        programs: 0,
+        instances: 0,
+        instancedDraws: 0,
+    };
 
     constructor() {
         // Exposure 1 until a pass sets its parameters
@@ -1190,6 +1270,8 @@ export class WebGL2Backend implements RenderBackend {
             this.#trianglesRendered = 0;
             this.#stats.drawCalls = 0;
             this.#stats.triangles = 0;
+            this.#stats.instances = 0;
+            this.#stats.instancedDraws = 0;
             return;
         }
         this.#drawPass(gl);
@@ -1663,6 +1745,7 @@ export class WebGL2Backend implements RenderBackend {
         item.world.set(worldMatrix);
         item.features = this.#featuresOf(material);
         item.materialId = this.#materialId(material);
+        item.meshKey = this.#meshId(mesh);
         const vp = this.#passData;
         const x = worldMatrix[12];
         const y = worldMatrix[13];
@@ -1703,6 +1786,7 @@ export class WebGL2Backend implements RenderBackend {
         item.world.set(worldMatrix);
         item.features = 0;
         item.materialId = 0;
+        item.meshKey = this.#meshId(mesh);
         item.depth = 0;
         item.opacity = 1;
         item.castsShadow = true;
@@ -1716,6 +1800,8 @@ export class WebGL2Backend implements RenderBackend {
     #drawPass(gl: WebGL2RenderingContext): void {
         this.#drawCalls = 0;
         this.#trianglesRendered = 0;
+        this.#instances = 0;
+        this.#instancedDraws = 0;
         if (this.#lightsDirty && this.#lightsUbo) {
             gl.bindBuffer(gl.UNIFORM_BUFFER, this.#lightsUbo);
             gl.bufferSubData(gl.UNIFORM_BUFFER, 0, this.#lightData);
@@ -1747,9 +1833,34 @@ export class WebGL2Backend implements RenderBackend {
         this.#setBlend(false);
         this.#setDepthMask(true);
         const opaque = list.opaque;
-        for (let i = 0; i < list.opaqueCount; i++) {
+        const opaqueCount = list.opaqueCount;
+        const instancing = this.autoInstancing;
+        for (let i = 0; i < opaqueCount; ) {
             const item = opaque[i];
-            if (!item.shadowOnly) this.#draw(gl, item);
+            if (item.shadowOnly) {
+                i++;
+                continue;
+            }
+            // The list groups items by program, material, then mesh: a run of one mesh is consecutive
+            let end = i + 1;
+            if (instancing && !item.material.wireframe) {
+                const limit = Math.min(opaqueCount, i + MAX_INSTANCES_PER_DRAW);
+                while (end < limit) {
+                    const next = opaque[end];
+                    if (
+                        next.shadowOnly ||
+                        next.stateKey !== item.stateKey ||
+                        next.mesh !== item.mesh ||
+                        next.shader !== item.shader
+                    ) {
+                        break;
+                    }
+                    end++;
+                }
+            }
+            if (end - i >= MIN_AUTO_INSTANCES) this.#drawInstanced(gl, opaque, i, end);
+            else for (let k = i; k < end; k++) this.#draw(gl, opaque[k]);
+            i = end;
         }
 
         if (list.transparentCount > 0) {
@@ -1763,6 +1874,8 @@ export class WebGL2Backend implements RenderBackend {
         list.reset();
         this.#stats.drawCalls = this.#drawCalls;
         this.#stats.triangles = this.#trianglesRendered;
+        this.#stats.instances = this.#instances;
+        this.#stats.instancedDraws = this.#instancedDraws;
     }
 
     /** Adds the pass rect to the union copied by `present()`, and to the rects it erases first when needed. */
@@ -1850,6 +1963,7 @@ export class WebGL2Backend implements RenderBackend {
             if (this.#shadowTexture) gl.deleteTexture(this.#shadowTexture);
             if (this.#shadowFramebuffer) gl.deleteFramebuffer(this.#shadowFramebuffer);
             if (this.#depthProgram) gl.deleteProgram(this.#depthProgram.program);
+            if (this.#depthInstancedProgram) gl.deleteProgram(this.#depthInstancedProgram.program);
             if (this.#errorProgram) gl.deleteProgram(this.#errorProgram.program);
             for (const query of this.#pendingQueries) gl.deleteQuery(query);
             if (this.#activeQuery) gl.deleteQuery(this.#activeQuery);
@@ -1941,6 +2055,8 @@ export class WebGL2Backend implements RenderBackend {
         this.#shadowFramebuffer = null;
         this.#shadowResolution = 0;
         this.#depthProgram = null;
+        this.#depthInstancedProgram = null;
+        this.#instanceBuffer = null;
         this.#errorProgram = null;
         this.#shadowReady = false;
         this.#shadowMapValid = false;
@@ -1976,6 +2092,15 @@ export class WebGL2Backend implements RenderBackend {
         return features;
     }
 
+    #meshId(mesh: BrioMesh): number {
+        let id = this.#meshIds.get(mesh);
+        if (id === undefined) {
+            id = this.#nextMeshId++;
+            this.#meshIds.set(mesh, id);
+        }
+        return id;
+    }
+
     #materialId(material: BrioMaterial): number {
         let id = this.#materialIds.get(material);
         if (id === undefined) {
@@ -1988,24 +2113,147 @@ export class WebGL2Backend implements RenderBackend {
     #draw(gl: WebGL2RenderingContext, item: DrawItem): void {
         const material = item.material;
         const geometry = this.#geometryFor(gl, item.mesh);
+        const info = this.#prepareDraw(gl, item, 0);
+        if (!info) return;
+
+        // Per-draw uniforms; the material's were skipped by #prepareDraw() when this program already holds them
+        gl.uniformMatrix4fv(info.uWorld, false, item.world);
+        const mirrored = this.#computeNormalMatrix(item.world);
+        gl.uniformMatrix3fv(info.uNormalMatrix, false, this.#normalMatrix);
+        // A mirroring transform flips the winding, so front faces become clockwise (as in three.js)
+        this.#setFrontFaceCW(mirrored);
+
+        if (material.wireframe) {
+            const vao = this.#wireVaoFor(gl, item.mesh, geometry);
+            this.#bindVao(gl, vao);
+            gl.drawElements(gl.LINES, geometry.wireCount, geometry.indexType, 0);
+        } else {
+            this.#bindVao(gl, geometry.vao);
+            gl.drawElements(gl.TRIANGLES, geometry.indexCount, geometry.indexType, 0);
+        }
+        this.#drawCalls++;
+        this.#trianglesRendered += item.mesh.triangleCount;
+    }
+
+    /**
+     * Draws `items[start..end)` (at most `MAX_INSTANCES_PER_DRAW`), which share mesh, material and program, with
+     * instanced calls (R-08): one, or two when some transforms mirror. Falls back to one draw per item when the
+     * instanced program is unavailable.
+     */
+    #drawInstanced(
+        gl: WebGL2RenderingContext,
+        items: readonly DrawItem[],
+        start: number,
+        end: number,
+    ): void {
+        const first = items[start];
+        const info = this.#prepareDraw(gl, first, FEATURE_INSTANCED);
+        if (!info) return;
+        if (info === this.#errorProgram) {
+            // The error material has no instanced variant: it would draw every instance at one place
+            for (let i = start; i < end; i++) this.#draw(gl, items[i]);
+            return;
+        }
+        const geometry = this.#geometryFor(gl, first.mesh);
+        this.#bindVao(gl, this.#instanceVaoFor(gl, geometry));
+        this.#drawInstances(gl, items, start, end, geometry);
+    }
+
+    /**
+     * Fills the instance buffer with the matrices of `items[start..end)` (at most `MAX_INSTANCES_PER_DRAW`) and draws
+     * them with the bound program and the mesh's instanced vertex array (bound by the caller). Instances whose
+     * transform mirrors wind the other way: they fill the buffer from its end and get a second draw, so a run costs
+     * at most two calls whatever the order of its mirrored items.
+     */
+    #drawInstances(
+        gl: WebGL2RenderingContext,
+        items: readonly DrawItem[],
+        start: number,
+        end: number,
+        geometry: GpuGeometry,
+    ): void {
+        const data = (this.#instanceData ??= new Float32Array(
+            MAX_INSTANCES_PER_DRAW * INSTANCE_FLOATS,
+        ));
+        const normal = this.#normalMatrix;
+        const triangles = items[start].mesh.triangleCount;
+        let front = 0;
+        let back = 0;
+        for (let i = start; i < end; i++) {
+            const world = items[i].world;
+            const o = this.#computeNormalMatrix(world)
+                ? (MAX_INSTANCES_PER_DRAW - ++back) * INSTANCE_FLOATS
+                : front++ * INSTANCE_FLOATS;
+            data.set(world, o);
+            for (let k = 0; k < 9; k++) data[o + 16 + k] = normal[k];
+        }
+        if (front > 0) this.#flushInstances(gl, geometry, data, 0, front, false, triangles);
+        if (back > 0) {
+            this.#flushInstances(
+                gl,
+                geometry,
+                data,
+                MAX_INSTANCES_PER_DRAW - back,
+                back,
+                true,
+                triangles,
+            );
+        }
+    }
+
+    /** Uploads `count` instances of `data` from instance `first` and draws them. */
+    #flushInstances(
+        gl: WebGL2RenderingContext,
+        geometry: GpuGeometry,
+        data: Float32Array,
+        first: number,
+        count: number,
+        mirrored: boolean,
+        triangles: number,
+    ): void {
+        this.#setFrontFaceCW(mirrored);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.#instanceBuffer);
+        // A new store per draw: the driver never waits for an earlier draw still reading the previous one
+        gl.bufferData(
+            gl.ARRAY_BUFFER,
+            data,
+            gl.STREAM_DRAW,
+            first * INSTANCE_FLOATS,
+            count * INSTANCE_FLOATS,
+        );
+        gl.drawElementsInstanced(gl.TRIANGLES, geometry.indexCount, geometry.indexType, 0, count);
+        this.#drawCalls++;
+        this.#trianglesRendered += triangles * count;
+        this.#instances += count;
+        this.#instancedDraws++;
+    }
+
+    /**
+     * Binds the program of `item` (with `extraFeatures`, such as `FEATURE_INSTANCED`) and uploads its material
+     * state: color, textures, alpha cutoff, emissive, roughness and metalness, shadow map, custom parameters and
+     * culling. Values the program already holds are skipped (items are grouped by program, then material, so a run
+     * of one material uploads them once).
+     *
+     * @returns The bound program, `undefined` when nothing can draw the item
+     */
+    #prepareDraw(
+        gl: WebGL2RenderingContext,
+        item: DrawItem,
+        extraFeatures: number,
+    ): ProgramInfo | undefined {
+        const material = item.material;
         // Without a shadow map this pass (no depth texture support, nothing cast), draw the unshadowed variant
         const features =
             (item.features & FEATURE_SHADOW) !== 0 && !this.#shadowReady
                 ? item.features & ~FEATURE_SHADOW
                 : item.features;
-        const info = this.#programFor(gl, features, item.shader);
-        if (!info) return;
+        const info = this.#programFor(gl, features | extraFeatures, item.shader);
+        if (!info) return undefined;
 
         if (this.#currentProgram !== info.program) {
             gl.useProgram(info.program);
             this.#currentProgram = info.program;
         }
-
-        // Per-draw uniforms; the others are skipped when this program already holds the value (items are grouped
-        // by program, then material, so a run of one material uploads its values once)
-        gl.uniformMatrix4fv(info.uWorld, false, item.world);
-        const mirrored = this.#computeNormalMatrix(item.world);
-        gl.uniformMatrix3fv(info.uNormalMatrix, false, this.#normalMatrix);
 
         const color = this.#linearColor(material.color);
         const rgba = this.#colorScratch;
@@ -2082,19 +2330,7 @@ export class WebGL2Backend implements RenderBackend {
         if (info.custom) this.#uploadParameters(gl, info, material);
 
         this.#setCull(!material.doubleSided && !material.wireframe);
-        // A mirroring transform flips the winding, so front faces become clockwise (as in three.js)
-        this.#setFrontFaceCW(mirrored);
-
-        if (material.wireframe) {
-            const vao = this.#wireVaoFor(gl, item.mesh, geometry);
-            this.#bindVao(gl, vao);
-            gl.drawElements(gl.LINES, geometry.wireCount, geometry.indexType, 0);
-        } else {
-            this.#bindVao(gl, geometry.vao);
-            gl.drawElements(gl.TRIANGLES, geometry.indexCount, geometry.indexType, 0);
-        }
-        this.#drawCalls++;
-        this.#trianglesRendered += item.mesh.triangleCount;
+        return info;
     }
 
     /**
@@ -2143,6 +2379,7 @@ export class WebGL2Backend implements RenderBackend {
         this.#ownedVaos.push(vao);
         this.#bindVao(gl, vao);
         const buffers: WebGLBuffer[] = [];
+        const layout: GpuGeometry["layout"] = [];
         const vertexCount = mesh.vertexCount;
         const upload = (location: number, data: Float32Array, size: number): void => {
             if (data.length < vertexCount * size) return;
@@ -2152,6 +2389,7 @@ export class WebGL2Backend implements RenderBackend {
             gl.enableVertexAttribArray(location);
             gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
             buffers.push(buffer);
+            layout.push({ location, size, buffer });
         };
         upload(ATTR_POSITION, mesh.positions, 3);
         upload(ATTR_NORMAL, mesh.normals, 3);
@@ -2166,12 +2404,50 @@ export class WebGL2Backend implements RenderBackend {
         const geometry: GpuGeometry = {
             vao,
             buffers,
+            layout,
+            indexBuffer,
             indexType: mesh.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT,
             indexCount: mesh.indices.length,
             wireCount: 0,
         };
         this.#geometries.set(mesh, geometry);
         return geometry;
+    }
+
+    /**
+     * Builds (once) the instanced VAO of a mesh: its vertex buffers and index buffer, plus the shared instance buffer
+     * as a per-instance world matrix (locations 3 to 6) and normal matrix (7 to 9).
+     */
+    #instanceVaoFor(gl: WebGL2RenderingContext, geometry: GpuGeometry): WebGLVertexArrayObject {
+        if (geometry.instanceVao) return geometry.instanceVao;
+        if (!this.#instanceBuffer) {
+            this.#instanceBuffer = gl.createBuffer();
+            this.#ownedBuffers.push(this.#instanceBuffer);
+        }
+        const vao = gl.createVertexArray();
+        this.#ownedVaos.push(vao);
+        this.#bindVao(gl, vao);
+        for (const attribute of geometry.layout) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, attribute.buffer);
+            gl.enableVertexAttribArray(attribute.location);
+            gl.vertexAttribPointer(attribute.location, attribute.size, gl.FLOAT, false, 0, 0);
+        }
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, geometry.indexBuffer);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.#instanceBuffer);
+        for (let column = 0; column < 4; column++) {
+            const location = ATTR_INSTANCE_WORLD + column;
+            gl.enableVertexAttribArray(location);
+            gl.vertexAttribPointer(location, 4, gl.FLOAT, false, INSTANCE_STRIDE, column * 16);
+            gl.vertexAttribDivisor(location, 1);
+        }
+        for (let column = 0; column < 3; column++) {
+            const location = ATTR_INSTANCE_NORMAL + column;
+            gl.enableVertexAttribArray(location);
+            gl.vertexAttribPointer(location, 3, gl.FLOAT, false, INSTANCE_STRIDE, 64 + column * 12);
+            gl.vertexAttribDivisor(location, 1);
+        }
+        geometry.instanceVao = vao;
+        return vao;
     }
 
     /** Builds (once) a VAO sharing the mesh vertex buffers with a line-list index buffer of triangle edges. */
@@ -2464,6 +2740,9 @@ export class WebGL2Backend implements RenderBackend {
         this.#setDepthMask(true);
         this.#setBlend(false);
         gl.clear(gl.DEPTH_BUFFER_BIT);
+        const instancing = this.autoInstancing;
+        // The instanced depth program is linked, and given this map's light matrix, on the first run that uses it
+        let instanced: DepthProgramInfo | undefined;
         gl.useProgram(depth.program);
         this.#currentProgram = depth.program;
         gl.uniformMatrix4fv(depth.uLightViewProj, false, this.#shadowMatrix);
@@ -2471,17 +2750,64 @@ export class WebGL2Backend implements RenderBackend {
         // Slope-scaled depth offset against shadow acne
         gl.enable(gl.POLYGON_OFFSET_FILL);
         gl.polygonOffset(1.5, 2);
-        for (let i = 0; i < list.opaqueCount; i++) {
-            const item = list.opaque[i];
-            if (!item.castsShadow || item.material.wireframe) continue;
+        const opaque = list.opaque;
+        const opaqueCount = list.opaqueCount;
+        for (let i = 0; i < opaqueCount; ) {
+            const item = opaque[i];
+            if (!item.castsShadow || item.material.wireframe) {
+                i++;
+                continue;
+            }
+            const doubleSided = item.material.doubleSided;
+            // Casters are grouped by mesh within a material (the color order): a run of one mesh casts at once
+            let end = i + 1;
+            if (instancing) {
+                const limit = Math.min(opaqueCount, i + MAX_INSTANCES_PER_DRAW);
+                while (end < limit) {
+                    const next = opaque[end];
+                    if (
+                        !next.castsShadow ||
+                        next.mesh !== item.mesh ||
+                        next.material.wireframe ||
+                        next.material.doubleSided !== doubleSided
+                    ) {
+                        break;
+                    }
+                    end++;
+                }
+            }
             const geometry = this.#geometryFor(gl, item.mesh);
-            const mirrored = this.#computeNormalMatrix(item.world);
-            this.#setCull(!item.material.doubleSided);
-            this.#setFrontFaceCW(mirrored);
-            gl.uniformMatrix4fv(depth.uWorld, false, item.world);
-            this.#bindVao(gl, geometry.vao);
-            gl.drawElements(gl.TRIANGLES, geometry.indexCount, geometry.indexType, 0);
-            this.#drawCalls++;
+            this.#setCull(!doubleSided);
+            if (end - i >= MIN_AUTO_INSTANCES && !instanced) {
+                instanced = this.#depthInstancedProgramFor(gl);
+                if (instanced) {
+                    gl.useProgram(instanced.program);
+                    this.#currentProgram = instanced.program;
+                    gl.uniformMatrix4fv(instanced.uLightViewProj, false, this.#shadowMatrix);
+                }
+            }
+            if (instanced && end - i >= MIN_AUTO_INSTANCES) {
+                if (this.#currentProgram !== instanced.program) {
+                    gl.useProgram(instanced.program);
+                    this.#currentProgram = instanced.program;
+                }
+                this.#bindVao(gl, this.#instanceVaoFor(gl, geometry));
+                this.#drawInstances(gl, opaque, i, end, geometry);
+            } else {
+                if (this.#currentProgram !== depth.program) {
+                    gl.useProgram(depth.program);
+                    this.#currentProgram = depth.program;
+                }
+                this.#bindVao(gl, geometry.vao);
+                for (let k = i; k < end; k++) {
+                    const world = opaque[k].world;
+                    this.#setFrontFaceCW(this.#computeNormalMatrix(world));
+                    gl.uniformMatrix4fv(depth.uWorld, false, world);
+                    gl.drawElements(gl.TRIANGLES, geometry.indexCount, geometry.indexType, 0);
+                    this.#drawCalls++;
+                }
+            }
+            i = end;
         }
         gl.disable(gl.POLYGON_OFFSET_FILL);
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.#passFramebuffer);
@@ -2489,6 +2815,44 @@ export class WebGL2Backend implements RenderBackend {
         gl.scissor(this.#px, this.#glY, this.#pw, this.#ph);
         this.#shadowReady = true;
         this.#shadowMapValid = true;
+    }
+
+    /** The instanced depth program, linked on first use; `undefined` when it failed (casters then draw one by one). */
+    #depthInstancedProgramFor(gl: WebGL2RenderingContext): DepthProgramInfo | undefined {
+        if (this.#depthInstancedProgram === false) return undefined;
+        if (this.#depthInstancedProgram) return this.#depthInstancedProgram;
+        let vs: WebGLShader | undefined;
+        let fs: WebGLShader | undefined;
+        try {
+            vs = this.#compile(gl, gl.VERTEX_SHADER, SHADOW_DEPTH_INSTANCED_SHADERS.vertex);
+            fs = this.#compile(gl, gl.FRAGMENT_SHADER, SHADOW_DEPTH_INSTANCED_SHADERS.fragment);
+            const program = gl.createProgram();
+            gl.attachShader(program, vs);
+            gl.attachShader(program, fs);
+            gl.linkProgram(program);
+            if (!linked(gl, program)) {
+                const log = gl.getProgramInfoLog(program);
+                gl.deleteProgram(program);
+                throw new Error(log ?? "link failed");
+            }
+            this.#depthInstancedProgram = {
+                program,
+                uLightViewProj: gl.getUniformLocation(program, "uLightViewProj"),
+                uWorld: null,
+            };
+            return this.#depthInstancedProgram;
+        } catch (err) {
+            this.#depthInstancedProgram = false;
+            BrioConsole.report(
+                "error",
+                "BrioJS WebGL2Backend: instanced shadow depth program failed; casters draw one by one.",
+                err,
+            );
+            return undefined;
+        } finally {
+            if (vs) gl.deleteShader(vs);
+            if (fs) gl.deleteShader(fs);
+        }
     }
 
     /** Creates (or resizes) the depth texture, framebuffer and depth program; `false` when unsupported. */

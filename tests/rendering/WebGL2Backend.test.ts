@@ -166,8 +166,11 @@ describe("WebGL2Backend", () => {
 
     it("draws opaque meshes front-to-back, then transparent ones back-to-front with blending and no depth writes", async () => {
         const backend = await createBackend();
-        const near = BrioMesh.createBox("near", 1, 1, 1);
-        const far = BrioMesh.createBox("far", 1, 1, 1);
+        // One mesh and material for the opaque pair: the list orders a group of one mesh front-to-back (instancing
+        // off, so each item is its own draw)
+        backend.autoInstancing = false;
+        const near = BrioMesh.createBox("solid", 1, 1, 1);
+        const far = near;
         const glassNear = BrioMesh.createBox("glass_near", 1, 1, 1);
         const glassFar = BrioMesh.createBox("glass_far", 1, 1, 1);
         const solid = new BrioMaterial("solid");
@@ -182,12 +185,12 @@ describe("WebGL2Backend", () => {
         fake.clear();
         backend.endFrame();
 
-        // Each mesh gets its own VAO on first draw, so VAO creation order is the draw order
+        // Each mesh gets its own VAO on first draw; the opaque pair shares one
         const vaos = fake
             .callsOf("bindVertexArray")
             .map((args) => (args[0] as { handle: number }).handle);
         const created = fake.callsOf("createVertexArray").length;
-        expect(created).toBe(4);
+        expect(created).toBe(3);
         const order = fake.calls
             .filter(
                 (c) =>
@@ -206,7 +209,7 @@ describe("WebGL2Backend", () => {
             "depthMask(true)",
         ]);
         // near (z=-4) before far (z=-20); glass far (z=-15) before glass near (z=-3)
-        expect(vaos).toHaveLength(4);
+        expect(vaos).toHaveLength(3);
         const uniformWorlds = fake
             .callsOf("uniformMatrix4fv")
             .filter((args) => (args[0] as { uniform: string }).uniform === "uWorld")
@@ -329,6 +332,8 @@ describe("WebGL2Backend", () => {
 
     it("skips uniform uploads and texture binds that would not change the program or unit state", async () => {
         const backend = await createBackend();
+        // One draw per item, so the per-draw uniforms show (instanced draws are covered in Instancing.test.ts)
+        backend.autoInstancing = false;
         const bitmap = double<ImageBitmap>({ width: 64, height: 32, close() {} });
         const textured = new BrioMaterial("mat_tex", {
             color: "#ff0000",

@@ -155,7 +155,13 @@ describe("WebGL2Backend render contract v2", () => {
         backend.beginPass(pass({ x: 0, y: 0, width: 1, height: 1 }, viewProj()));
         backend.submit(submission);
         backend.endPass();
-        expect(backend.stats).toEqual({ drawCalls: 2, triangles: 24, programs: 1 });
+        expect(backend.stats).toEqual({
+            drawCalls: 2,
+            triangles: 24,
+            programs: 1,
+            instances: 0,
+            instancedDraws: 0,
+        });
         expect(backend.drawCalls).toBe(2);
         expect(backend.trianglesRendered).toBe(24);
     });

@@ -99,6 +99,8 @@ describe("BrioProfiler", () => {
             staticRedrawsTotal: 0,
             gpuSprites2D: 0,
             spriteRuns2D: 0,
+            instances3D: 0,
+            instancedDraws3D: 0,
             tileChunksDrawn: 0,
             objects3DDrawn: 1500,
             objects3DCulled: 20,
@@ -112,6 +114,14 @@ describe("BrioProfiler", () => {
         expect(lines).toContain("3D     1.5k drawn, 20 culled");
         expect(lines).toContain("       40 calls, 123k tris");
         expect(lines.slice(-2)).toEqual(["physicsWorldS~   3.00", "ai               2.00"]);
+        expect(lines.some((line) => line.includes("instanced"))).toBe(false);
+        const instanced = statsOverlayLines(
+            profiler,
+            { ...stats, instances3D: 1480, instancedDraws3D: 12 },
+            60,
+            0,
+        );
+        expect(instanced).toContain("       1.5k instanced in 12 calls");
 
         const without3D = statsOverlayLines(new BrioProfiler(), { ...stats, passes3D: 0 }, 30, 5);
         expect(without3D.some((line) => line.startsWith("3D"))).toBe(false);

@@ -6,7 +6,7 @@ interface Item extends RenderItem {
 }
 
 function create(): Item {
-    return { stateKey: 0, depth: 0, name: "" };
+    return { stateKey: 0, meshKey: 0, depth: 0, name: "" };
 }
 
 function queue(
@@ -16,10 +16,12 @@ function queue(
     material: number,
     depth: number,
     transparent = false,
+    mesh = 0,
 ): Item {
     const item = list.next();
     item.name = name;
     item.stateKey = packStateKey(program, material);
+    item.meshKey = mesh;
     item.depth = depth;
     list.push(item, transparent);
     return item;
@@ -60,6 +62,28 @@ describe("RenderList", () => {
             "far-b",
         ]);
         expect(names(list.transparent, list.transparentCount)).toEqual(["glass-far", "glass-near"]);
+    });
+
+    it("groups opaque items of one state by mesh before depth, so a run of one mesh is consecutive", () => {
+        const list = new RenderList(create);
+        list.reset();
+        queue(list, "rock-far", 1, 2, 9, false, 7);
+        queue(list, "tree-near", 1, 2, 1, false, 3);
+        queue(list, "rock-near", 1, 2, 2, false, 7);
+        queue(list, "tree-far", 1, 2, 8, false, 3);
+        queue(list, "other-material", 1, 1, 50, false, 7);
+        // Transparent items ignore the mesh: back-to-front only
+        queue(list, "glass-a", 0, 0, 4, true, 1);
+        queue(list, "glass-b", 0, 0, 6, true, 2);
+        list.sort();
+        expect(names(list.opaque, list.opaqueCount)).toEqual([
+            "other-material",
+            "tree-near",
+            "tree-far",
+            "rock-near",
+            "rock-far",
+        ]);
+        expect(names(list.transparent, list.transparentCount)).toEqual(["glass-b", "glass-a"]);
     });
 
     it("keeps submission order for equal keys", () => {
