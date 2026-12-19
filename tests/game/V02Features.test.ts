@@ -378,7 +378,13 @@ describe("3D frustum culling", () => {
 describe("composition order", () => {
     it("draws game-level ui layers above the active scene", async () => {
         const { BrioLayer } = await import("../../src/core/BrioLayer");
-        const game = new BrioGame({ width: 100, height: 100, container: container() });
+        // The recording stub keeps the calls of the last context created: no GPU 2D backend may create one
+        const game = new BrioGame({
+            width: 100,
+            height: 100,
+            container: container(),
+            renderer2D: "canvas2d",
+        });
         const hud = new BrioText("txt_hud", "HUD");
         const ui = new BrioLayer({ name: "ui", order: 100, policy: "ui" });
         ui.addObject(hud);

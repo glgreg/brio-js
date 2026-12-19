@@ -64,6 +64,9 @@ const CONSTANTS: Record<string, number> = {
     COLOR: 0x1800,
     RGBA8: 0x8058,
     RGBA16F: 0x881a,
+    TRIANGLE_STRIP: 0x0005,
+    STREAM_DRAW: 0x88e0,
+    BROWSER_DEFAULT_WEBGL: 0x9244,
 };
 
 /**

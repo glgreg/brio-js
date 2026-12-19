@@ -47,6 +47,7 @@ class LegacyBackendAdapter implements RenderBackend {
             gpuTimer: inner.beginGpuTimer !== undefined,
             maxColorAttachments: 0,
             floatRenderTargets: false,
+            sprites2D: false,
         });
     }
 

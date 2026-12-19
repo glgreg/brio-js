@@ -41,6 +41,17 @@ While the major version is `0`, minor releases may include breaking changes.
 - `RenderBackend.finish()`: blocks until the GPU has finished the submitted work, for tools that time frames without
   vsync. `RenderCapabilities` gains `maxColorAttachments` and `floatRenderTargets`.
 
+- GPU 2D renderer, first slice (T-01): `BrioGameConfig.renderer2D` (`"auto"` by default, `"gpu"`, `"canvas2d"`).
+  With WebGL2, the sprites of `"dynamic"` and `"ui"` layers draw as instanced quads, one draw call per run of sprites
+  that share an image (up to 16,384 per call), and each camera viewport is blended over the 2D canvas once. Text, tile
+  maps, `"static"` layer caches and debug overlays still draw on the 2D canvas, in layer order. A `"2d"` game starts
+  a WebGL2 backend for this (`game.renderBackend`); `"3d"` and `"hybrid"` games share the backend of their 3D passes.
+  The image matches the 2D canvas within filtering differences (0.5% of the painted pixels in the browser test).
+- `RenderBackend.beginSprites()`, `drawSprite()` (`SpriteDraw`) and `endSprites()`, optional members behind the new
+  `RenderCapabilities.sprites2D`. `CompositorStats.gpuSprites2D` counts the sprites the GPU path drew.
+- Benchmark scenes `sprites-10k-canvas2d`, `sprites-50k` and `sprites-50k-canvas2d`, so the two 2D paths are compared
+  on the same machine.
+
 ### Changed
 
 - 3D passes go through render contract v2. `WebGL2Backend` copies all the passes of a source onto the 2D canvas in one
@@ -61,6 +72,12 @@ While the major version is `0`, minor releases may include breaking changes.
 - The benchmark site waits for the GPU through `game.renderBackend.finish()` instead of reading the backend's WebGL
   context, and releases that context explicitly after each run. **Breaking for code that implements
   `RenderBackend`**: `finish()` is required by the type (a `LegacyRenderBackend` may omit it).
+
+- **Default change**: 2D sprites draw on the GPU when WebGL2 is available (`renderer2D: "auto"`). Set
+  `renderer2D: "canvas2d"` to keep the previous path. Under SwiftShader, which rasterizes on the CPU, a frame of
+  10,000 sprites costs about the same on both paths and 50,000 sprites about 23% less on the GPU path; the main-thread
+  work outside rasterization went from about 31 ms to about 5 ms at 10,000 sprites, which is the part a hardware GPU
+  removes. **Breaking for code that implements `RenderBackend`**: `capabilities.sprites2D` is required by the type.
 
 ### Deprecated
 

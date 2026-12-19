@@ -6,6 +6,8 @@ import { BrioText } from "../objects/BrioText";
 import { Vec2 } from "../math/index";
 import { BrioAssetManager } from "./BrioAssetManager";
 import { ScratchVec2 } from "../math/scratch";
+import { Affine2D, type Transform2DSink } from "../rendering/gpu/Affine2D";
+import type { SpriteDraw } from "../rendering/contracts/RenderBackend";
 
 /**
  * Screen anchor positions for the debug FPS counter overlay.
@@ -28,15 +30,24 @@ export type CanvasFPSPosition =
 
 /** Scratch local position of the sprite being drawn (read from the ECS slot without boxing). */
 const SPRITE_POSITION = new ScratchVec2();
+/** Scratch frame of the sprite being queued for the GPU (camera matrix times the object frame). */
+const SPRITE_FRAME = new Affine2D();
+
+/**
+ * What `BrioSpriteRenderer.spriteDrawOf()` found for an object: nothing to draw (invisible or fully transparent), a
+ * sprite described in `out`, or an object that draws through the 2D canvas only (text).
+ *
+ * @internal
+ */
+export const SpriteDrawResult = { Nothing: 0, Sprite: 1, Canvas: 2 } as const;
+/** @internal */
+export type SpriteDrawResult = (typeof SpriteDrawResult)[keyof typeof SpriteDrawResult];
 
 /**
  * Applies the child frame of `transform` and of all its ancestors to `ctx`, root first: translation, rotation and
  * skew around the pivot, then scale (the same order as `BrioTransform2D.getWorldPosition`).
  */
-function applyParentFrame(
-    ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
-    transform: BrioTransform2D,
-): void {
+function applyParentFrame(ctx: Transform2DSink, transform: BrioTransform2D): void {
     if (transform.parent) applyParentFrame(ctx, transform.parent);
     ctx.translate(transform.position.x, transform.position.y);
     const rotation = transform.rotation;
@@ -64,6 +75,9 @@ export class BrioSpriteRenderer {
     #assets: BrioAssetManager;
     #appliedMode?: "smooth" | "pixelated";
     #appliedSmoothness?: ImageSmoothingQuality;
+    /** Image offset left by `#applyObjectFrame()`. */
+    #frameDx = 0;
+    #frameDy = 0;
     /** Most recent measured frames-per-second value displayed by `renderFPSOverlay`. */
     public gameLastFPS: number;
 
@@ -175,65 +189,14 @@ export class BrioSpriteRenderer {
         const size = transform.size;
         const renderWidth = renderSize.x || size.x;
         const renderHeight = renderSize.y || size.y;
-        const isPixelated = this.#game.rendering.mode === "pixelated";
 
         ctx.save();
-
-        // A child is drawn inside its ancestors' frames (D-01): game scale first, then every ancestor from the root
-        // down, so the object's own transform below is relative to its parent
-        let gameScale = this.#game.scale;
-        const parent = transform.parent;
-        if (parent) {
-            if (gameScale !== 1) ctx.scale(gameScale, gameScale);
-            applyParentFrame(ctx, parent);
-            gameScale = 1;
-        }
-
-        // Scale or flipped scale for sprites
-        const flip = transform.flip;
-        const scaleX = (flip.x ? -1 : 1) * gameScale;
-        const scaleY = (flip.y ? -1 : 1) * gameScale;
-        // Offset for flipped sprites
-        const offsetX = flip.x ? renderWidth * gameScale : 0;
-        const offsetY = flip.y ? renderHeight * gameScale : 0;
-
-        const position = transform.copyPosition(SPRITE_POSITION);
-        const rawTx = position.x * gameScale + offsetX;
-        const rawTy = position.y * gameScale + offsetY;
-
-        ctx.translate(
-            isPixelated ? Math.round(rawTx) : rawTx,
-            isPixelated ? Math.round(rawTy) : rawTy,
-        );
-
-        // Scaling by 1 is the identity: skipped, as most sprites are unflipped at game scale 1
-        if (scaleX !== 1 || scaleY !== 1) ctx.scale(scaleX, scaleY);
-
-        let translated = false;
-        const rotation = transform.rotation;
-        const skew = transform.skew;
-        const pivot = transform.pivot;
-        const pivotX = renderWidth * pivot.x;
-        const pivotY = renderHeight * pivot.y;
-
-        if (rotation !== 0) {
-            ctx.translate(pivotX, pivotY);
-            ctx.rotate(rotation);
-            translated = true;
-        }
-
-        if (skew.x !== 0 || skew.y !== 0) {
-            if (!translated) {
-                ctx.translate(pivotX, pivotY);
-            }
-            ctx.transform(1, Math.tan(skew.x), Math.tan(skew.y), 1, 0, 0);
-            translated = true;
-        }
+        this.#applyObjectFrame(ctx, transform, renderWidth, renderHeight);
 
         // Sprite opacity
         ctx.globalAlpha = opacity;
-        const dx = translated ? -pivotX : 0;
-        const dy = translated ? -pivotY : 0;
+        const dx = this.#frameDx;
+        const dy = this.#frameDy;
 
         if (object instanceof BrioText) {
             object.drawText(
@@ -269,6 +232,132 @@ export class BrioSpriteRenderer {
         }
 
         ctx.restore();
+    }
+
+    /**
+     * Describes `object` as a GPU sprite (`RenderBackend.drawSprite()`): the same frame as `renderObject()`, applied
+     * to `camera` (the matrix the 2D context would hold before the object is drawn) instead of to a context.
+     *
+     * @param object Object to describe
+     * @param camera Canvas-pixel matrix of the pass (pixel ratio, viewport and camera)
+     * @param out Record filled when the result is `SpriteDrawResult.Sprite`
+     * @returns Whether `out` holds a sprite, there is nothing to draw, or the object needs the 2D canvas
+     * @internal Used by the compositor's GPU sprite path.
+     */
+    public spriteDrawOf(
+        object: BrioObject2D,
+        camera: Readonly<Affine2D>,
+        out: SpriteDraw,
+    ): SpriteDrawResult {
+        const transform = object.transform;
+        if (!transform.visibility) return SpriteDrawResult.Nothing;
+        const opacity = transform.opacity;
+        if (opacity === 0) return SpriteDrawResult.Nothing;
+        if (object instanceof BrioText) return SpriteDrawResult.Canvas;
+
+        const renderSize = transform.renderSize;
+        const size = transform.size;
+        const renderWidth = renderSize.x || size.x;
+        const renderHeight = renderSize.y || size.y;
+        const m = SPRITE_FRAME.copy(camera);
+        this.#applyObjectFrame(m, transform, renderWidth, renderHeight);
+        const dx = this.#frameDx;
+        const dy = this.#frameDy;
+
+        const sprite = this.#assets.sprites.byId(object.spriteId) ?? BrioSprite.getEmptyInstance();
+        out.image = sprite.element;
+        out.x = m.a * dx + m.c * dy + m.e;
+        out.y = m.b * dx + m.d * dy + m.f;
+        out.ux = m.a * renderWidth;
+        out.uy = m.b * renderWidth;
+        out.vx = m.c * renderHeight;
+        out.vy = m.d * renderHeight;
+        const source = sprite.sourceRect;
+        if (source) {
+            out.sx = source.x;
+            out.sy = source.y;
+            out.sw = source.width;
+            out.sh = source.height;
+        } else {
+            out.sx = 0;
+            out.sy = 0;
+            out.sw = 0;
+            out.sh = 0;
+        }
+        out.opacity = opacity;
+        return SpriteDrawResult.Sprite;
+    }
+
+    /** Whether images are filtered when scaled (`game.rendering.mode === "smooth"`). */
+    public get smooth(): boolean {
+        return this.#game.rendering.mode === "smooth";
+    }
+
+    /**
+     * Applies the frame of an object to `sink` (a 2D context or a matrix): game scale and the ancestors' frames, flip,
+     * position (rounded in `"pixelated"` mode), then rotation and skew around the pivot. Leaves in `#frameDx` /
+     * `#frameDy` where the image's top-left corner goes in that frame.
+     */
+    #applyObjectFrame(
+        sink: Transform2DSink,
+        transform: BrioTransform2D,
+        renderWidth: number,
+        renderHeight: number,
+    ): void {
+        const isPixelated = this.#game.rendering.mode === "pixelated";
+
+        // A child is drawn inside its ancestors' frames (D-01): game scale first, then every ancestor from the root
+        // down, so the object's own transform below is relative to its parent
+        let gameScale = this.#game.scale;
+        const parent = transform.parent;
+        if (parent) {
+            if (gameScale !== 1) sink.scale(gameScale, gameScale);
+            applyParentFrame(sink, parent);
+            gameScale = 1;
+        }
+
+        // Scale or flipped scale for sprites
+        const flip = transform.flip;
+        const scaleX = (flip.x ? -1 : 1) * gameScale;
+        const scaleY = (flip.y ? -1 : 1) * gameScale;
+        // Offset for flipped sprites
+        const offsetX = flip.x ? renderWidth * gameScale : 0;
+        const offsetY = flip.y ? renderHeight * gameScale : 0;
+
+        const position = transform.copyPosition(SPRITE_POSITION);
+        const rawTx = position.x * gameScale + offsetX;
+        const rawTy = position.y * gameScale + offsetY;
+
+        sink.translate(
+            isPixelated ? Math.round(rawTx) : rawTx,
+            isPixelated ? Math.round(rawTy) : rawTy,
+        );
+
+        // Scaling by 1 is the identity: skipped, as most sprites are unflipped at game scale 1
+        if (scaleX !== 1 || scaleY !== 1) sink.scale(scaleX, scaleY);
+
+        let translated = false;
+        const rotation = transform.rotation;
+        const skew = transform.skew;
+        const pivot = transform.pivot;
+        const pivotX = renderWidth * pivot.x;
+        const pivotY = renderHeight * pivot.y;
+
+        if (rotation !== 0) {
+            sink.translate(pivotX, pivotY);
+            sink.rotate(rotation);
+            translated = true;
+        }
+
+        if (skew.x !== 0 || skew.y !== 0) {
+            if (!translated) {
+                sink.translate(pivotX, pivotY);
+            }
+            sink.transform(1, Math.tan(skew.x), Math.tan(skew.y), 1, 0, 0);
+            translated = true;
+        }
+        this.#frameDx = translated ? -pivotX : 0;
+        this.#frameDy = translated ? -pivotY : 0;
     }
 
     /**

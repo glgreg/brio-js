@@ -82,6 +82,45 @@ export interface RenderCapabilities {
     readonly maxColorAttachments: number;
     /** Whether `"rgba16f"` color attachments can be drawn into (`EXT_color_buffer_float` on WebGL2). */
     readonly floatRenderTargets: boolean;
+    /**
+     * Whether `beginSprites()`, `drawSprite()` and `endSprites()` draw 2D sprites in batches (the GPU 2D renderer,
+     * T-01). When `false`, the compositor draws sprites through the 2D canvas.
+     */
+    readonly sprites2D: boolean;
+}
+
+/** Image a sprite samples: a decoded image, a canvas or a bitmap. */
+export type SpriteImage = HTMLImageElement | HTMLCanvasElement | OffscreenCanvas | ImageBitmap;
+
+/**
+ * One sprite for `RenderBackend.drawSprite()`: a part of an image mapped onto a parallelogram in canvas pixels
+ * (origin top-left). The record is reused by the caller; the backend copies what it keeps.
+ */
+export interface SpriteDraw {
+    /** Image to sample. An image that has not finished loading draws nothing, like `drawImage()`. */
+    image: SpriteImage | undefined;
+    /** Canvas position of the top-left corner of the source rectangle. */
+    x: number;
+    /** Canvas position of the top-left corner of the source rectangle. */
+    y: number;
+    /** Canvas vector along the source width (from the top-left to the top-right corner). */
+    ux: number;
+    /** Canvas vector along the source width. */
+    uy: number;
+    /** Canvas vector along the source height (from the top-left to the bottom-left corner). */
+    vx: number;
+    /** Canvas vector along the source height. */
+    vy: number;
+    /** Source rectangle in image pixels; a width or height of `0` means the whole image. */
+    sx: number;
+    /** Source rectangle in image pixels. */
+    sy: number;
+    /** Source rectangle width in image pixels (`0`: the whole image). */
+    sw: number;
+    /** Source rectangle height in image pixels (`0`: the whole image). */
+    sh: number;
+    /** Opacity in `[0, 1]`. */
+    opacity: number;
 }
 
 /** Counters of the last ended pass (`RenderBackend.stats`). */
@@ -193,6 +232,31 @@ export interface RenderBackend {
      * @param resource Mesh, texture or render target whose GPU copy is released
      */
     release?(resource: BrioMesh | BrioTexture | BrioRenderTarget): void;
+
+    /**
+     * Optional (`capabilities.sprites2D`): starts a run of 2D sprites inside a rectangle of the canvas, in canvas
+     * pixels. The rectangle starts transparent; `endSprites()` blends it over the 2D canvas. Draw nothing on the 2D
+     * canvas between the two calls: it would end up under the sprites.
+     *
+     * @param x Left edge in canvas pixels
+     * @param y Top edge in canvas pixels
+     * @param width Width in canvas pixels
+     * @param height Height in canvas pixels
+     * @param smooth Whether images are filtered (`game.rendering.mode === "smooth"`) or sampled nearest
+     * @returns `false` when the backend cannot draw sprites now (no context, presentation target); draw through the
+     * 2D canvas instead
+     */
+    beginSprites?(x: number, y: number, width: number, height: number, smooth: boolean): boolean;
+
+    /**
+     * Optional (`capabilities.sprites2D`): adds one sprite to the current run, in submission order.
+     *
+     * @param sprite Image, corners and opacity (reused by the caller)
+     */
+    drawSprite?(sprite: Readonly<SpriteDraw>): void;
+
+    /** Optional (`capabilities.sprites2D`): draws the sprites of the run and blends them over the 2D canvas. */
+    endSprites?(): void;
 
     /**
      * Begins a frame pass within the specified normalized `viewport`.

@@ -75,6 +75,9 @@ import { BrioPhysics, type BrioPickHit, type BrioPickOptions } from "../physics/
  */
 export type BrioGameDimension = "2d" | "3d" | "hybrid";
 
+/** `BrioGameConfig.renderer2D` when the config leaves it out. */
+const DEFAULT_RENDERER_2D: "auto" | "gpu" | "canvas2d" = "auto";
+
 /**
  * Full configuration object for initializing a `BrioGame` instance.
  */
@@ -101,6 +104,18 @@ export interface BrioGameConfig {
      * initializes, 3D passes stay disabled.
      */
     renderBackend?: RenderBackendType | "auto";
+    /**
+     * Who draws 2D sprites (T-01, defaults to `"auto"`):
+     * - `"auto"`: the GPU 2D renderer when WebGL2 is available, otherwise the 2D canvas.
+     * - `"gpu"`: the GPU 2D renderer; when WebGL2 is unavailable sprites stay on the 2D canvas and a warning is logged.
+     * - `"canvas2d"`: the 2D canvas (`drawImage()` per sprite).
+     *
+     * The GPU renderer draws the sprites of `"dynamic"` and `"ui"` layers in instanced batches and blends them over
+     * the 2D canvas, so the image matches the 2D canvas within filtering differences. Text, tile maps, `"static"`
+     * layer caches and debug overlays still draw on the 2D canvas, in layer order. In a `"3d"` or `"hybrid"` game
+     * it shares the WebGL2 backend of the 3D passes.
+     */
+    renderer2D?: "auto" | "gpu" | "canvas2d";
     /**
      * Fixed simulation step in seconds for `fixedUpdate()` callbacks (e.g. `1 / 60`). Defaults to `1 / 60` once a
      * `fixedUpdate()` callback is registered; `0` disables fixed stepping.
@@ -485,8 +500,8 @@ export class BrioGame {
     #renderer: BrioSpriteRenderer;
     #compositor: BrioCompositor;
     /**
-     * 3D backend initialized by `BrioRenderer.initBackend()` through the backend cascade (only for `"3d"` and
-     * `"hybrid"` games; disposed by `end()`).
+     * Backend initialized by `BrioRenderer.initBackend()`: through the cascade for `"3d"` and `"hybrid"` games, and
+     * WebGL2 for the GPU 2D renderer of a `"2d"` game (`renderer2D`); disposed by `end()`.
      */
     #backend3D?: RenderBackend;
     /** Incremented by `end()`, so a backend that finishes initializing after the game ended is disposed. */
@@ -673,6 +688,7 @@ export class BrioGame {
         let container: HTMLElement | undefined;
         let maxEntities = 4096;
         let preferredBackend: RenderBackendType | "auto" = "auto";
+        let renderer2D: "auto" | "gpu" | "canvas2d" = DEFAULT_RENDERER_2D;
 
         if (typeof widthOrConfig === "object" && widthOrConfig !== null) {
             rawWidth = widthOrConfig.width;
@@ -682,6 +698,7 @@ export class BrioGame {
             maxEntities = widthOrConfig.maxEntities ?? 4096;
             this.#ctxSettings = widthOrConfig.contextSettings ?? {};
             preferredBackend = widthOrConfig.renderBackend ?? "auto";
+            renderer2D = widthOrConfig.renderer2D ?? DEFAULT_RENDERER_2D;
             this.maxDeltaTime = widthOrConfig.maxDeltaTime ?? 0.1;
             this.fixedTimestep = widthOrConfig.fixedTimestep ?? 0;
             this.#maxFixedSteps = Math.max(1, Math.floor(widthOrConfig.maxFixedSteps ?? 5));
@@ -799,6 +816,7 @@ export class BrioGame {
                         this.#assets.meshes,
                         this.#assets.materials,
                     );
+                    if (renderer2D !== "canvas2d") this.#configureGpu2D(backend, renderer2D);
                     this.#console.out("info", `3D backend '${backend.backendType}' ready.`);
                 } else {
                     this.#console.out(
@@ -807,6 +825,35 @@ export class BrioGame {
                     );
                 }
             });
+        } else if (renderer2D !== "canvas2d") {
+            const session = this.#session;
+            this.#chainLifecycle(async () => {
+                if (session !== this.#session) return;
+                // Only WebGL2 draws sprites: a fallback of the cascade would add nothing for a 2D game
+                const backend = await BrioRenderer.initBackend(this.#canvas, "webgl2");
+                if (backend && (session !== this.#session || !backend.capabilities?.sprites2D)) {
+                    backend.dispose();
+                    if (session === this.#session) this.#configureGpu2D(undefined, renderer2D);
+                } else if (backend) {
+                    this.#backend3D = backend;
+                    this.#configureGpu2D(backend, renderer2D);
+                } else {
+                    this.#configureGpu2D(undefined, renderer2D);
+                }
+            });
+        }
+    }
+
+    /** Hands `backend` to the compositor for sprites, or reports that sprites stay on the 2D canvas. */
+    #configureGpu2D(backend: RenderBackend | undefined, mode: "auto" | "gpu"): void {
+        this.#compositor.configure2D(backend);
+        if (this.#compositor.gpuSprites) {
+            this.#console.out("info", `2D sprites draw on the GPU ('${backend?.backendType}').`);
+        } else if (mode === "gpu") {
+            this.#console.out(
+                "warn",
+                "renderer2D 'gpu' needs WebGL2, which is unavailable; sprites draw on the 2D canvas.",
+            );
         }
     }
 
@@ -853,7 +900,8 @@ export class BrioGame {
     }
 
     /**
-     * Graphics backend used by the 3D passes (`undefined` for `"2d"` games or before initialization).
+     * Graphics backend used by the 3D passes, and by the GPU 2D renderer (`renderer2D`). `undefined` before
+     * initialization, and for a `"2d"` game that draws its sprites on the 2D canvas.
      *
      * @example
      * ```ts
