@@ -49,7 +49,6 @@ const PASS_FLOATS = 32;
 /** Offset of the view-projection matrix in the `BrioPass` data. */
 const PASS_VIEW_PROJ = 16;
 
-/** What `WebGL2Backend` implements (`RenderBackend.capabilities`). */
 /** Capabilities before `init()` reads the device limits (WebGL2 guarantees 4 color attachments). */
 const WEBGL2_CAPABILITIES: RenderCapabilities = Object.freeze({
     gpu: true,
@@ -80,6 +79,10 @@ interface GpuRenderTarget {
     depth: WebGLTexture | null;
     /** `BrioRenderTarget.version` the copy was allocated for. */
     version: number;
+    /** Every color attachment, enabled while a pass clears them (multiple attachments only). */
+    drawAll: number[] | undefined;
+    /** Only the first attachment, enabled while built-in programs draw (they write one output). */
+    drawFirst: number[] | undefined;
 }
 /** `uFogParams.w` value of each tone mapping operator. */
 const TONE_MAPPING_CODES: Readonly<Record<RenderPassParameters["toneMapping"], number>> = {
@@ -106,8 +109,10 @@ const FEATURE_FLAT = 4;
 const FEATURE_ALPHA_TEST = 8;
 const FEATURE_STANDARD = 16;
 const FEATURE_SHADOW = 32;
+/** The map is a render target attachment, which holds premultiplied color. */
+const FEATURE_PREMULTIPLIED_MAP = 64;
 /** Program cache key span per custom shader: `features + FEATURE_KEY_SPAN * shader.id`. */
-const FEATURE_KEY_SPAN = 64;
+const FEATURE_KEY_SPAN = 128;
 
 /**
  * GLSL sources of the program variant with feature bits `features` (`FEATURE_*`), shared by the program cache and
@@ -126,6 +131,7 @@ export function buildShaderSources(
     if (features & FEATURE_ALPHA_TEST) defines.push("#define USE_ALPHA_TEST");
     if (features & FEATURE_STANDARD) defines.push("#define STANDARD_SHADING");
     if (features & FEATURE_SHADOW) defines.push("#define USE_SHADOW");
+    if (features & FEATURE_PREMULTIPLIED_MAP) defines.push("#define PREMULTIPLIED_MAP");
     let vertex = VERTEX_SHADER;
     let fragment = FRAGMENT_SHADER;
     const vertexDefines: string[] = [];
@@ -190,13 +196,15 @@ void main() {
 /** Every feature combination the backend can request (for validation tests). @internal */
 export const SHADER_FEATURE_COMBINATIONS: readonly number[] = (() => {
     const out: number[] = [0];
-    for (let f = 1; f < 64; f++) {
+    for (let f = 1; f < FEATURE_KEY_SPAN; f++) {
         // Flat shading, standard shading and shadows only exist on lit programs
         if (
             (f & (FEATURE_FLAT | FEATURE_STANDARD | FEATURE_SHADOW)) !== 0 &&
             (f & FEATURE_LIT) === 0
         )
             continue;
+        // A premultiplied map is a kind of map
+        if ((f & FEATURE_PREMULTIPLIED_MAP) !== 0 && (f & FEATURE_MAP) === 0) continue;
         out.push(f);
     }
     return out;
@@ -424,7 +432,12 @@ void main() {
     vec4 base = uColor;
 #ifdef USE_MAP
     // SRGB8_ALPHA8 storage: the sampler already returns linear values
-    base *= texture(uMap, vUv);
+    vec4 texel = texture(uMap, vUv);
+#ifdef PREMULTIPLIED_MAP
+    // Render targets hold premultiplied color; the output below multiplies by alpha, so go back to straight alpha
+    texel.rgb /= max(texel.a, 1e-4);
+#endif
+    base *= texel;
 #endif
 #ifdef FLAT_SHADED
     vec3 normal = normalize(cross(dFdx(vWorldPosition), dFdy(vWorldPosition)));
@@ -738,7 +751,8 @@ export class WebGL2Backend implements RenderBackend {
     /** GPU copies of the render targets drawn into or sampled so far. */
     #renderTargets = new WeakMap<BrioRenderTarget, GpuRenderTarget>();
     /** Targets whose framebuffer could not be completed (reported once each). */
-    readonly #failedTargets = new WeakSet<BrioRenderTarget>();
+    /** `BrioRenderTarget.version` that failed to allocate, so a resize tries again. */
+    #failedTargets = new WeakMap<BrioRenderTarget, number>();
     /** Capabilities, completed with the device limits by `init()`. */
     #capabilities: RenderCapabilities = WEBGL2_CAPABILITIES;
     /** Render target of the current pass, `undefined` for the canvas or the presentation target. */
@@ -1214,6 +1228,10 @@ export class WebGL2Backend implements RenderBackend {
         const live = gl !== null && !this.#contextLost;
         removeItem(this.#ownedFramebuffers, gpu.framebuffer);
         if (live) gl.deleteFramebuffer(gpu.framebuffer);
+        // Never bind a deleted framebuffer again (finish(), the next allocation)
+        if (this.#passFramebuffer === gpu.framebuffer) {
+            this.#passFramebuffer = this.#target ? this.#target.framebuffer : null;
+        }
         const textures = gpu.depth ? [...gpu.colors, gpu.depth] : gpu.colors;
         for (const texture of textures) {
             removeItem(this.#ownedTextures, texture);
@@ -1233,7 +1251,7 @@ export class WebGL2Backend implements RenderBackend {
     ): GpuRenderTarget | undefined {
         const cached = this.#renderTargets.get(target);
         if (cached && cached.version === target.version) return cached;
-        if (this.#failedTargets.has(target)) return undefined;
+        if (this.#failedTargets.get(target) === target.version) return undefined;
         if (cached) {
             this.#renderTargets.delete(target);
             this.#deleteRenderTarget(cached);
@@ -1246,7 +1264,7 @@ export class WebGL2Backend implements RenderBackend {
             problem = `"rgba16f" needs EXT_color_buffer_float, which this device lacks`;
         }
         if (problem) {
-            this.#failedTargets.add(target);
+            this.#failedTargets.set(target, target.version);
             BrioConsole.report(
                 "error",
                 `BrioJS WebGL2Backend: render target '${target.name}' cannot be used (${problem}); passes into it draw nothing.`,
@@ -1296,10 +1314,17 @@ export class WebGL2Backend implements RenderBackend {
         gl.drawBuffers(drawBuffers);
         const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.#passFramebuffer);
-        const gpu: GpuRenderTarget = { framebuffer, colors, depth, version: target.version };
+        const gpu: GpuRenderTarget = {
+            framebuffer,
+            colors,
+            depth,
+            version: target.version,
+            drawAll: drawBuffers.length > 1 ? drawBuffers : undefined,
+            drawFirst: drawBuffers.length > 1 ? [gl.COLOR_ATTACHMENT0] : undefined,
+        };
         if (!complete) {
             this.#deleteRenderTarget(gpu);
-            this.#failedTargets.add(target);
+            this.#failedTargets.set(target, target.version);
             BrioConsole.report(
                 "error",
                 `BrioJS WebGL2Backend: the framebuffer of render target '${target.name}' is incomplete; passes into it draw nothing.`,
@@ -1456,12 +1481,15 @@ export class WebGL2Backend implements RenderBackend {
             gl.clearColor(0, 0, 0, 0);
         }
         this.#setDepthMask(true);
+        if (offscreen?.drawAll) gl.drawBuffers(offscreen.drawAll);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        if (renderTarget) {
-            // Extra attachments hold data, not color: they start each pass at zero
-            for (let i = 1; i < renderTarget.colors.length; i++) {
+        if (offscreen?.drawAll && offscreen.drawFirst) {
+            // Extra attachments hold data, not color: they start each pass at zero. Built-in programs write one
+            // output, and attachments a program does not write are undefined, so only the first stays enabled
+            for (let i = 1; i < offscreen.drawAll.length; i++) {
                 gl.clearBufferfv(gl.COLOR, i, ZERO_COLOR);
             }
+            gl.drawBuffers(offscreen.drawFirst);
         }
         // Without an opaque clear color the 2D content under the viewport is erased, like Canvas2DBackend
         this.#clearOn2D = !rgba || rgba[3] < 1;
@@ -1746,6 +1774,7 @@ export class WebGL2Backend implements RenderBackend {
         this.#ownedTextures = [];
         this.#ownedFramebuffers = [];
         this.#renderTargets = new WeakMap();
+        this.#failedTargets = new WeakMap();
         this.#passFramebuffer = null;
         this.#programs.clear();
         this.#lightsUbo = null;
@@ -1784,7 +1813,7 @@ export class WebGL2Backend implements RenderBackend {
             (!attachment || attachment.target !== this.#passTarget) &&
             this.#textureFor(texture)
         ) {
-            features |= FEATURE_MAP;
+            features |= attachment ? FEATURE_MAP | FEATURE_PREMULTIPLIED_MAP : FEATURE_MAP;
         }
         if (material.shading !== "unlit") features |= FEATURE_LIT;
         if (material.shading === "flat") features |= FEATURE_FLAT;

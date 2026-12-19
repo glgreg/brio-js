@@ -35,7 +35,9 @@ While the major version is `0`, minor releases may include breaking changes.
   (`"srgba8"`, `"rgba8"` or `"rgba16f"`) and an optional depth attachment. Set `RenderPassDescriptor.target` to draw a
   pass into it, then sample `target.texture(i)` like any texture. `WebGL2Backend` allocates the framebuffer on first
   use, reallocates it after `resize()`, never samples a target in the pass that draws into it, and frees it in
-  `release(target)`. `Canvas2DBackend` and legacy backends skip passes into a target (`Canvas2DBackend` warns once).
+  `release(target)`. Attachments hold premultiplied color, which built-in materials account for when they sample one.
+  Extra color attachments are cleared to zero each pass; built-in programs write only the first. `Canvas2DBackend` and
+  legacy backends skip passes into a target (`Canvas2DBackend` warns once).
 - `RenderBackend.finish()`: blocks until the GPU has finished the submitted work, for tools that time frames without
   vsync. `RenderCapabilities` gains `maxColorAttachments` and `floatRenderTargets`.
 

@@ -4,7 +4,8 @@ import { BrioTexture, type TextureFilter } from "../assets/BrioTexture";
  * Storage of one color attachment of a `BrioRenderTarget`:
  * - `"srgba8"`: 8-bit color stored sRGB-encoded (the default). Shaders write linear values, the GPU encodes them, and
  *   sampling decodes them, so a target used as a texture looks like the same scene drawn on the canvas.
- * - `"rgba8"`: 8-bit linear data (normals, masks, ids).
+ * - `"rgba8"`: 8-bit linear data (normals, masks, ids). Colors written into it (clear colors, material colors) are
+ *   converted from sRGB to linear like for `"srgba8"`, but stored without encoding: `#808080` becomes about 0.22.
  * - `"rgba16f"`: 16-bit float data, for values above 1 (HDR color, motion vectors). Needs
  *   `RenderCapabilities.floatRenderTargets`.
  */
@@ -18,7 +19,8 @@ export interface BrioRenderTargetOptions {
     height: number;
     /**
      * Format of each color attachment, in attachment order (defaults to `["srgba8"]`). Built-in materials write the
-     * first attachment; the others are cleared to zero at the start of each pass, for custom shaders to fill. At most
+     * first attachment; the others are cleared to zero at the start of each pass and no built-in program writes them
+     * yet (programs with several outputs arrive with the effects that need them). At most
      * `RenderCapabilities.maxColorAttachments`.
      */
     colors?: readonly RenderTargetColorFormat[];
@@ -67,7 +69,9 @@ export function renderTargetAttachment(texture: BrioTexture): Attachment | undef
  *
  * `texture(index)` returns a `BrioTexture` that samples one color attachment, so a material can show what a pass
  * drew: a minimap, a mirror, a security-camera screen, or the input of a post-processing effect. A pass never samples
- * the target it is drawing into (the texture is ignored in that pass).
+ * the target it is drawing into (the texture is ignored in that pass). The attachments hold premultiplied color, as
+ * blending writes it; built-in materials account for that when they sample one, so a target cleared to a
+ * half-transparent color blends like that color.
  *
  * @example
  * ```ts

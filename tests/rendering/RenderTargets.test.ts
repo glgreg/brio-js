@@ -201,9 +201,10 @@ describe("WebGL2Backend render targets", () => {
             GL.RGBA8,
             GL.RGBA16F,
         ]);
-        expect(gl.callsOf("drawBuffers")).toEqual([
-            [[GL.COLOR_ATTACHMENT0, GL.COLOR_ATTACHMENT0 + 1, GL.COLOR_ATTACHMENT0 + 2]],
-        ]);
+        const all = [GL.COLOR_ATTACHMENT0, GL.COLOR_ATTACHMENT0 + 1, GL.COLOR_ATTACHMENT0 + 2];
+        // Allocation, then the pass: every attachment while clearing, only the first while built-in programs draw
+        // (attachments a program does not write are undefined)
+        expect(gl.callsOf("drawBuffers")).toEqual([[all], [all], [[GL.COLOR_ATTACHMENT0]]]);
         expect(gl.callsOf("clearBufferfv").map((args) => [args[0], args[1]])).toEqual([
             [GL.COLOR, 1],
             [GL.COLOR, 2],
@@ -229,6 +230,10 @@ describe("WebGL2Backend render targets", () => {
         backend.submit(boxSubmission(screen));
         backend.endPass();
         expect(usesMap()).toBe(true);
+        // The target holds premultiplied color: the program goes back to straight alpha before shading
+        expect(
+            gl.callsOf("shaderSource").some((args) => String(args[1]).includes("#define PREMULTIPLIED_MAP")),
+        ).toBe(true);
         // The color attachment is bound, and no image is uploaded
         const color = gl.callsOf("framebufferTexture2D")[0][3];
         expect(gl.callsOf("bindTexture").some((args) => args[1] === color)).toBe(true);
@@ -264,11 +269,25 @@ describe("WebGL2Backend render targets", () => {
         const backend = await createBackend();
         const error = vi.spyOn(console, "error").mockImplementation(() => {});
         gl.stub("checkFramebufferStatus", () => 0);
-        backend.beginPass(pass(new BrioRenderTarget("rt", { width: 4, height: 4 })));
-        backend.endPass();
+        const target = new BrioRenderTarget("rt", { width: 4, height: 4 });
+        for (let i = 0; i < 2; i++) {
+            backend.beginPass(pass(target));
+            backend.endPass();
+        }
+        expect(error).toHaveBeenCalledTimes(1);
         expect(String(argsOf(error)[0])).toContain("incomplete");
+        expect(gl.count("createFramebuffer")).toBe(1);
         expect(gl.count("deleteFramebuffer")).toBe(1);
         expect(gl.count("deleteTexture")).toBe(2);
+
+        // A resize (to a size the device accepts) tries again
+        gl.stub("checkFramebufferStatus", () => GL.FRAMEBUFFER_COMPLETE);
+        target.resize(2, 2);
+        backend.beginPass(pass(target));
+        backend.submit(boxSubmission(new BrioMaterial("m")));
+        backend.endPass();
+        expect(gl.count("createFramebuffer")).toBe(2);
+        expect(gl.count("drawElements")).toBe(1);
     });
 
     it("frees a target with release(), and allocates it again when used later", async () => {
@@ -276,12 +295,19 @@ describe("WebGL2Backend render targets", () => {
         const target = new BrioRenderTarget("rt", { width: 4, height: 4 });
         backend.beginPass(pass(target));
         backend.endPass();
+        const framebuffer = gl.callsOf("bindFramebuffer").at(-1)?.[1];
+        expect(framebuffer).not.toBeNull();
         backend.release(target);
         expect(gl.count("deleteFramebuffer")).toBe(1);
         expect(gl.count("deleteTexture")).toBe(2);
+        // The deleted framebuffer of the last pass is never bound again
+        gl.clear();
+        backend.finish();
+        expect(gl.callsOf("bindFramebuffer").map((args) => args[1])).toEqual([null, null]);
         backend.beginPass(pass(target));
         backend.endPass();
-        expect(gl.count("createFramebuffer")).toBe(2);
+        // Counted since the clear() above
+        expect(gl.count("createFramebuffer")).toBe(1);
     });
 
     it("waits for the GPU with finish()", async () => {
