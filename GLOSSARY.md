@@ -134,6 +134,10 @@ _Avoid_: Flush, Swap (for this call)
 The GPU backend draws a run of consecutive opaque objects that share mesh, material and program (three or more) with one instanced call, the per-object matrices read from an instance buffer, in color passes and in the shadow map. The image is the same with it off; `renderStats.instances3D` and `instancedDraws3D` report what it merged.
 _Avoid_: Batching (for this mechanism, which merges draws of one mesh only), GPU Instancing (for the setting)
 
+**Instanced Mesh (`BrioInstancedMesh`)**:
+One 3D object that draws a mesh and material many times, each instance with its own transform relative to the object and an optional color tint, in one ECS entity. The GPU backend keeps the instances in a buffer uploaded when they change and draws them with one instanced call; the set is culled as a whole.
+_Avoid_: Instance (for the object itself; an instance is one copy it draws), Static Batch (props placed once outside the ECS, a later R-08 slice)
+
 **GPU 2D Renderer (`renderer2D`)**:
 The path that draws 2D sprites as instanced quads on a GPU backend instead of one `drawImage()` per sprite: the compositor opens a Sprite Run per camera viewport and the backend blends it over the 2D canvas. Text, tile maps, static layer caches and debug overlays stay on the 2D canvas, in layer order.
 _Avoid_: WebGL Mode, Hardware Canvas (for this path)

@@ -317,7 +317,7 @@ P1, L. Depends on R-01. Design: WP-20.
 
 Accept: as in WP-20, and a static scene issues no shadow draw after its first frame.
 
-#### R-08 Instancing and static batches `[~]` (slice 1: `feat/r-08-instancing`)
+#### R-08 Instancing and static batches `[~]` (slice 1: `feat/r-08-instancing`; slice 2: `feat/r-08-instanced-mesh`)
 
 P1, L. Depends on R-01, F-04. Design: WP-14, extended. Decision DL-09. Stones: `rendering`, `objects`, `ecs`.
 
@@ -339,8 +339,8 @@ game.rendering.autoInstancing = true; // default; threshold decided by benchmark
 Engine: the mechanism and the grouping. Developer: deciding what is static. Accept: 10,000 instances of 20 meshes within the draw-call budget of F-03; `renderStats` reports instances and merged draws.
 
 Slices: (1) automatic merging in the WebGL2 render list, color passes and shadow map, `game.rendering.autoInstancing`,
-counters; (2) `BrioInstancedMesh` with per-instance color, and static batches (`scene.addStatic()`) outside the ECS;
-(3) grid culling of instance groups, and the 10,000-instance acceptance scene.
+counters; (2) `BrioInstancedMesh` with per-instance color; (3) static batches (`scene.addStatic()`) outside the ECS;
+(4) grid culling of instance groups, and the 10,000-instance acceptance scene.
 
 Done (slice 1, branch `feat/r-08-instancing`):
 - The render list groups opaque items of one material by mesh (`RenderItem.meshKey`); runs of three or more items
@@ -351,6 +351,24 @@ Done (slice 1, branch `feat/r-08-instancing`):
   shadows, transparency), 12 draw calls against 126; golden frames unchanged.
 - F-03 (SwiftShader, interleaved, `--runs 3`): `meshes-4k-static` 4,000 draw calls to 2, 36.55 / 39.3 ms to
   30.6 / 33.25 ms; `meshes-2k-20` 2,000 draw calls to 20, frame time unchanged (rasterization on the CPU dominates).
+
+Done (slice 2, branch `feat/r-08-instanced-mesh`):
+- `BrioInstancedMesh extends BrioObject3D`: `capacity`, `count`, `setMatrixAt()` / `getMatrixAt()` (local to the
+  object), `setColorAt()` / `clearColors()`. It computes world and normal matrices of its instances on the CPU only
+  when an instance, the object matrix or the mesh bounds change, mirrored instances last, and the sphere around all
+  instances for culling (whole set drawn or skipped, shadow-only casting when culled).
+- `SubmittedDraw.instances` carries that data to every backend. WebGL2 keeps a GPU buffer per instanced mesh (and a
+  color buffer at attribute location 10), uploaded when the data version changes, with two vertex arrays (from
+  instance 0 and from the first mirrored instance), freed by a `FinalizationRegistry` when the object is collected.
+  Wireframe, a fragment hook that reads `uWorld`, or the error material draw instance by instance without tints.
+  Canvas2D and the legacy adapter expand instances to single draws.
+- Browser test: 40 tinted boxes (8 mirrored, under a moved and rotated object, casting shadows) as one instanced
+  mesh and as 40 child objects with one material per tint: identical pixels (`maxDiff` 0), 80 instances in at most 6
+  draw calls against 41 objects.
+- Measured (SwiftShader): `meshes-4k-static` and `meshes-4k-instanced` 30.4 and 31 ms at 1280x720 (rasterization
+  dominates); on a 64x64 canvas, where rasterization is small, `renderFrame()` takes 9.2 to 9.7 ms with 4,000 objects
+  (automatic instancing, 2 draws) and 8.4 to 8.5 ms with one instanced mesh (1 draw), and the scene uses 1 entity
+  instead of 4,000.
 
 #### R-09 Level of detail `[ ]`
 

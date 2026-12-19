@@ -9,6 +9,7 @@ import { DirtyFlag } from "../ecs/ComponentStorage";
 import { ECSWorld } from "../ecs/ECSWorld";
 import { BrioSpriteRenderer, SpriteDrawResult } from "../game/BrioSpriteRenderer";
 import { BrioObject2D } from "../objects/BrioObject2D";
+import { BrioInstancedMesh } from "../objects/BrioInstancedMesh";
 import { BrioObject3D } from "../objects/BrioObject3D";
 import { Mat4 } from "../math/index";
 import { BrioLight } from "../objects/BrioLight";
@@ -22,7 +23,7 @@ import {
     type SpriteDraw,
 } from "./contracts/RenderBackend";
 import { Affine2D, type Transform2DSink } from "./gpu/Affine2D";
-import { RenderSubmission } from "./gpu/RenderSubmission";
+import { RenderSubmission, type SubmittedInstances } from "./gpu/RenderSubmission";
 import { adaptRenderBackend } from "./LegacyBackendAdapter";
 import { buildLightingEnvironment, createLightingEnvironment } from "./lighting";
 import { drawTileMaps } from "./BrioTileMapRenderer";
@@ -1025,7 +1026,19 @@ export class BrioCompositor {
             const mesh = this.#meshes.byId(obj.meshId);
             if (mesh) {
                 const world = obj.transform.frameWorldMatrix;
-                if (this.#isMeshVisible(mesh, world, camera)) {
+                // An instanced mesh is culled by the sphere around all its instances, written by #instancesOf()
+                const instances =
+                    obj instanceof BrioInstancedMesh
+                        ? this.#instancesOf(obj, mesh, world)
+                        : undefined;
+                if (instances && instances.count === 0) {
+                    // Nothing to draw or cast
+                } else if (
+                    instances
+                        ? this.#cullRadius < 0 ||
+                          camera.isSphereInFrustum(this.#cullCenter, this.#cullRadius)
+                        : this.#isMeshVisible(mesh, world, camera)
+                ) {
                     const debug = this.#debug;
                     const material = debug?.wireframe3D
                         ? (this.#wireframeMaterial ??= new BrioMaterial(
@@ -1038,7 +1051,10 @@ export class BrioCompositor {
                               },
                           ))
                         : (this.#materials.byId(obj.materialId) ?? this.#defaultMaterial);
-                    if (debug?.showBounds3D) this.#boundsQueue[this.#boundsCount++] = obj;
+                    // The debug box outlines the mesh at the object: none for a set of instances
+                    if (debug?.showBounds3D && !instances) {
+                        this.#boundsQueue[this.#boundsCount++] = obj;
+                    }
                     this.#submission.add(
                         mesh,
                         material,
@@ -1047,13 +1063,14 @@ export class BrioCompositor {
                         (obj.castShadow ? SHADOW_CAST : 0) |
                             (obj.receiveShadow ? SHADOW_RECEIVE : 0),
                         false,
+                        instances,
                     );
                     this.#stats.objects3DDrawn++;
                 } else {
                     this.#stats.objects3DCulled++;
                     // A caster outside the view can still throw its shadow into it
                     if (obj.castShadow && this.#shadowCulling) {
-                        this.#queueShadowCaster(obj, mesh, world, opacity);
+                        this.#queueShadowCaster(obj, mesh, world, opacity, instances);
                     }
                 }
             }
@@ -1121,11 +1138,18 @@ export class BrioCompositor {
      * Queues a culled caster for the shadow map when its bounding sphere reaches the shadow light's box. The test
      * bounds the box by a cylinder around the light axis (exact along the light, slightly generous across it).
      */
-    #queueShadowCaster(obj: BrioObject3D, mesh: BrioMesh, world: Mat4, opacity: number): void {
+    #queueShadowCaster(
+        obj: BrioObject3D,
+        mesh: BrioMesh,
+        world: Mat4,
+        opacity: number,
+        instances: SubmittedInstances | undefined,
+    ): void {
         const material = this.#materials.byId(obj.materialId) ?? this.#defaultMaterial;
         // Transparent and wireframe items never cast, as in the visible path
         if (material.wireframe || material.opacity * opacity < 1) return;
-        if (!this.#worldSphere(mesh, world)) return;
+        // The sphere of a set of instances is already in #cullCenter and #cullRadius (#instancesOf())
+        if (instances ? this.#cullRadius < 0 : !this.#worldSphere(mesh, world)) return;
         const radius = this.#cullRadius;
         const c = this.#cullCenter;
         const center = this.#shadowCenter;
@@ -1137,8 +1161,27 @@ export class BrioCompositor {
         if (Math.abs(along) > this.#shadowHalfDepth + radius) return;
         const across = this.#shadowReach + radius;
         if (vx * vx + vy * vy + vz * vz - along * along > across * across) return;
-        this.#submission.add(mesh, material, world, 1, SHADOW_CAST, true);
+        this.#submission.add(mesh, material, world, 1, SHADOW_CAST, true, instances);
         this.#stats.objects3DShadowOnly++;
+    }
+
+    /**
+     * Returns the world-space instance data of `obj` (rebuilt only when it changed) and writes the sphere around all
+     * its instances into `#cullCenter` and `#cullRadius` (`radius < 0`: never culled).
+     */
+    #instancesOf(obj: BrioInstancedMesh, mesh: BrioMesh, world: Mat4): SubmittedInstances {
+        let bounds = this.#meshBounds.get(mesh);
+        if (!bounds) {
+            bounds = BrioCompositor.#computeMeshBounds(mesh);
+            this.#meshBounds.set(mesh, bounds);
+        }
+        const instances = obj.prepareInstances(world, bounds.x, bounds.y, bounds.z, bounds.radius);
+        const c = this.#cullCenter;
+        c.x = obj.boundsX;
+        c.y = obj.boundsY;
+        c.z = obj.boundsZ;
+        this.#cullRadius = obj.boundsRadius;
+        return instances;
     }
 
     /** Tests the world-space bounding sphere of `mesh` (placed by `world`) against the camera frustum. */

@@ -493,7 +493,13 @@ describe("instanced shader sources", () => {
         expect(instanced).toContain("layout(location = 3) in mat4 aWorld;");
         expect(instanced).toContain("layout(location = 7) in mat3 aNormalMatrix;");
         expect(instanced).toContain("#define uWorld aWorld");
-        // The fragment stage is the same program text
-        expect(buildShaderSources(2 | 128).fragment).toBe(buildShaderSources(2).fragment);
+        expect(instanced).toContain("layout(location = 10) in vec3 aInstanceColor;");
+        // The fragment stage differs only by the instance tint (white unless a BrioInstancedMesh sets colors)
+        const fragment = buildShaderSources(2 | 128).fragment;
+        expect(fragment).toContain("base.rgb *= vInstanceColor;");
+        expect(fragment.replace("\n#define USE_INSTANCING", "")).toBe(
+            buildShaderSources(2).fragment,
+        );
+        expect(buildShaderSources(2).fragment).not.toContain("#define USE_INSTANCING");
     });
 });

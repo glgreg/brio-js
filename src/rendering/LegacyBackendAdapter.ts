@@ -12,7 +12,11 @@ import type {
     RenderPassDescriptor,
     RenderPassParameters,
 } from "./contracts/RenderBackend";
-import type { RenderSubmission } from "./gpu/RenderSubmission";
+import {
+    INSTANCE_FLOATS,
+    type RenderSubmission,
+    type SubmittedInstances,
+} from "./gpu/RenderSubmission";
 import type { LightingEnvironment } from "./lighting";
 import { isRenderTarget, type BrioRenderTarget } from "./BrioRenderTarget";
 
@@ -30,6 +34,9 @@ class LegacyBackendAdapter implements RenderBackend {
     readonly #capabilities: RenderCapabilities;
     readonly #stats = { drawCalls: 0, triangles: 0, programs: 0 };
     #viewProjection: Mat4 | undefined;
+    /** World matrices of instances expanded into single draws, reused pass after pass (`beginPass()` rewinds). */
+    readonly #instanceWorlds: Mat4[] = [];
+    #instanceWorldsUsed = 0;
     /** Whether the current pass targets a render target, which the first contract cannot draw into. */
     #skipPass = false;
 
@@ -91,6 +98,7 @@ class LegacyBackendAdapter implements RenderBackend {
     }
 
     public beginPass(pass: Readonly<RenderPassDescriptor>): void {
+        this.#instanceWorldsUsed = 0;
         this.#skipPass = pass.target !== undefined;
         if (this.#skipPass) return;
         const viewport: ViewportRect = pass.viewport;
@@ -104,21 +112,36 @@ class LegacyBackendAdapter implements RenderBackend {
         const viewProjection = this.#viewProjection;
         if (!viewProjection || this.#skipPass) return;
         const draws = submission.draws;
+        let used = this.#instanceWorldsUsed;
         for (let i = 0; i < submission.count; i++) {
             const draw = draws[i];
-            if (draw.shadowOnly) {
-                inner.renderShadowCaster3D?.(draw.mesh, draw.material, draw.world);
-            } else {
-                inner.renderMesh3D(
-                    draw.mesh,
-                    draw.material,
-                    draw.world,
-                    viewProjection,
-                    draw.opacity,
-                    draw.shadowFlags,
-                );
+            const instances = draw.instances;
+            // Instances become single draws; a first-contract backend may keep the matrix until the pass ends,
+            // so each instance of the pass gets its own pooled matrix
+            const count = instances ? instances.count : 1;
+            for (let k = 0; k < count; k++) {
+                let world = draw.world;
+                if (instances) {
+                    world = this.#instanceWorlds[used] ??= new Float32Array(16);
+                    used++;
+                    const o = k * INSTANCE_FLOATS;
+                    for (let c = 0; c < 16; c++) world[c] = instances.data[o + c];
+                }
+                if (draw.shadowOnly) {
+                    inner.renderShadowCaster3D?.(draw.mesh, draw.material, world);
+                } else {
+                    inner.renderMesh3D(
+                        draw.mesh,
+                        draw.material,
+                        world,
+                        viewProjection,
+                        draw.opacity,
+                        draw.shadowFlags,
+                    );
+                }
             }
         }
+        this.#instanceWorldsUsed = used;
     }
 
     public endPass(): void {
@@ -182,9 +205,9 @@ class LegacyBackendAdapter implements RenderBackend {
         this.#inner.releaseTexture?.(texture);
     }
 
-    public release(resource: BrioMesh | BrioTexture | BrioRenderTarget): void {
-        // The first contract has no render targets; a mesh has index data, a texture does not
-        if (isRenderTarget(resource)) return;
+    public release(resource: BrioMesh | BrioTexture | BrioRenderTarget | SubmittedInstances): void {
+        // The first contract has no render targets and keeps no instance data; a mesh has index data, a texture does not
+        if (isRenderTarget(resource) || "mirroredStart" in resource) return;
         if ("indices" in resource) this.#inner.releaseMesh?.(resource);
         else this.#inner.releaseTexture?.(resource);
     }
