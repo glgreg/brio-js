@@ -1,8 +1,9 @@
 import { expect, test } from "./fixtures";
 
-// BrioStaticBatch (R-08 slice 3) in a real WebGL2 context: copies of a two-node template (a body and a rotated,
-// offset child of another mesh) must draw the same image as the same template cloned once per placement. The
-// placements cover rotation, uniform and non-uniform scale and a mirrored copy, under shadows and standard shading.
+// BrioStaticBatch (R-08 slice 3) in a real WebGL2 context: copies of a template (a body, a rotated and offset child
+// of another mesh, a child that casts no shadow and a hidden one) must draw the same image as the same template
+// cloned once per placement. The placements cover rotation, uniform and non-uniform scale and a mirrored copy, under
+// shadows and standard shading.
 
 test("a static batch draws the same image as separate copies of its template", async ({ page }) => {
     await page.goto("/e2e/pages/blank.html");
@@ -43,6 +44,16 @@ test("a static batch draws the same image as separate copies of its template", a
             top.transform.rotation = { x: 0.4, y: 0, z: 0.3 };
             top.transform.scale = { x: 1, y: 0.6, z: 1 };
             template.addChild(top);
+            // A part that casts no shadow, and a hidden one: both carried over the same way by the clones
+            const flag = new B.BrioObject3D("prop/flag", "mesh_top", "mat_body");
+            flag.transform.position = { x: -0.2, y: 0.4, z: -0.3 };
+            flag.transform.scale = { x: 0.4, y: 0.4, z: 0.4 };
+            flag.castShadow = false;
+            template.addChild(flag);
+            const hidden = new B.BrioObject3D("prop/hidden", "mesh_body", "mat_top");
+            hidden.transform.position = { x: 0, y: 1, z: 0 };
+            hidden.transform.visibility = false;
+            template.addChild(hidden);
 
             const placements = [];
             for (let i = 0; i < 24; i++) {
@@ -124,10 +135,10 @@ test("a static batch draws the same image as separate copies of its template", a
         };
     });
 
-    // The floor and two parts (body, top) for 24 copies of two nodes
-    expect(result.parts).toBe(2);
-    expect(result.batched.objects3DDrawn).toBe(3);
-    expect(result.separate.objects3DDrawn).toBe(49);
+    // The floor and three parts (body, top, the shadowless flag) for 24 copies; the hidden node is left out
+    expect(result.parts).toBe(3);
+    expect(result.batched.objects3DDrawn).toBe(4);
+    expect(result.separate.objects3DDrawn).toBe(73);
     expect(result.distinct).toBeGreaterThan(200);
     expect(result.differing).toBe(0);
     expect(result.maxDiff).toBe(0);

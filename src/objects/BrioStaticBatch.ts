@@ -6,13 +6,14 @@ import { BrioObject3D } from "./BrioObject3D";
 import { BrioTransform3D } from "./BrioTransform3D";
 
 /**
- * Where one copy of a static batch's template goes: a column-major 4x4 matrix (a `Float32Array` or an array of 16
- * numbers), or a position, a rotation (Euler
+ * Where one copy of a static batch's template goes: a column-major 4x4 matrix (a `Float32Array`, a `Float64Array` or
+ * an array of 16 numbers), or a position, a rotation (Euler
  * angles in radians, or a quaternion, which wins when both are given) and a scale (a number scales every axis).
  * Missing fields keep the identity (origin, no rotation, scale 1).
  */
 export type StaticPlacement =
     | Mat4
+    | Float64Array
     | readonly number[]
     | {
           position?: Vec3;
@@ -52,14 +53,19 @@ interface TemplatePart {
  * a crown take 3 entities, not 10,000. On WebGL2 each part is one instanced draw call, uploaded once.
  *
  * Each placement replaces the template root's own transform; the transforms of the nodes under the root are kept.
- * The template is read once, when the batch is built: later changes to it are not seen. Hidden nodes and nodes with
- * opacity 0 (with their subtrees) are left out; the root's own visibility and opacity are not copied, since the batch
- * has its own. Opacities multiply down the tree, as when drawing the template.
+ * `BrioModel.instantiate()` returns a root without a transform (the file's node transforms sit on its children), so
+ * nothing is lost there; for a template whose root you scaled or rotated, put that scale or rotation in each
+ * placement. The template is read once, when the batch is built: later changes to it are not seen. Only mesh,
+ * material, transform, shadow flags, opacity and depth are copied from each node. Hidden nodes and nodes with opacity
+ * 0 (with their subtrees) are left out; the root's own visibility and opacity are not copied, since the batch has its
+ * own. Opacities multiply down the tree, as when drawing the template, but the copies of a translucent node are not
+ * sorted among themselves, so overlapping translucent copies may blend in the wrong order: keep batched props opaque.
  *
  * The copies are not objects: they cannot move one by one, be found by name, carry bodies or colliders, or report
- * collisions. Moving, hiding or fading the batch moves, hides or fades every copy. Culling tests the sphere around
- * each part's copies, so a batch spread over a large world is drawn or skipped part by part: split a large world into
- * several batches (one per area) for culling to pay off.
+ * collisions. Moving, hiding or fading the batch moves, hides or fades every copy, and setting `castShadow` or
+ * `receiveShadow` on the batch sets it on every part. Culling tests the sphere around each part's copies, so a batch
+ * spread over a large world is drawn or skipped part by part: split a large world into several batches (one per
+ * area) for culling to pay off.
  *
  * @example
  * ```ts
@@ -88,8 +94,9 @@ export class BrioStaticBatch extends BrioObject3D {
      * @param placements Where each copy goes, relative to the batch
      * @param depth Non-negative drawing order of the batch (`transform.depth`, defaults to `1`); parts keep the depth
      * of their template node, or take this one with a mesh-and-material source
-     * @throws {TypeError} When a matrix placement has fewer than 16 numbers, or the template holds a
-     * `BrioInstancedMesh` (such as another batch's part), whose instances a batch cannot copy
+     * @throws {TypeError} When a matrix placement has fewer than 16 numbers, a `rotation` has a `w` (a quaternion goes
+     * in `quaternion`), or the template holds a `BrioInstancedMesh` (such as another batch's part), whose instances a
+     * batch cannot copy
      * @example
      * ```ts
      * const rocks = new BrioStaticBatch("rocks", { mesh: "mesh_rock", material: "mat_rock" }, [
@@ -105,12 +112,11 @@ export class BrioStaticBatch extends BrioObject3D {
         depth: number = 1,
     ) {
         super(name, "", "", depth);
-        if (placements.length === 0) return;
-        this.#placementCount = placements.length;
-
+        // Both inputs are checked before anything is built, so an empty one does not hide an error in the other
         const parts = collectParts(source, depth);
-        if (parts.length === 0) return;
         const placementMatrices = placements.map(placementMatrix);
+        this.#placementCount = placements.length;
+        if (parts.length === 0 || placementMatrices.length === 0) return;
         const instance = new Float32Array(16);
         for (let k = 0; k < parts.length; k++) {
             const part = parts[k];
@@ -141,8 +147,10 @@ export class BrioStaticBatch extends BrioObject3D {
     }
 
     /**
-     * The instanced meshes that draw the copies, one per group of the template's nodes (a new array on every call).
-     * Their instances can still be changed (`setMatrixAt`, `setColorAt`), at the cost of rebuilding that part.
+     * The instanced meshes that draw the copies, one per group of the template's nodes, in the order the template's
+     * nodes are first met (depth first, parents before children; a new array on every call). In a part holding `n`
+     * nodes of each copy, instance `i * n + j` is node `j` (in the same order) of placement `i`. Its instances can
+     * still be changed (`setMatrixAt`, `setColorAt`), at the cost of rebuilding that part.
      */
     public get parts(): BrioInstancedMesh[] {
         const parts: BrioInstancedMesh[] = [];
@@ -150,6 +158,24 @@ export class BrioStaticBatch extends BrioObject3D {
             if (child instanceof BrioInstancedMesh) parts.push(child);
         }
         return parts;
+    }
+
+    /** Whether the batch casts shadows; setting it sets every part (the parts first take their template node's flag). */
+    public override get castShadow(): boolean {
+        return super.castShadow;
+    }
+    public override set castShadow(value: boolean) {
+        super.castShadow = value;
+        for (const part of this.parts) part.castShadow = value;
+    }
+
+    /** Whether shadows are drawn on the batch; setting it sets every part (they first take their node's flag). */
+    public override get receiveShadow(): boolean {
+        return super.receiveShadow;
+    }
+    public override set receiveShadow(value: boolean) {
+        super.receiveShadow = value;
+        for (const part of this.parts) part.receiveShadow = value;
     }
 
     /** An empty batch with the same placement count: `BrioObject3D.clone()` then copies the parts as children. */
@@ -168,8 +194,14 @@ export class BrioStaticBatch extends BrioObject3D {
 /** Reusable transform that turns a placement into a matrix exactly as an object's transform would. */
 let scratchTransform: BrioTransform3D | undefined;
 
-function isMatrix(placement: StaticPlacement): placement is Mat4 | readonly number[] {
-    return placement instanceof Float32Array || Array.isArray(placement);
+function isMatrix(
+    placement: StaticPlacement,
+): placement is Mat4 | Float64Array | readonly number[] {
+    return (
+        placement instanceof Float32Array ||
+        placement instanceof Float64Array ||
+        Array.isArray(placement)
+    );
 }
 
 function placementMatrix(placement: StaticPlacement): Mat4 {
@@ -192,6 +224,11 @@ function placementMatrix(placement: StaticPlacement): Mat4 {
         t.quaternion = { x: q.x, y: q.y, z: q.z, w: q.w };
     } else {
         const r = placement.rotation;
+        if (r && typeof (r as Partial<Quat>).w === "number") {
+            throw new TypeError(
+                "BrioStaticBatch: a placement rotation is in Euler angles; pass a quaternion as `quaternion`",
+            );
+        }
         t.rotation = { x: r?.x ?? 0, y: r?.y ?? 0, z: r?.z ?? 0 };
     }
     return Float32Array.from(t.localMatrix);

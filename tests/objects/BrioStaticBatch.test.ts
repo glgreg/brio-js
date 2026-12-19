@@ -101,9 +101,16 @@ describe("BrioStaticBatch", () => {
         expect(matrix(parts[0], 2)[0]).toBeCloseTo(2);
         expect(matrix(parts[0], 2)[10]).toBeCloseTo(2);
 
-        // The template is read once
-        wheelLeft.transform.position.x = 50;
-        expect(matrix(parts[1], 0)[12]).toBeCloseTo(5 - 1);
+        // Shadow flags set on the batch reach every part
+        batch.castShadow = false;
+        expect(parts.map((p) => p.castShadow)).toEqual([false, false, false]);
+        batch.receiveShadow = false;
+        batch.castShadow = true;
+        expect(parts.map((p) => [p.castShadow, p.receiveShadow])).toEqual([
+            [true, false],
+            [true, false],
+            [true, false],
+        ]);
     });
 
     it("takes placements as matrices, Euler angles or quaternions, built like an object's transform", () => {
@@ -112,6 +119,7 @@ describe("BrioStaticBatch", () => {
         const batch = new BrioStaticBatch("rocks", { mesh: "mesh_rock", material: "mat_rock" }, [
             m,
             Array.from(m),
+            Float64Array.from(m),
             {
                 position: { x: 4, y: 5, z: 6 },
                 rotation: { x: 0.3, y: 0.7, z: -0.2 },
@@ -121,19 +129,20 @@ describe("BrioStaticBatch", () => {
             { quaternion: q, rotation: { x: 9, y: 9, z: 9 } },
         ]);
         const [rocks] = batch.parts;
-        expect(rocks.capacity).toBe(4);
+        expect(rocks.capacity).toBe(5);
         expect(rocks.castShadow).toBe(true);
         expectMatrix(matrix(rocks, 0), m);
         expectMatrix(matrix(rocks, 1), m);
+        expectMatrix(matrix(rocks, 2), m);
         const t = new BrioTransform3D(
             { x: 4, y: 5, z: 6 },
             { x: 1, y: 2, z: 3 },
             { x: 0.3, y: 0.7, z: -0.2 },
         );
-        expectMatrix(matrix(rocks, 2), t.localMatrix);
+        expectMatrix(matrix(rocks, 3), t.localMatrix);
         const tq = new BrioTransform3D();
         tq.quaternion = q;
-        expectMatrix(matrix(rocks, 3), tq.localMatrix);
+        expectMatrix(matrix(rocks, 4), tq.localMatrix);
         // Placements are copied: changing the array afterwards changes nothing
         m[12] = 40;
         expect(matrix(rocks, 0)[12]).toBe(1);
@@ -163,9 +172,22 @@ describe("BrioStaticBatch", () => {
                     new Float32Array(15),
                 ]),
         ).toThrow(TypeError);
+        // Checked even when the template draws nothing
+        expect(
+            () => new BrioStaticBatch("bad", new BrioObject3D("g"), [new Float32Array(15)]),
+        ).toThrow(TypeError);
+        // A quaternion passed as Euler angles
+        expect(
+            () =>
+                new BrioStaticBatch("bad", { mesh: "mesh_rock", material: "mat_rock" }, [
+                    { rotation: { x: 0, y: 0, z: 0, w: 1 } as { x: number; y: number; z: number } },
+                ]),
+        ).toThrow(/quaternion/);
         const holder = new BrioObject3D("holder");
         holder.addChild(new BrioInstancedMesh("set", "mesh_rock", "mat_rock", 2));
         expect(() => new BrioStaticBatch("nested", holder, [{}])).toThrow(/BrioInstancedMesh/);
+        // Checked even without placements
+        expect(() => new BrioStaticBatch("nested", holder, [])).toThrow(/BrioInstancedMesh/);
         // Another batch as a template is refused the same way
         expect(() => new BrioStaticBatch("again", flat, [{}])).toThrow(TypeError);
     });
