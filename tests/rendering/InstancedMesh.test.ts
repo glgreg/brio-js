@@ -444,6 +444,87 @@ describe("WebGL2Backend instanced meshes", () => {
         expect(fake.callsOf("enable")).toContainEqual([GL.BLEND]);
     });
 
+    it("frees the GPU copy on release(), and uploads it again if drawn later", async () => {
+        const backend = await createBackend();
+        const mesh = BrioMesh.createBox("box");
+        const set = instanced(
+            [
+                [0, 0, -5],
+                [1, 0, -5],
+            ],
+            { colors: ["#ff0000"] },
+        );
+        const submission = new RenderSubmission();
+        submission.add(mesh, new BrioMaterial("mat"), Matrix4.create(), 1, 0, false, dataOf(set));
+        render(backend, submission);
+        fake.clear();
+        backend.release(set.instanceData);
+        // Matrix and color buffers, and the two vertex arrays
+        expect(fake.count("deleteBuffer")).toBe(2);
+        expect(fake.count("deleteVertexArray")).toBe(2);
+        backend.release(set.instanceData);
+        expect(fake.count("deleteBuffer")).toBe(2);
+        fake.clear();
+        render(backend, submission);
+        expect(setUploads().map(([floats]) => floats)).toEqual([2 * 25, 2 * 3]);
+        expect(instancedCounts()).toEqual([2]);
+    });
+
+    it("sets the vertex arrays up again when the mirrored split changes", async () => {
+        const backend = await createBackend();
+        const mesh = BrioMesh.createBox("box");
+        const material = new BrioMaterial("mat");
+        const set = instanced([
+            [0, 0, -5],
+            [1, 0, -5],
+            [2, 0, -5],
+        ]);
+        const submission = new RenderSubmission();
+        submission.add(mesh, material, Matrix4.create(), 1, 0, false, dataOf(set));
+        render(backend, submission);
+        expect(instancedCounts()).toEqual([3]);
+        fake.clear();
+        // The object turns mirrored: every instance now winds clockwise
+        const mirror = Matrix4.create();
+        mirror[0] = -1;
+        submission.reset();
+        submission.add(
+            mesh,
+            material,
+            mirror,
+            1,
+            0,
+            false,
+            set.prepareInstances(mirror, 0, 0, 0, 1),
+        );
+        render(backend, submission);
+        expect(instancedCounts()).toEqual([3]);
+        expect(fake.callsOf("frontFace")).toEqual([[GL.CW]]);
+        const world = fake.callsOf("vertexAttribPointer").filter((args) => args[0] === 3);
+        expect(world.map((args) => args[5])).toEqual([0, 0]);
+    });
+
+    it("draws sets instanced with autoInstancing off, mixed with single items by depth", async () => {
+        const sun = new BrioLight("sun", "directional", { castShadow: true });
+        const backend = await createBackend([sun]);
+        backend.autoInstancing = false;
+        const mesh = BrioMesh.createBox("box");
+        const material = new BrioMaterial("mat");
+        const submission = new RenderSubmission();
+        for (const z of [-3, -9]) {
+            submission.add(mesh, material, translation(0, 0, z), 1, SHADOW_CAST, false);
+        }
+        const set = instanced([
+            [5, 0, -5],
+            [6, 0, -5],
+        ]);
+        submission.add(mesh, material, translation(0, 0, -6), 1, SHADOW_CAST, false, dataOf(set));
+        render(backend, submission);
+        // Shadow map and color: the set instanced, the singles one by one on each side of it
+        expect(instancedCounts()).toEqual([2, 2]);
+        expect(fake.count("drawElements")).toBe(4);
+    });
+
     it("uploads the instances again after a context loss", async () => {
         const listeners = vi.spyOn(HTMLCanvasElement.prototype, "addEventListener");
         const backend = await createBackend();

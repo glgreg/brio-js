@@ -9,7 +9,12 @@ import { BrioLight } from "../../src/objects/BrioLight";
 import { BrioRenderer } from "../../src/rendering/BrioRenderer";
 import { Canvas2DBackend } from "../../src/rendering/Canvas2DBackend";
 import { RenderSubmission } from "../../src/rendering/gpu/RenderSubmission";
-import type { RenderBackend } from "../../src/rendering/contracts/RenderBackend";
+import type {
+    LegacyRenderBackend,
+    RenderBackend,
+    RenderPassParameters,
+} from "../../src/rendering/contracts/RenderBackend";
+import { adaptRenderBackend } from "../../src/rendering/LegacyBackendAdapter";
 import { Matrix4, type Mat4 } from "../../src/math/index";
 import { createRecordingContext } from "../helpers/recordingContext";
 import { stubCanvasContext } from "../helpers/canvas";
@@ -113,6 +118,50 @@ describe("BrioInstancedMesh", () => {
         expect(set.boundsRadius).toBe(-1);
     });
 
+    it("bounds sheared instances (a non-uniformly scaled object over rotated instances) without cutting them", () => {
+        const set = new BrioInstancedMesh("rocks", "mesh_rock", "mat_rock", 1);
+        const turned = Matrix4.create();
+        const c = Math.cos(Math.PI / 4);
+        turned[0] = c;
+        turned[1] = c;
+        turned[4] = -c;
+        turned[5] = c;
+        set.setMatrixAt(0, turned);
+        const stretched = Matrix4.create();
+        stretched[0] = 2;
+        set.prepareInstances(stretched, 0, 0, 0, 1);
+        // The unit sphere reaches 2 along x after the stretch; each column alone is only about 1.58 long
+        expect(set.boundsRadius).toBeGreaterThanOrEqual(2);
+        // Rotation and scale alone keep the tight bound
+        set.setMatrixAt(0, Matrix4.create());
+        set.prepareInstances(stretched, 0, 0, 0, 1);
+        expect(set.boundsRadius).toBeCloseTo(2);
+    });
+
+    it("takes tints as sRGB channels, rejects a NaN count, and accepts tints again after clearColors()", () => {
+        const set = new BrioInstancedMesh("rocks", "mesh_rock", "mat_rock", 2);
+        set.setColorAt(0, 1, 0.5, 0);
+        const colors = must(set.prepareInstances(Matrix4.create(), 0, 0, 0, 1).colors);
+        expect(colors[0]).toBe(1);
+        expect(colors[1]).toBeCloseTo(0.214, 3);
+        expect(colors[2]).toBe(0);
+        expect(colors[3]).toBe(1);
+        set.setColorAt(1, "#FF0000");
+        expect(
+            Array.from(must(set.prepareInstances(Matrix4.create(), 0, 0, 0, 1).colors).subarray(3)),
+        ).toEqual([1, 0, 0]);
+        set.clearColors();
+        expect(set.prepareInstances(Matrix4.create(), 0, 0, 0, 1).colors).toBeUndefined();
+        set.setColorAt(1, "#00ff00");
+        expect(Array.from(must(set.prepareInstances(Matrix4.create(), 0, 0, 0, 1).colors))).toEqual(
+            [1, 1, 1, 0, 1, 0],
+        );
+        expect(() => {
+            set.count = Number.NaN;
+        }).toThrow(RangeError);
+        expect(set.count).toBe(2);
+    });
+
     it("is copied with its instances by BrioObject3D.clone()", () => {
         const set = new BrioInstancedMesh("rocks", "mesh_rock", "mat_rock", 2);
         set.setMatrixAt(1, translation(4, 0, 0));
@@ -194,6 +243,37 @@ describe("BrioInstancedMesh in a game", () => {
         expect(render).not.toHaveBeenCalled();
     });
 
+    it("releases the GPU copy of a destroyed set", async () => {
+        const release = vi.fn();
+        const backend = fake<RenderBackend>({
+            backendType: "webgl2",
+            init: vi.fn(async () => true),
+            beginPass: vi.fn(),
+            submit: vi.fn(),
+            endPass: vi.fn(),
+            present: vi.fn(),
+            finish: vi.fn(),
+            release,
+            capabilities: { gpu: true, shadows: false },
+            stats: { drawCalls: 0, triangles: 0, programs: 0 },
+            dispose: vi.fn(),
+        });
+        vi.spyOn(BrioRenderer, "initBackend").mockResolvedValue(backend);
+        const game = new BrioGame({
+            width: 100,
+            height: 100,
+            container: document.createElement("div"),
+            dimension: "3d",
+        });
+        const pile = new BrioObject3D("pile");
+        const rocks = new BrioInstancedMesh("rocks", "mesh_box", "", 2);
+        pile.addChild(rocks);
+        game.preload(() => [BrioMesh.createBox("mesh_box")]).load(() => [pile]);
+        await game.ready();
+        game.destroy(pile);
+        expect(release).toHaveBeenCalledWith(rocks.instanceData);
+    });
+
     it("queues a culled set whose sphere reaches the shadow light's box as a shadow caster", async () => {
         const renderShadowCaster3D = vi.fn();
         const backend = fake<RenderBackend>({
@@ -235,6 +315,56 @@ describe("BrioInstancedMesh in a game", () => {
         expect(renderShadowCaster3D.mock.calls.map((call) => (call[2] as Mat4)[12])).toEqual([
             12, 13,
         ]);
+    });
+});
+
+describe("LegacyBackendAdapter instanced draws", () => {
+    it("keeps a distinct matrix for every instance of the pass, across submits", () => {
+        const worlds: Mat4[] = [];
+        const inner = fake<LegacyRenderBackend>({
+            backendType: "webgl2",
+            init: vi.fn(async () => true),
+            beginFrame: vi.fn(),
+            renderMesh3D: vi.fn((_mesh: BrioMesh, _material: BrioMaterial, world: Mat4) => {
+                worlds.push(world);
+            }),
+            endFrame: vi.fn(),
+            dispose: vi.fn(),
+        });
+        const backend = adaptRenderBackend(inner);
+        const set = new BrioInstancedMesh("set", "m", "m", 2);
+        set.setMatrixAt(1, translation(3, 0, 0));
+        const submission = new RenderSubmission();
+        submission.add(
+            BrioMesh.createBox("m"),
+            new BrioMaterial("m"),
+            Matrix4.create(),
+            1,
+            0,
+            false,
+            set.prepareInstances(Matrix4.create(), 0, 0, 0, 1),
+        );
+        backend.beginPass({
+            viewport: { x: 0, y: 0, width: 1, height: 1 },
+            clearColor: "#000000",
+            viewProjection: Matrix4.create(),
+            parameters: fake<RenderPassParameters>({}),
+        });
+        backend.submit(submission);
+        backend.submit(submission);
+        backend.endPass();
+        expect(worlds).toHaveLength(4);
+        expect(new Set(worlds).size).toBe(4);
+        expect(worlds.map((w) => w[12])).toEqual([0, 3, 0, 3]);
+        // The next pass reuses the pool
+        backend.beginPass({
+            viewport: { x: 0, y: 0, width: 1, height: 1 },
+            clearColor: "#000000",
+            viewProjection: Matrix4.create(),
+            parameters: fake<RenderPassParameters>({}),
+        });
+        backend.submit(submission);
+        expect(worlds[4]).toBe(worlds[0]);
     });
 });
 

@@ -12,6 +12,9 @@ export const INSTANCE_FLOATS = 25;
  * The instances of one draw (a `BrioInstancedMesh`, package R-08): one world-space transform per instance, computed
  * once on the CPU when the instances or the object move, so every backend reads the same data. Instances whose
  * transform mirrors (negative determinant, so their faces wind clockwise) come last, from `mirroredStart`.
+ *
+ * A producer keeps one object per set of instances for its whole life and rewrites it in place (bumping `version`):
+ * backends key their GPU copy by its identity, freed by `RenderBackend.release()` or when the object is collected.
  */
 export interface SubmittedInstances {
     /** `INSTANCE_FLOATS` floats per instance (world matrix, then normal matrix), in world space; read `count`. */

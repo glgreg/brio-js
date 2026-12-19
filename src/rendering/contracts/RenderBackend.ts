@@ -5,7 +5,7 @@ import type { ToneMappingMode } from "../../cameras/BrioCamera3D";
 import { ViewportRect } from "../../core/BrioViewport";
 import { Mat4 } from "../../math/mat4";
 import { LightingEnvironment } from "../lighting";
-import type { RenderSubmission } from "../gpu/RenderSubmission";
+import type { RenderSubmission, SubmittedInstances } from "../gpu/RenderSubmission";
 import type { BrioRenderTarget } from "../BrioRenderTarget";
 
 /** `renderMesh3D` shadow flag: the mesh casts shadows. */
@@ -237,12 +237,13 @@ export interface RenderBackend {
     finish(): void;
 
     /**
-     * Optional: frees the GPU copy of `resource` (called by `game.unloadAsset()`); a mesh or texture is uploaded again
-     * and a render target allocated again if used later.
+     * Optional: frees the GPU copy of `resource` (called by `game.unloadAsset()`, and by `game.destroy()` for the
+     * instances of a `BrioInstancedMesh`); a mesh, texture or set of instances is uploaded again and a render target
+     * allocated again if used later.
      *
-     * @param resource Mesh, texture or render target whose GPU copy is released
+     * @param resource Mesh, texture, render target or instance data whose GPU copy is released
      */
-    release?(resource: BrioMesh | BrioTexture | BrioRenderTarget): void;
+    release?(resource: BrioMesh | BrioTexture | BrioRenderTarget | SubmittedInstances): void;
 
     /**
      * Optional (`capabilities.sprites2D`): starts a run of 2D sprites inside a rectangle of the canvas, in canvas

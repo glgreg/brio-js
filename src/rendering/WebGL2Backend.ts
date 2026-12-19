@@ -906,6 +906,8 @@ export class WebGL2Backend implements RenderBackend {
         typeof FinalizationRegistry !== "undefined"
             ? new FinalizationRegistry<GpuInstanceSet>((set) => this.#freeInstanceSet(set))
             : undefined;
+    /** Whether the current pass queued items with instance data (cleared from the pool after the pass). */
+    #instanceItems = false;
     /** Shadow map version (`#shadowVersion`) whose light matrix the instanced depth program holds. */
     #depthInstancedVersion = -1;
 
@@ -1510,11 +1512,12 @@ export class WebGL2Backend implements RenderBackend {
     /**
      * Frees the GPU copy of `resource` (it is uploaded again if drawn later).
      *
-     * @param resource Mesh or texture whose GPU buffers are released
+     * @param resource Mesh, texture, render target or instance data whose GPU buffers are released
      */
-    public release(resource: BrioMesh | BrioTexture | BrioRenderTarget): void {
+    public release(resource: BrioMesh | BrioTexture | BrioRenderTarget | SubmittedInstances): void {
         // Duck-typed, so resources from another copy of the module are still recognized: only meshes have indices
         if (isRenderTarget(resource)) this.#releaseRenderTarget(resource);
+        else if ("mirroredStart" in resource) this.#releaseInstanceSet(resource);
         else if ("indices" in resource) this.releaseMesh(resource);
         else this.releaseTexture(resource);
     }
@@ -1834,6 +1837,7 @@ export class WebGL2Backend implements RenderBackend {
         item.castsShadow = (shadowFlags & SHADOW_CAST) !== 0;
         item.shadowOnly = false;
         item.instances = instances;
+        if (instances) this.#instanceItems = true;
         const shader = material.shader;
         item.shader =
             typeof shader === "object" && shader.isLoaded && (shader.fragment || shader.vertex)
@@ -1875,6 +1879,7 @@ export class WebGL2Backend implements RenderBackend {
         item.shadowOnly = true;
         item.shader = undefined;
         item.instances = instances;
+        if (instances) this.#instanceItems = true;
         item.stateKey = 0;
         this.#list.push(item, false);
     }
@@ -1968,6 +1973,13 @@ export class WebGL2Backend implements RenderBackend {
             this.#setDepthMask(true);
         }
 
+        // Pooled items must not keep instance data alive (its GPU copy is freed when the object is collected)
+        if (this.#instanceItems) {
+            this.#instanceItems = false;
+            for (let i = 0; i < opaqueCount; i++) opaque[i].instances = undefined;
+            const transparent = list.transparent;
+            for (let i = 0; i < list.transparentCount; i++) transparent[i].instances = undefined;
+        }
         list.reset();
         this.#stats.drawCalls = this.#drawCalls;
         this.#stats.triangles = this.#trianglesRendered;
@@ -2449,7 +2461,7 @@ export class WebGL2Backend implements RenderBackend {
             this.#ownedBuffers.push(set.buffer);
             this.#ownedVaos.push(set.vao, set.mirroredVao);
             this.#instanceSets.set(instances, set);
-            this.#instanceFinalizer?.register(instances, set);
+            this.#instanceFinalizer?.register(instances, set, set);
         }
         if (set.version !== instances.version) {
             set.version = instances.version;
@@ -2539,19 +2551,27 @@ export class WebGL2Backend implements RenderBackend {
         }
     }
 
-    /** Deletes the buffers and vertex arrays of a collected instance set, unless the context was replaced since. */
+    /** Frees the GPU copy of `instances` now, instead of when the object is collected. */
+    #releaseInstanceSet(instances: SubmittedInstances): void {
+        const set = this.#instanceSets.get(instances);
+        if (!set) return;
+        this.#instanceSets.delete(instances);
+        this.#instanceFinalizer?.unregister(set);
+        this.#freeInstanceSet(set);
+    }
+
+    /** Deletes the buffers and vertex arrays of an instance set, unless the context was replaced since. */
     #freeInstanceSet(set: GpuInstanceSet): void {
         const gl = this.#gl;
         const buffers = set.colorBuffer ? [set.buffer, set.colorBuffer] : [set.buffer];
         for (const buffer of buffers) {
-            const index = this.#ownedBuffers.indexOf(buffer);
-            if (index < 0) continue;
+            // Not owned: a buffer of a context replaced since, already gone
+            if (!this.#ownedBuffers.includes(buffer)) continue;
             removeItem(this.#ownedBuffers, buffer);
             if (gl && !this.#contextLost) gl.deleteBuffer(buffer);
         }
         for (const vao of [set.vao, set.mirroredVao]) {
-            const index = this.#ownedVaos.indexOf(vao);
-            if (index < 0) continue;
+            if (!this.#ownedVaos.includes(vao)) continue;
             removeItem(this.#ownedVaos, vao);
             if (gl && !this.#contextLost) gl.deleteVertexArray(vao);
             if (this.#currentVao === vao) this.#currentVao = null;

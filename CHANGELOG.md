@@ -65,13 +65,14 @@ While the major version is `0`, minor releases may include breaking changes.
   `instancedDraws`), shown by the stats overlay, and the optional `RenderBackend.autoInstancing`.
 - `BrioInstancedMesh` (R-08, second slice): one object that draws its mesh and material once per instance, each
   instance with its own transform relative to the object (`setMatrixAt()`, `getMatrixAt()`) and an optional color
-  tint (`setColorAt()`, `clearColors()`), `count` instances out of a fixed `capacity`, all in one ECS entity. On
+  tint (`setColorAt()` with a color string or three sRGB channels, `clearColors()`), `count` instances out of a fixed `capacity`, all in one ECS entity. On
   WebGL2 the instances live in their own GPU buffer, uploaded again only when an instance or the object moves, and
   draw with one instanced call (two when some transforms mirror) in color passes and the shadow map; frustum culling
   tests the sphere around all instances. Canvas2D and first-contract backends draw the instances one by one, without
   tints. `BrioObject3D.clone()` keeps the class of each part (protected `createCopy()`), so a cloned instanced mesh
   keeps its instances. For backends: `SubmittedDraw.instances` (`SubmittedInstances`: world matrices and normal
-  matrices, mirrored instances last, tints, a version) and the optional last argument of `RenderSubmission.add()`.
+  matrices, mirrored instances last, tints, a version), the optional last argument of `RenderSubmission.add()`, and
+  `RenderBackend.release()` also accepts instance data (`game.destroy()` frees the GPU copy of a set at once).
 - Benchmark scene `meshes-4k-instanced`: the cubes of `meshes-4k-static` as one `BrioInstancedMesh`.
 
 ### Changed

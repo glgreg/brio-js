@@ -100,11 +100,16 @@ export class BrioInstancedMesh extends BrioObject3D {
         return this.#capacity;
     }
 
-    /** Number of instances drawn: the first `count` (clamped to `[0, capacity]`, defaults to `capacity`). */
+    /**
+     * Number of instances drawn: the first `count` (rounded down and clamped to `[0, capacity]`, defaults to
+     * `capacity`). `NaN` throws a `RangeError`.
+     */
     public get count(): number {
         return this.#count;
     }
     public set count(value: number) {
+        if (Number.isNaN(value))
+            throw new RangeError("BrioInstancedMesh count must be a number, got NaN");
         const count = Math.max(0, Math.min(this.#capacity, Math.floor(value)));
         if (count === this.#count) return;
         this.#count = count;
@@ -144,24 +149,44 @@ export class BrioInstancedMesh extends BrioObject3D {
 
     /**
      * Sets the color tint of instance `index`, multiplied with the material color (white leaves it unchanged).
-     * Instances without a tint stay white. Canvas2D ignores tints.
+     * Instances without a tint stay white. Canvas2D ignores tints. Pass a color string, or three sRGB channels in
+     * `[0, 1]`, which parse nothing and allocate nothing (for tints that change every frame).
      *
      * @param index Instance index in `[0, capacity)`
-     * @param color `"#rgb"`, `"#rrggbb"`, `"rgb(r, g, b)"` or `"rgba(r, g, b, a)"` (alpha is ignored)
+     * @param color `"#rgb"`, `"#rrggbb"`, `"rgb(r, g, b)"` or `"rgba(r, g, b, a)"` (alpha is ignored), or the red
+     * channel in `[0, 1]`
+     * @param green Green channel in `[0, 1]`, with a numeric red
+     * @param blue Blue channel in `[0, 1]`, with a numeric red
      * @example
      * ```ts
      * rocks.setColorAt(3, "#a08070");
+     * rocks.setColorAt(4, 0.63, 0.5, 0.44);
      * ```
      */
-    public setColorAt(index: number, color: string): void {
+    public setColorAt(index: number, color: string): void;
+    public setColorAt(index: number, red: number, green: number, blue: number): void;
+    public setColorAt(index: number, color: string | number, green?: number, blue?: number): void {
         this.#check(index);
-        const rgba = parseCanvasColor(color.trim().toLowerCase());
-        if (!rgba)
-            throw new TypeError(`BrioInstancedMesh.setColorAt: unsupported color "${color}"`);
+        let r: number;
+        let g: number;
+        let b: number;
+        if (typeof color === "number") {
+            r = color;
+            g = green ?? 0;
+            b = blue ?? 0;
+        } else {
+            const rgba = parseCanvasColor(color.trim());
+            if (!rgba) {
+                throw new TypeError(`BrioInstancedMesh.setColorAt: unsupported color "${color}"`);
+            }
+            r = rgba[0] / 255;
+            g = rgba[1] / 255;
+            b = rgba[2] / 255;
+        }
         const colors = (this.#colors ??= new Float32Array(this.#capacity * 3).fill(1));
-        colors[index * 3] = srgbToLinear(rgba[0] / 255);
-        colors[index * 3 + 1] = srgbToLinear(rgba[1] / 255);
-        colors[index * 3 + 2] = srgbToLinear(rgba[2] / 255);
+        colors[index * 3] = srgbToLinear(Math.min(1, Math.max(0, r)));
+        colors[index * 3 + 1] = srgbToLinear(Math.min(1, Math.max(0, g)));
+        colors[index * 3 + 2] = srgbToLinear(Math.min(1, Math.max(0, b)));
         this.#version++;
     }
 
@@ -170,6 +195,17 @@ export class BrioInstancedMesh extends BrioObject3D {
         if (!this.#colors) return;
         this.#colors = undefined;
         this.#version++;
+    }
+
+    /**
+     * The instance data handed to the backends (rewritten in place by `prepareInstances()`): its identity stays the
+     * same for the life of the object, so a backend can key its GPU copy by it. `BrioGame.destroy()` passes it to
+     * `RenderBackend.release()`.
+     *
+     * @internal
+     */
+    public get instanceData(): SubmittedInstances {
+        return this.#set;
     }
 
     /**
@@ -382,7 +418,8 @@ export class BrioInstancedMesh extends BrioObject3D {
                 const x = data[o] * bx + data[o + 4] * by + data[o + 8] * bz + data[o + 12];
                 const y = data[o + 1] * bx + data[o + 5] * by + data[o + 9] * bz + data[o + 13];
                 const z = data[o + 2] * bx + data[o + 6] * by + data[o + 10] * bz + data[o + 14];
-                // The largest axis scale bounds the stretched sphere
+                // Stretch of the sphere: the largest column length when the columns are orthogonal (rotation and
+                // scale), else the Frobenius norm, an upper bound under shear (a scaled parent over rotated instances)
                 const sx =
                     data[o] * data[o] + data[o + 1] * data[o + 1] + data[o + 2] * data[o + 2];
                 const sy =
@@ -393,7 +430,18 @@ export class BrioInstancedMesh extends BrioObject3D {
                     data[o + 8] * data[o + 8] +
                     data[o + 9] * data[o + 9] +
                     data[o + 10] * data[o + 10];
-                const r = br * Math.sqrt(Math.max(sx, sy, sz));
+                const dxy =
+                    data[o] * data[o + 4] + data[o + 1] * data[o + 5] + data[o + 2] * data[o + 6];
+                const dxz =
+                    data[o] * data[o + 8] + data[o + 1] * data[o + 9] + data[o + 2] * data[o + 10];
+                const dyz =
+                    data[o + 4] * data[o + 8] +
+                    data[o + 5] * data[o + 9] +
+                    data[o + 6] * data[o + 10];
+                const tolerance = 1e-6 * (sx + sy + sz) * (sx + sy + sz);
+                const orthogonal =
+                    dxy * dxy <= tolerance && dxz * dxz <= tolerance && dyz * dyz <= tolerance;
+                const r = br * Math.sqrt(orthogonal ? Math.max(sx, sy, sz) : sx + sy + sz);
                 if (pass === 0) {
                     if (x - r < minX) minX = x - r;
                     if (y - r < minY) minY = y - r;
