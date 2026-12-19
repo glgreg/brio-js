@@ -175,6 +175,13 @@ describe("WebGL2Backend custom shaders", () => {
             source.includes("vec4(1.0, 0.0, 1.0, 1.0)"),
         );
         expect(linked).toHaveLength(1);
+        // The error program reads the camera from the BrioPass block too (binding 1)
+        const errorProgram = fake.callsOf("useProgram").at(-1)?.[0];
+        expect(
+            fake
+                .callsOf("uniformBlockBinding")
+                .some(([program, , binding]) => program === errorProgram && binding === 1),
+        ).toBe(true);
 
         // Later frames reuse the error program: no new compile, no new log
         const compiles = fake.count("compileShader");

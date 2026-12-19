@@ -166,7 +166,7 @@ describe("3D passes", () => {
         child.transform.opacity = 0.5;
         game.addObject(parent);
         game.renderFrame();
-        const opacities = vi.mocked(backend.renderMesh3D).mock.calls.map((c) => c[4]);
+        const opacities = vi.mocked(must(backend.renderMesh3D)).mock.calls.map((c) => c[4]);
         expect(opacities).toEqual([0.5, 0.25]);
     });
 });

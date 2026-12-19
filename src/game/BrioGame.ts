@@ -2831,7 +2831,9 @@ export class BrioGame {
     #unloadMesh(mesh: BrioMesh): boolean {
         if (this.#assets.meshes.get(mesh.name) !== mesh) return false;
         this.#assets.meshes.delete(mesh.name);
-        this.#backend3D?.releaseMesh?.(mesh);
+        const backend = this.#backend3D;
+        if (backend?.release) backend.release(mesh);
+        else backend?.releaseMesh?.(mesh);
         return true;
     }
 
@@ -2850,7 +2852,9 @@ export class BrioGame {
         for (const material of this.#assets.materials.values()) {
             if (material.texture === texture) return;
         }
-        this.#backend3D?.releaseTexture?.(texture);
+        const backend = this.#backend3D;
+        if (backend?.release) backend.release(texture);
+        else backend?.releaseTexture?.(texture);
         texture.dispose();
     }
 

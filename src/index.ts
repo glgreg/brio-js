@@ -87,6 +87,7 @@ import { BrioStorageQuotaError as StorageQuotaError } from "./storage/BrioStorag
 import { BrioRenderer as Renderer } from "./rendering/BrioRenderer";
 import { Canvas2DBackend } from "./rendering/Canvas2DBackend";
 import { WebGL2Backend } from "./rendering/WebGL2Backend";
+import { RenderSubmission } from "./rendering/gpu/RenderSubmission";
 export type { WebGL2PresentationTarget } from "./rendering/WebGL2Backend";
 import { BrioConsole as Console } from "./debugging/BrioConsole";
 import { BrioDebugger as Debugger } from "./debugging/BrioDebugger";
@@ -344,8 +345,13 @@ export type { HostPlatformType, PlatformCapabilities } from "./tools/PlatformAda
 export type {
     RenderBackendType,
     RenderBackend,
+    RenderBackendStats,
+    RenderCapabilities,
+    RenderPassDescriptor,
     RenderPassParameters,
+    LegacyRenderBackend,
 } from "./rendering/contracts/RenderBackend";
+export type { SubmittedDraw } from "./rendering/gpu/RenderSubmission";
 export type { Vec2, Vec2Bool, Vec3, Vec3Bool, Quat, Mat4 } from "./math/index";
 export type {
     DebugConsoleProperties,
@@ -462,6 +468,7 @@ export {
     Renderer as BrioRenderer,
     Canvas2DBackend,
     WebGL2Backend,
+    RenderSubmission,
     Console as BrioConsole,
     Debugger as BrioDebugger,
     BrioProfiler,
@@ -557,6 +564,7 @@ const Brio = {
     Renderer,
     Canvas2DBackend,
     WebGL2Backend,
+    RenderSubmission,
     Console,
     Debugger,
     Profiler: BrioProfiler,

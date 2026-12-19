@@ -59,6 +59,7 @@ Defined in [`scenes.js`](./scenes.js), built with the public API only:
 | `sprites-10k`         | 10,000 moving sprites on one dynamic layer             | Canvas2D path until T-01              |
 | `meshes-4k-static`    | 4,000 static lit cubes                                 | One draw per cube until R-08          |
 | `meshes-2k-20`        | 2,000 rotating objects over 20 meshes and 20 materials | The automatic instancing case of R-08 |
+| `meshes-1k-split4`    | 1,000 static cubes seen by 4 quarter-screen cameras    | One composite per frame (R-01, D-09)  |
 | `meshes-4k-hierarchy` | 4,000 cubes in 500 chains of 8; every root turns       | The transform hierarchy pass of WP-08 |
 | `skinned-16`          | 16 skinned characters                                  | Pending A-03                          |
 | `post-processed`      | One scene through the effect chain                     | Pending R-06                          |

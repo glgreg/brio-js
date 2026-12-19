@@ -105,13 +105,13 @@ L7 Authoring        A-06 A-07 A-08 A-09 A-10 A-11 C-06
 L8 WebGPU           G-01 G-02 G-03 G-04 G-05 Q-04
 L9 Delivery         X-01 X-02 X-03 X-04 X-05 P-04 P-05 C-03 C-07 U-07
 MCP                 M-01 to M-09, in parallel from L0 (see MCP_PACKAGE_PLAN.md)
-XR                  V-00 study, phases 0 to 3 in parallel from L0 and before R-01 slice 2; V-01 onward after DL-11
+XR                  V-00 study, phases 0 to 3 in parallel from L0; V-01 onward after DL-11 (R-01 slice 2 went first, see R-01)
 ```
 
 Notes on the order:
 
 - L2 lanes do not share files and can run in parallel sessions. The animation lane needs R-02 for vertex attributes.
-- V-00 needs no package of this plan for its first phases, and its findings change the contract of R-01 (external presentation target, per-view matrices). Running it before R-01 slice 2 avoids reworking that contract.
+- V-00 needs no package of this plan for its first phases, and its findings change the contract of R-01 (external presentation target, per-view matrices). The plan ran it before R-01 slice 2 to avoid reworking that contract; on 2026-12-19 the maintainers chose to start slice 2 after phase 3 only, because phases 0 to 2 need a headset (see R-01).
 - L5 is independent of the GPU work except U-02, which draws through T-01 when it exists and through Canvas2D before.
 - L8 can start as soon as R-01 is merged, but each visual feature added after G-03 must then land on both backends. Starting it late is cheaper; starting it before the features stabilize is not recommended.
 - The **shortest path to each target class** of study section 3:
@@ -192,7 +192,7 @@ Done on 2026-12-10 (branch `feat/f-04-transform-hierarchy`): WP-08. `storage.par
 
 ### Track R: render core, materials, scale
 
-#### R-01 Render contract v2, render list, render targets `[~]`
+#### R-01 Render contract v2, render list, render targets `[~]` (slice 2: `feat/r-01-contract-v2`)
 
 P1, L. Depends on F-02. Design: WP-11. Stones: `rendering`, `scenes`, `game`.
 
@@ -215,6 +215,32 @@ tests unchanged. F-03 before and after (`--runs 3 --frames 200`, SwiftShader, sa
 median 58.1 ms then 54.4 ms, `meshes-2k-20` 87.3 ms then 91.6 ms, with a spread of 3 to 6 ms between run medians, so
 no measurable change; draw calls 4,000 and 2,000 in both. Slices 2 to 4 remain; slice 2 waits for V-00 phases 0 to 3
 as section 4 notes.
+
+Maintainer decision (2026-12-19): start slice 2 before V-00 phases 0 to 2, which need a Quest 3S. The contract takes
+its XR input from the phase 3 hooks already merged (`setPresentationTarget()`, per-view passes, `reuseShadowMap`); if
+the headset phases find a gap, it lands as an addition to the v2 contract.
+
+Done (slice 2, branch `feat/r-01-contract-v2`):
+- `RenderBackend` v2: `capabilities`, `beginPass(RenderPassDescriptor)`, `submit(RenderSubmission)`, `endPass()`,
+  `present()`, `stats` and `release()`. The first contract stays as deprecated optional members. The frame-level call
+  of WP-11 is named `present()` instead of `endFrame()`, because `endFrame()` keeps its per-pass meaning for code
+  written against the first contract.
+- `RenderSubmission` (`src/rendering/gpu/`, no `gl.*` calls): the compositor records each pass there and the backend
+  turns it into its `RenderList`.
+- `WebGL2Backend`: the view-projection lives in the `BrioPass` block (D-10), uploaded once per pass and skipped when
+  unchanged; `present()` copies every pass of a source in one `drawImage()` (D-09), after erasing the rects of passes
+  without an opaque clear color.
+- `Canvas2DBackend` implements the v2 calls and reports its capabilities. This was slice 4; it moved here because a
+  required contract cannot leave a built-in backend behind.
+- Backends written against the first contract (`LegacyRenderBackend`) run through an internal adapter, applied by
+  `BrioRenderer` and by `BrioCompositor.configure3D()`.
+- F-03, interleaved runs against `develop` on the same machine (SwiftShader, `--runs 3`): new scene `meshes-1k-split4`
+  (four quarter-screen cameras) 72.95 and 70.9 ms before, 45.25 and 39.85 ms after, pixel-identical frame;
+  `meshes-4k-static` 42.9 and 42.9 ms before, 41.4 and 46.65 ms after; `meshes-2k-20` 76.85 and 71.5 ms before, 70
+  and 78 ms after. The single-camera scenes stay within the noise of this machine (spreads up to 18 ms). Golden
+  frames unchanged (`npm run test:e2e`, 44 passed).
+- Still open in R-01: render targets and `release()` of render targets (slice 3), and the documented GPU wait in
+  `capabilities` (the `finish()` bullet above).
 
 #### R-02 Mesh and texture v2 `[ ]`
 

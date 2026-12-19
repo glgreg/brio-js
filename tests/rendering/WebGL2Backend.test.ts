@@ -340,6 +340,12 @@ describe("WebGL2Backend", () => {
             fake
                 .callsOf(method)
                 .filter((args) => (args[0] as { uniform: string } | null)?.uniform === name);
+        // The camera matrix lives in the BrioPass block (32 floats): one upload per changed pass, not per program
+        const passUploads = (): Float32Array[] =>
+            fake
+                .callsOf("bufferSubData")
+                .map((args) => args[2] as Float32Array)
+                .filter((data) => data.length === 32);
         const frame = (vp: Float32Array): void => {
             backend.beginFrame(FULL);
             for (let i = 0; i < 3; i++) {
@@ -350,12 +356,13 @@ describe("WebGL2Backend", () => {
         };
 
         frame(viewProj());
-        // Two programs (with and without USE_MAP), six draws: per-draw matrices go up every time, the camera and
-        // material values once per program, the texture once
+        // Two programs (with and without USE_MAP), six draws: per-draw matrices go up every time, the camera once
+        // per pass, the material values once per program, the texture once
         expect(fake.count("drawElements")).toBe(6);
         expect(uniformsOf("uniformMatrix4fv", "uWorld")).toHaveLength(6);
         expect(uniformsOf("uniformMatrix3fv", "uNormalMatrix")).toHaveLength(6);
-        expect(uniformsOf("uniformMatrix4fv", "uViewProj")).toHaveLength(2);
+        expect(uniformsOf("uniformMatrix4fv", "uViewProj")).toHaveLength(0);
+        expect(passUploads()).toHaveLength(1);
         expect(uniformsOf("uniform4fv", "uColor")).toHaveLength(2);
         expect(uniformsOf("uniform3fv", "uEmissive")).toHaveLength(2);
         expect(fake.count("bindTexture")).toBe(1);
@@ -368,19 +375,19 @@ describe("WebGL2Backend", () => {
         // Same camera and materials on the next frame: nothing but the per-draw matrices
         fake.clear();
         frame(viewProj());
-        expect(uniformsOf("uniformMatrix4fv", "uViewProj")).toHaveLength(0);
+        expect(passUploads()).toHaveLength(0);
         expect(uniformsOf("uniform4fv", "uColor")).toHaveLength(0);
         expect(fake.count("bindTexture")).toBe(0);
         expect(fake.count("activeTexture")).toBe(0);
 
-        // A moved camera and a new color are uploaded again, once per program that uses them
+        // A moved camera is uploaded again once for the pass, a new color once per program that uses it
         fake.clear();
         plain.color = "#0000ff";
         const moved = Matrix4.multiply(Matrix4.create(), viewProj(), translation(0, 0, -1));
         frame(moved);
-        const uploads = uniformsOf("uniformMatrix4fv", "uViewProj");
-        expect(uploads).toHaveLength(2);
-        expect(Array.from(uploads[0][2] as Float32Array)).toEqual(Array.from(moved));
+        const uploads = passUploads();
+        expect(uploads).toHaveLength(1);
+        expect(Array.from(uploads[0].subarray(16, 32))).toEqual(Array.from(moved));
         expect(uniformsOf("uniform4fv", "uColor")).toHaveLength(1);
     });
 
@@ -477,9 +484,13 @@ describe("WebGL2Backend", () => {
         );
         backend.endFrame();
 
-        // GL origin is bottom-left: the top-right quarter starts at y = 240 - 0 - 120
+        // GL origin is bottom-left: the top-right quarter starts at y = 240 - 0 - 120. The first pass after a
+        // composite clears the whole internal canvas first, so the space outside the viewports stays transparent
         expect(fake.callsOf("viewport")).toEqual([[160, 120, 160, 120]]);
-        expect(fake.callsOf("scissor")).toEqual([[160, 120, 160, 120]]);
+        expect(fake.callsOf("scissor")).toEqual([
+            [0, 0, 320, 240],
+            [160, 120, 160, 120],
+        ]);
         // No clear color: the 2D content under the viewport is erased, like Canvas2DBackend
         expect(rec.count("clearRect")).toBe(1);
         const draw = must(rec.calls.find((c) => c.name === "drawImage"));
