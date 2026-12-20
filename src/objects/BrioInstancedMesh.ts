@@ -12,6 +12,18 @@ export const CELL_IN_VIEW = 1;
 /** `cellFlags` bit: the cell is out of view but reaches the shadow light's box (cast only). */
 export const CELL_SHADOW = 2;
 
+/**
+ * Local bounding sphere of the mesh an instanced mesh draws (`radius < 0` for a mesh without vertices). Passed as one
+ * object: fractional numbers passed one by one to a call that V8 does not inline are boxed, one allocation per set
+ * and frame.
+ */
+export interface InstanceMeshSphere {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly radius: number;
+}
+
 /** The instance data handed to the backends; one per instanced mesh, rewritten in place. */
 interface InstanceSet extends SubmittedInstances {
     data: Float32Array;
@@ -32,8 +44,8 @@ interface InstanceSet extends SubmittedInstances {
  * position into a grid of cells (about 16 instances each, at most 256), and each frame the compositor culls the cells
  * against the view: only the instances of the cells in view are packed, uploaded and drawn, still in one draw call.
  * Cells out of view that reach the shadow light's box are only cast. Packing and uploading happen when the choice of
- * cells changes, so a still camera over a static field uploads nothing. Instance data is not part of `captureState()`
- * or saves.
+ * cells changes, so a still camera over a static field uploads nothing (two cameras seeing different parts of one
+ * set pack it again for each, every frame). Instance data is not part of `captureState()` or saves.
  *
  * @example
  * ```ts
@@ -342,12 +354,13 @@ export class BrioInstancedMesh extends BrioObject3D {
      *
      * @internal
      * @param world World matrix of the object this frame
-     * @param bx Center x of the mesh's local bounding sphere
-     * @param by Center y of the mesh's local bounding sphere
-     * @param bz Center z of the mesh's local bounding sphere
-     * @param br Radius of the mesh's local bounding sphere (`< 0` for a mesh without vertices)
+     * @param sphere The mesh's local bounding sphere
      */
-    public updateInstances(world: Mat4, bx: number, by: number, bz: number, br: number): void {
+    public updateInstances(world: Mat4, sphere: InstanceMeshSphere): void {
+        const bx = sphere.x;
+        const by = sphere.y;
+        const bz = sphere.z;
+        const br = sphere.radius;
         const built = this.#builtWorld;
         const bounds = this.#builtBounds;
         let same =
@@ -364,7 +377,7 @@ export class BrioInstancedMesh extends BrioObject3D {
         bounds[2] = bz;
         bounds[3] = br;
         this.#builtVersion = this.#version;
-        this.#rebuild(world, bx, by, bz, br);
+        this.#rebuild(world, sphere);
     }
 
     /**
@@ -373,14 +386,8 @@ export class BrioInstancedMesh extends BrioObject3D {
      * @internal
      * @returns The instance data, rewritten in place
      */
-    public prepareInstances(
-        world: Mat4,
-        bx: number,
-        by: number,
-        bz: number,
-        br: number,
-    ): SubmittedInstances {
-        this.updateInstances(world, bx, by, bz, br);
+    public prepareInstances(world: Mat4, sphere: InstanceMeshSphere): SubmittedInstances {
+        this.updateInstances(world, sphere);
         this.#cellFlags.fill(CELL_IN_VIEW);
         return this.selectInstances(CELL_IN_VIEW);
     }
@@ -496,7 +503,8 @@ export class BrioInstancedMesh extends BrioObject3D {
     /** Slab `0 .. n - 1` along one axis of the grid for an offset `d` from the box start over the extent `e`. */
     static #slab(d: number, e: number, n: number): number {
         const k = Math.floor((d / e) * n);
-        return k < 0 ? 0 : k >= n ? n - 1 : k;
+        // Written so NaN (an instance matrix holding NaN) falls in slab 0 rather than outside every cell
+        return k >= 0 ? (k < n ? k : n - 1) : 0;
     }
 
     /**
@@ -505,7 +513,11 @@ export class BrioInstancedMesh extends BrioObject3D {
      * instances, empty cells dropped; pass 2 writes each instance's matrices at its place in its cell, front-facing
      * instances first, so every cell is two runs.
      */
-    #rebuild(w: Mat4, bx: number, by: number, bz: number, br: number): void {
+    #rebuild(w: Mat4, sphere: InstanceMeshSphere): void {
+        const bx = sphere.x;
+        const by = sphere.y;
+        const bz = sphere.z;
+        const br = sphere.radius;
         const count = this.#count;
         const local = this.#local;
         const spheres = this.#spheres;
@@ -514,7 +526,8 @@ export class BrioInstancedMesh extends BrioObject3D {
         if (count === 0) {
             this.#cellCount = 0;
             this.#cellStart[0] = 0;
-            this.#setBounds(0, 0, 0, -1);
+            this.#boundsX = this.#boundsY = this.#boundsZ = 0;
+            this.#boundsRadius = -1;
             return;
         }
 
@@ -730,14 +743,10 @@ export class BrioInstancedMesh extends BrioObject3D {
                 if (e > reach) reach = e;
             }
         }
-        this.#setBounds(cx, cy, cz, br < 0 ? -1 : reach);
-    }
-
-    #setBounds(x: number, y: number, z: number, radius: number): void {
-        this.#boundsX = x;
-        this.#boundsY = y;
-        this.#boundsZ = z;
-        this.#boundsRadius = radius;
+        this.#boundsX = cx;
+        this.#boundsY = cy;
+        this.#boundsZ = cz;
+        this.#boundsRadius = br < 0 ? -1 : reach;
     }
 
     /** Writes the world matrix and normal matrix of instance `i` (placed by `w`) into `#all` at `o`. */

@@ -9,6 +9,7 @@ import {
 import { BrioGame } from "../../src/game/BrioGame";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioCamera3D } from "../../src/cameras/BrioCamera3D";
+import { BrioViewport } from "../../src/core/BrioViewport";
 import { BrioLight } from "../../src/objects/BrioLight";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { BrioRenderer } from "../../src/rendering/BrioRenderer";
@@ -45,18 +46,18 @@ function packedX(data: { data: Float32Array; count: number }): number[] {
 describe("BrioInstancedMesh grid", () => {
     it("keeps small sets in one cell and splits large ones into cells of about INSTANCES_PER_CELL", () => {
         const small = row(2 * INSTANCES_PER_CELL - 1, 1);
-        small.updateInstances(Matrix4.create(), 0, 0, 0, 0.5);
+        small.updateInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 0.5 });
         expect(small.cellCount).toBe(1);
 
         const large = row(1000, 0.5);
-        large.updateInstances(Matrix4.create(), 0, 0, 0, 0.5);
+        large.updateInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 0.5 });
         expect(large.cellCount).toBeGreaterThanOrEqual(
             Math.floor((1000 / INSTANCES_PER_CELL) * 0.6),
         );
         expect(large.cellCount).toBeLessThanOrEqual(Math.floor(1000 / INSTANCES_PER_CELL));
 
         // Every instance sits inside the sphere of exactly one cell, and all cells together hold all of them
-        const all = large.prepareInstances(Matrix4.create(), 0, 0, 0, 0.5);
+        const all = large.prepareInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 0.5 });
         expect(all.count).toBe(1000);
         expect(new Set(packedX(all)).size).toBe(1000);
         let held = 0;
@@ -73,6 +74,16 @@ describe("BrioInstancedMesh grid", () => {
             }
         }
         expect(held).toBe(1000);
+    });
+
+    it("keeps every other instance when one matrix holds NaN", () => {
+        const set = row(100, 1);
+        set.setMatrixAt(37, translation(Number.NaN, 0, 0));
+        const data = set.prepareInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 0.5 });
+        expect(set.cellCount).toBeGreaterThan(1);
+        expect(data.count).toBe(100);
+        const xs = packedX(data).filter((x) => !Number.isNaN(x));
+        expect(new Set(xs).size).toBe(99);
     });
 
     it("packs every instance under a rotated parent, the ones on the edge of the grid included", () => {
@@ -92,7 +103,12 @@ describe("BrioInstancedMesh grid", () => {
             }
             set.transform.position = { x: 0.5, y: 0, z: -0.5 };
             set.transform.rotation = { x: 0, y: turn, z: 0 };
-            const data = set.prepareInstances(set.transform.worldMatrix, 0, 0, 0, 0.61);
+            const data = set.prepareInstances(set.transform.worldMatrix, {
+                x: 0,
+                y: 0,
+                z: 0,
+                radius: 0.61,
+            });
             expect(set.cellCount).toBeGreaterThan(0);
             expect(data.count).toBe(40);
             expect(data.mirroredStart).toBe(32);
@@ -108,17 +124,17 @@ describe("BrioInstancedMesh grid", () => {
                 translation(i % 181, Math.floor(i / 181) % 7, Math.floor(i / 1267)),
             );
         }
-        spread.updateInstances(Matrix4.create(), 0, 0, 0, 0.5);
+        spread.updateInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 0.5 });
         expect(spread.cellCount).toBeGreaterThan(MAX_INSTANCE_CELLS / 2);
         expect(spread.cellCount).toBeLessThanOrEqual(MAX_INSTANCE_CELLS);
 
         // All instances at one point: one cell, however many there are
         const stacked = new BrioInstancedMesh("stacked", "mesh_box", "", 1000);
-        stacked.updateInstances(Matrix4.create(), 0, 0, 0, 0.5);
+        stacked.updateInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 0.5 });
         expect(stacked.cellCount).toBe(1);
         // A mesh without vertices is never culled: one cell with a negative radius
         const empty = row(1000, 1);
-        empty.updateInstances(Matrix4.create(), 0, 0, 0, -1);
+        empty.updateInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: -1 });
         expect(empty.cellCount).toBe(1);
         expect(empty.cellBounds[3]).toBeLessThan(0);
     });
@@ -131,7 +147,7 @@ describe("BrioInstancedMesh grid", () => {
             Matrix4.scale(m, m, { x: -1, y: 1, z: 1 });
             set.setMatrixAt(i, m);
         }
-        set.updateInstances(Matrix4.create(), 0, 0, 0, 0.5);
+        set.updateInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 0.5 });
         const flags = set.cellFlags;
         for (let c = 0; c < set.cellCount; c++) flags[c] = c % 2 === 0 ? CELL_IN_VIEW : 0;
         const data = set.selectInstances(CELL_IN_VIEW);
@@ -148,13 +164,13 @@ describe("BrioInstancedMesh grid", () => {
     it("packs again only when the chosen cells or the instances change", () => {
         const set = row(1000, 0.5);
         set.setColorAt(10, "#ff0000");
-        set.updateInstances(Matrix4.create(), 0, 0, 0, 0.5);
+        set.updateInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 0.5 });
         set.cellFlags.fill(CELL_SHADOW, 0, 2);
         const first = set.selectInstances(CELL_SHADOW);
         const version = first.version;
         const count = first.count;
         // Same cells: nothing packed (no upload)
-        set.updateInstances(Matrix4.create(), 0, 0, 0, 0.5);
+        set.updateInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 0.5 });
         expect(set.selectInstances(CELL_SHADOW).version).toBe(version);
         // Another cell joins: packed again with it
         set.cellFlags[2] = CELL_SHADOW;
@@ -162,7 +178,7 @@ describe("BrioInstancedMesh grid", () => {
         expect(first.count).toBeGreaterThan(count);
         // An instance moves: the data is rebuilt and packed again, with the same cells chosen
         set.setMatrixAt(0, translation(-249.75, 1, 0));
-        set.updateInstances(Matrix4.create(), 0, 0, 0, 0.5);
+        set.updateInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 0.5 });
         set.cellFlags.fill(0);
         set.cellFlags.fill(CELL_SHADOW, 0, 3);
         expect(set.selectInstances(CELL_SHADOW).version).toBe(version + 2);
@@ -210,8 +226,13 @@ describe("Grid culling in a game", () => {
         });
     }
 
-    async function field(backend: unknown, withSun: boolean) {
+    /** Makes the next game use `backend` (a fake of either contract). */
+    function useBackend(backend: unknown): void {
         vi.spyOn(BrioRenderer, "initBackend").mockResolvedValue(backend as RenderBackend);
+    }
+
+    async function field(backend: unknown, withSun: boolean) {
+        useBackend(backend);
         const game = new BrioGame({
             width: 100,
             height: 100,
@@ -289,6 +310,53 @@ describe("Grid culling in a game", () => {
         expect(cast.every((x) => Math.abs(x) < 120)).toBe(true);
         expect(cast.some((x) => drawn.includes(x))).toBe(false);
         expect(must(set.shadowInstanceData).count).toBe(cast.length);
+    });
+
+    it("packs each camera's cells for its own pass when two cameras see one set", async () => {
+        const backend = legacyBackend();
+        useBackend(backend);
+        const game = new BrioGame({
+            width: 200,
+            height: 100,
+            container: document.createElement("div"),
+            dimension: "3d",
+        });
+        let set: BrioInstancedMesh | undefined;
+        const passes = new Map<Mat4, number[]>();
+        game.preload(() => [BrioMesh.createBox("mesh_box")]).load(() => {
+            set = row(1000, 0.5, "field");
+            // Split screen: the left half looks at one end of the row, the right half at the other
+            const left = new BrioCamera3D("left", {
+                position: { x: -200, y: 0, z: 10 },
+                target: { x: -200, y: 0, z: 0 },
+                viewport: new BrioViewport(0, 0, 0.5, 1),
+            });
+            const right = new BrioCamera3D("right", {
+                position: { x: 200, y: 0, z: 10 },
+                target: { x: 200, y: 0, z: 0 },
+                viewport: new BrioViewport(0.5, 0, 0.5, 1),
+            });
+            return [left, right, set];
+        });
+        await game.ready();
+        // Draws grouped by pass: each camera hands its own view-projection matrix to the backend
+        backend.renderMesh3D.mockImplementation((_mesh, _material, world: Mat4, viewProj: Mat4) => {
+            let pass = passes.get(viewProj);
+            if (!pass) passes.set(viewProj, (pass = []));
+            pass.push(world[12]);
+        });
+        game.renderFrame();
+        expect(game.renderStats.objects3DDrawn).toBe(2);
+        const [first, second] = [...passes.values()];
+        expect(passes.size).toBe(2);
+        expect(first.length).toBeGreaterThan(0);
+        expect(second.length).toBeGreaterThan(0);
+        expect(first.every((v) => Math.abs(v + 200) < 60)).toBe(true);
+        expect(second.every((v) => Math.abs(v - 200) < 60)).toBe(true);
+        // One instance data serves both passes: it is packed again for each camera, every frame
+        const version = must(set).instanceData.version;
+        game.renderFrame();
+        expect(must(set).instanceData.version).toBe(version + 2);
     });
 
     it("releases both instance data of a destroyed set", async () => {

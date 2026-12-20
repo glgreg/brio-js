@@ -159,7 +159,7 @@ While the major version is `0`, minor releases may include breaking changes.
   them.
 - Moving a 3D camera no longer allocates. The frustum planes, rebuilt on every frame the camera moves, measured their
   length with `Math.hypot`, whose arguments V8 boxes: 18 small allocations per frame. `e2e/heap.spec.ts` now covers
-  a moving camera over an instanced mesh (`instances3d`).
+  moving instanced meshes under a moving camera (`instances3d`).
 - The shadow pass no longer allocates per caster. `WebGL2Backend` looked up each mesh's GPU buffers through a method
   that also held the upload closure, so V8 created a context on every call, about 10 bytes per caster per frame.
   `e2e/heap.spec.ts` now covers a shadowed scene (`shadows3d`).

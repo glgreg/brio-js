@@ -56,7 +56,7 @@ describe("BrioInstancedMesh", () => {
         Matrix4.scale(scaled, scaled, { x: 2, y: 2, z: 2 });
         set.setMatrixAt(1, scaled);
         const world = translation(10, 0, 0);
-        const data = set.prepareInstances(world, 0, 0, 0, 1);
+        const data = set.prepareInstances(world, { x: 0, y: 0, z: 0, radius: 1 });
         expect(data.count).toBe(2);
         expect(data.mirroredStart).toBe(2);
         expect(data.colors).toBeUndefined();
@@ -68,21 +68,33 @@ describe("BrioInstancedMesh", () => {
         const version = data.version;
 
         // Same instances, same matrix: the data is kept
-        expect(set.prepareInstances(translation(10, 0, 0), 0, 0, 0, 1).version).toBe(version);
+        expect(
+            set.prepareInstances(translation(10, 0, 0), { x: 0, y: 0, z: 0, radius: 1 }).version,
+        ).toBe(version);
         // The object moved: rebuilt
-        expect(set.prepareInstances(translation(20, 0, 0), 0, 0, 0, 1).version).toBe(version + 1);
+        expect(
+            set.prepareInstances(translation(20, 0, 0), { x: 0, y: 0, z: 0, radius: 1 }).version,
+        ).toBe(version + 1);
         expect(data.data[12]).toBe(21);
         // An instance changed: rebuilt
         set.setMatrixAt(0, translation(5, 0, 0));
-        expect(set.prepareInstances(translation(20, 0, 0), 0, 0, 0, 1).version).toBe(version + 2);
+        expect(
+            set.prepareInstances(translation(20, 0, 0), { x: 0, y: 0, z: 0, radius: 1 }).version,
+        ).toBe(version + 2);
         expect(data.data[12]).toBe(25);
         // Bounds a float32 cannot hold exactly (a box's sqrt(0.75)) still match on the next frame
         const radius = Math.sqrt(0.75);
-        const rebuilt = set.prepareInstances(translation(20, 0, 0), 0.1, 0, 0, radius).version;
+        const rebuilt = set.prepareInstances(translation(20, 0, 0), {
+            x: 0.1,
+            y: 0,
+            z: 0,
+            radius: radius,
+        }).version;
         expect(rebuilt).toBe(version + 3);
-        expect(set.prepareInstances(translation(20, 0, 0), 0.1, 0, 0, radius).version).toBe(
-            rebuilt,
-        );
+        expect(
+            set.prepareInstances(translation(20, 0, 0), { x: 0.1, y: 0, z: 0, radius: radius })
+                .version,
+        ).toBe(rebuilt);
     });
 
     it("moves mirrored instances last with their tints, and mirrors all of them under a mirrored object", () => {
@@ -94,7 +106,7 @@ describe("BrioInstancedMesh", () => {
         set.setMatrixAt(2, translation(3, 0, 0));
         set.setColorAt(0, "#ff0000");
         set.setColorAt(2, "rgb(0, 0, 255)");
-        const data = set.prepareInstances(Matrix4.create(), 0, 0, 0, 1);
+        const data = set.prepareInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 1 });
         expect(data.mirroredStart).toBe(2);
         expect([data.data[12], data.data[25 + 12], data.data[50 + 12]]).toEqual([2, 3, 1]);
         expect(Array.from(must(data.colors))).toEqual([1, 1, 1, 0, 0, 1, 1, 0, 0]);
@@ -102,26 +114,30 @@ describe("BrioInstancedMesh", () => {
         // A mirrored object mirrors the instances that did not, and unmirrors the one that did
         const mirror = Matrix4.create();
         mirror[0] = -1;
-        const again = set.prepareInstances(mirror, 0, 0, 0, 1);
+        const again = set.prepareInstances(mirror, { x: 0, y: 0, z: 0, radius: 1 });
         expect(again.mirroredStart).toBe(1);
         expect(again.data[12]).toBe(-1);
 
         // sRGB tints are stored linear; mirrored instances keep their order after the front-facing one
         set.setColorAt(1, "#808080");
-        expect(set.prepareInstances(mirror, 0, 0, 0, 1).colors?.[3 * 1]).toBeCloseTo(0.2159, 3);
+        expect(
+            set.prepareInstances(mirror, { x: 0, y: 0, z: 0, radius: 1 }).colors?.[3 * 1],
+        ).toBeCloseTo(0.2159, 3);
         set.clearColors();
-        expect(set.prepareInstances(mirror, 0, 0, 0, 1).colors).toBeUndefined();
+        expect(
+            set.prepareInstances(mirror, { x: 0, y: 0, z: 0, radius: 1 }).colors,
+        ).toBeUndefined();
     });
 
     it("bounds every instance with one world-space sphere", () => {
         const set = new BrioInstancedMesh("rocks", "mesh_rock", "mat_rock", 2);
         set.setMatrixAt(0, translation(-10, 0, 0));
         set.setMatrixAt(1, translation(10, 0, 0));
-        set.prepareInstances(translation(0, 0, -5), 0, 0, 0, 1);
+        set.prepareInstances(translation(0, 0, -5), { x: 0, y: 0, z: 0, radius: 1 });
         expect([set.boundsX, set.boundsY, set.boundsZ]).toEqual([0, 0, -5]);
         expect(set.boundsRadius).toBeCloseTo(11);
         // A mesh without vertices is never culled
-        set.prepareInstances(translation(0, 0, -5), 0, 0, 0, -1);
+        set.prepareInstances(translation(0, 0, -5), { x: 0, y: 0, z: 0, radius: -1 });
         expect(set.boundsRadius).toBe(-1);
     });
 
@@ -136,33 +152,45 @@ describe("BrioInstancedMesh", () => {
         set.setMatrixAt(0, turned);
         const stretched = Matrix4.create();
         stretched[0] = 2;
-        set.prepareInstances(stretched, 0, 0, 0, 1);
+        set.prepareInstances(stretched, { x: 0, y: 0, z: 0, radius: 1 });
         // The unit sphere reaches 2 along x after the stretch; each column alone is only about 1.58 long
         expect(set.boundsRadius).toBeGreaterThanOrEqual(2);
         // Rotation and scale alone keep the tight bound
         set.setMatrixAt(0, Matrix4.create());
-        set.prepareInstances(stretched, 0, 0, 0, 1);
+        set.prepareInstances(stretched, { x: 0, y: 0, z: 0, radius: 1 });
         expect(set.boundsRadius).toBeCloseTo(2);
     });
 
     it("takes tints as sRGB channels, rejects a NaN count, and accepts tints again after clearColors()", () => {
         const set = new BrioInstancedMesh("rocks", "mesh_rock", "mat_rock", 2);
         set.setColorAt(0, 1, 0.5, 0);
-        const colors = must(set.prepareInstances(Matrix4.create(), 0, 0, 0, 1).colors);
+        const colors = must(
+            set.prepareInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 1 }).colors,
+        );
         expect(colors[0]).toBe(1);
         expect(colors[1]).toBeCloseTo(0.214, 3);
         expect(colors[2]).toBe(0);
         expect(colors[3]).toBe(1);
         set.setColorAt(1, "#FF0000");
         expect(
-            Array.from(must(set.prepareInstances(Matrix4.create(), 0, 0, 0, 1).colors).subarray(3)),
+            Array.from(
+                must(
+                    set.prepareInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 1 }).colors,
+                ).subarray(3),
+            ),
         ).toEqual([1, 0, 0]);
         set.clearColors();
-        expect(set.prepareInstances(Matrix4.create(), 0, 0, 0, 1).colors).toBeUndefined();
+        expect(
+            set.prepareInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 1 }).colors,
+        ).toBeUndefined();
         set.setColorAt(1, "#00ff00");
-        expect(Array.from(must(set.prepareInstances(Matrix4.create(), 0, 0, 0, 1).colors))).toEqual(
-            [1, 1, 1, 0, 1, 0],
-        );
+        expect(
+            Array.from(
+                must(
+                    set.prepareInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 1 }).colors,
+                ),
+            ),
+        ).toEqual([1, 1, 1, 0, 1, 0]);
         expect(() => {
             set.count = Number.NaN;
         }).toThrow(RangeError);
@@ -184,7 +212,9 @@ describe("BrioInstancedMesh", () => {
         expect(twin.count).toBe(1);
         expect(twin.getMatrixAt(1, Matrix4.create())[12]).toBe(4);
         twin.count = 2;
-        expect(twin.prepareInstances(Matrix4.create(), 0, 0, 0, 1).colors?.[4]).toBe(1);
+        expect(
+            twin.prepareInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 1 }).colors?.[4],
+        ).toBe(1);
         // Independent copies
         twin.setMatrixAt(1, translation(9, 0, 0));
         expect(set.getMatrixAt(1, Matrix4.create())[12]).toBe(4);
@@ -349,7 +379,7 @@ describe("LegacyBackendAdapter instanced draws", () => {
             1,
             0,
             false,
-            set.prepareInstances(Matrix4.create(), 0, 0, 0, 1),
+            set.prepareInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 1 }),
         );
         backend.beginPass({
             viewport: { x: 0, y: 0, width: 1, height: 1 },
@@ -401,7 +431,7 @@ describe("Canvas2DBackend instanced draws", () => {
             1,
             0,
             false,
-            set.prepareInstances(Matrix4.create(), 0, 0, 0, 1),
+            set.prepareInstances(Matrix4.create(), { x: 0, y: 0, z: 0, radius: 1 }),
         );
         backend.submit(submission);
         expect(seen).toEqual([0, 1, 2]);

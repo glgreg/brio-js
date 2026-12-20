@@ -35,8 +35,8 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
             const B = (await import("/dist/index.js" as string)) as typeof import("../src/index");
             // Boxes with a shadow-casting sun, half of them outside the view: they still reach the shadow map
             const shadows = scenario === "shadows3d";
-            // One instanced mesh of 5 instances per object under a panning camera: its cells enter and leave the
-            // view and the shadow box, so the set is culled and packed again often (R-08 slice 4)
+            // One instanced mesh (34 instances, 2 grid cells) per object, all under a parent that moves every frame,
+            // seen by a panning camera: every set is rebuilt, culled cell by cell and packed again (R-08 slice 4)
             const instanced = scenario === "instances3d";
             const is3D = scenario === "boxes3d" || shadows || instanced;
             const svg = (w: number, h: number) =>
@@ -69,24 +69,30 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
             // A character that walks back and forth over the floor and a one-way ledge (P-03)
             const hero = new B.BrioObject2D("hero");
             let pan: InstanceType<typeof B.BrioCamera3D> | undefined;
+            let field: InstanceType<typeof B.BrioObject3D> | undefined;
             game.load(() => {
                 const out: unknown[] = [];
                 if (instanced) {
                     pan = new B.BrioCamera3D("cam", { position: { x: 0, y: 12, z: 10 } });
-                    const set = new B.BrioInstancedMesh("set", "box", "mat", count * 5);
+                    field = new B.BrioObject3D("field");
                     const m = new Float32Array(16);
                     m[0] = m[5] = m[10] = m[15] = 1;
-                    for (let i = 0; i < set.capacity; i++) {
-                        m[12] = (i % 40) * 1.5 - 30;
-                        m[14] = -Math.floor(i / 40) * 1.5;
-                        set.setMatrixAt(i, m);
+                    for (let k = 0; k < count; k++) {
+                        const set = new B.BrioInstancedMesh(`set${k}`, "box", "mat", 34);
+                        set.castShadow = true;
+                        for (let i = 0; i < set.capacity; i++) {
+                            m[12] = i * 1.5 - 25;
+                            m[14] = -k * 2;
+                            set.setMatrixAt(i, m);
+                        }
+                        field.addChild(set);
                     }
                     const sun = new B.BrioLight("sun", "directional", {
                         direction: { x: 0.3, y: -0.6, z: -1 },
                         castShadow: true,
                         shadow: { size: 8, distance: 30, resolution: 256 },
                     });
-                    return [pan, sun, set] as never[];
+                    return [pan, sun, field] as never[];
                 }
                 const ui = new B.BrioLayer({ name: "objects", order: 1, policy: "dynamic" });
                 out.push(ui);
@@ -215,6 +221,7 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                     pan.position.x = x;
                     pan.target.x = x;
                 }
+                if (field) field.transform.position.y = Math.sin(frame * 0.05) * 0.1;
                 for (let i = 0; i < moving.length; i++) {
                     const t = moving[i].transform;
                     // Keep one loop over both kinds: with a loop per kind, V8 stopped inlining the 3D rotation getter
@@ -280,7 +287,7 @@ test.describe("game loop allocation budget", () => {
         ["tilemap", 2, 40],
         ["boxes3d", 5, 100],
         ["shadows3d", 6, 100],
-        ["instances3d", 10, 100],
+        ["instances3d", 4, 40],
         ["physics", 10, 200],
     ] as [Scenario, number, number][]) {
         test(`${scenario}: engine garbage does not grow with the object count`, async ({

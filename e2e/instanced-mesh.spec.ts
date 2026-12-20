@@ -121,10 +121,9 @@ test("an instanced mesh draws the same image as separate objects", async ({ page
     });
 
     // One object for 40 instances: shadow map and color pass each draw them in two calls (front-facing, mirrored).
-    // Grid culling splits them into cells, and a cell out of view is only cast: at most 80 instances drawn in all
+    // Grid culling splits them into two cells, both in view
     expect(result.instanced.objects3DDrawn).toBe(2);
-    expect(result.instanced.instances3D).toBeGreaterThan(40);
-    expect(result.instanced.instances3D).toBeLessThanOrEqual(80);
+    expect(result.instanced.instances3D).toBe(80);
     expect(result.instanced.drawCalls3D).toBeLessThanOrEqual(6);
     expect(result.separate.objects3DDrawn).toBe(41);
     // A real scene (four tints, shading, shadows), drawn the same both ways

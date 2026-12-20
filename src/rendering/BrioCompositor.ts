@@ -1089,7 +1089,7 @@ export class BrioCompositor {
             bounds = BrioCompositor.#computeMeshBounds(mesh);
             this.#meshBounds.set(mesh, bounds);
         }
-        obj.updateInstances(world, bounds.x, bounds.y, bounds.z, bounds.radius);
+        obj.updateInstances(world, bounds);
         const cells = obj.cellCount;
         // Nothing to draw or cast
         if (cells === 0) return;
