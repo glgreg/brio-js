@@ -106,9 +106,9 @@ describe("BrioInstancedMesh", () => {
         expect(again.mirroredStart).toBe(1);
         expect(again.data[12]).toBe(-1);
 
-        // sRGB tints are stored linear
+        // sRGB tints are stored linear; mirrored instances keep their order after the front-facing one
         set.setColorAt(1, "#808080");
-        expect(set.prepareInstances(mirror, 0, 0, 0, 1).colors?.[3 * 2]).toBeCloseTo(0.2159, 3);
+        expect(set.prepareInstances(mirror, 0, 0, 0, 1).colors?.[3 * 1]).toBeCloseTo(0.2159, 3);
         set.clearColors();
         expect(set.prepareInstances(mirror, 0, 0, 0, 1).colors).toBeUndefined();
     });

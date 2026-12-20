@@ -181,6 +181,8 @@ async function runScene(browser, id, options) {
                 backend: backend ? backend.backendType : "canvas2d (2D compositor)",
                 objectsDrawn: stats.objectsDrawn + stats.objects3DDrawn,
                 objectsCulled: stats.objectsCulled + stats.objects3DCulled,
+                instances: stats.instances3D,
+                instancedDraws: stats.instancedDraws3D,
             };
         }, options.frames);
         await cdp.send("HeapProfiler.collectGarbage");
@@ -246,6 +248,8 @@ async function main() {
                     triangles: last.triangles ?? null,
                     objectsDrawn: last.objectsDrawn,
                     objectsCulled: last.objectsCulled,
+                    instances: last.instances ?? null,
+                    instancedDraws: last.instancedDraws ?? null,
                     heapGrowthBytesPerRun: summarize(runs.map((r) => r.heapGrowthBytes)),
                 };
                 scenes.push(entry);

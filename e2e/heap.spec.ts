@@ -25,6 +25,7 @@ type Scenario =
     | "tilemap"
     | "boxes3d"
     | "shadows3d"
+    | "instances3d"
     | "physics";
 
 async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number): Promise<number> {
@@ -34,15 +35,19 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
             const B = (await import("/dist/index.js" as string)) as typeof import("../src/index");
             // Boxes with a shadow-casting sun, half of them outside the view: they still reach the shadow map
             const shadows = scenario === "shadows3d";
-            const is3D = scenario === "boxes3d" || shadows;
+            // One instanced mesh of 5 instances per object under a panning camera: its cells enter and leave the
+            // view and the shadow box, so the set is culled and packed again often (R-08 slice 4)
+            const instanced = scenario === "instances3d";
+            const is3D = scenario === "boxes3d" || shadows || instanced;
             const svg = (w: number, h: number) =>
                 "data:image/svg+xml," +
                 encodeURIComponent(
                     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="red"/></svg>`,
                 );
+            // The instanced scene draws hundreds of boxes near the camera: a small canvas keeps SwiftShader fast
             const game = new B.BrioGame({
-                width: 640,
-                height: 360,
+                width: instanced ? 160 : 640,
+                height: instanced ? 90 : 360,
                 container: window.__must(
                     document.getElementById("game"),
                     'document.getElementById("game")',
@@ -63,8 +68,26 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
             )[] = [];
             // A character that walks back and forth over the floor and a one-way ledge (P-03)
             const hero = new B.BrioObject2D("hero");
+            let pan: InstanceType<typeof B.BrioCamera3D> | undefined;
             game.load(() => {
                 const out: unknown[] = [];
+                if (instanced) {
+                    pan = new B.BrioCamera3D("cam", { position: { x: 0, y: 12, z: 10 } });
+                    const set = new B.BrioInstancedMesh("set", "box", "mat", count * 5);
+                    const m = new Float32Array(16);
+                    m[0] = m[5] = m[10] = m[15] = 1;
+                    for (let i = 0; i < set.capacity; i++) {
+                        m[12] = (i % 40) * 1.5 - 30;
+                        m[14] = -Math.floor(i / 40) * 1.5;
+                        set.setMatrixAt(i, m);
+                    }
+                    const sun = new B.BrioLight("sun", "directional", {
+                        direction: { x: 0.3, y: -0.6, z: -1 },
+                        castShadow: true,
+                        shadow: { size: 8, distance: 30, resolution: 256 },
+                    });
+                    return [pan, sun, set] as never[];
+                }
                 const ui = new B.BrioLayer({ name: "objects", order: 1, policy: "dynamic" });
                 out.push(ui);
                 for (let i = 0; i < count; i++) {
@@ -187,6 +210,11 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
                 physics.rectCast2D(origin, { x: 16, y: 16 }, right, 640);
             };
             const move = () => {
+                if (pan) {
+                    const x = Math.sin(frame++ * 0.02) * 30;
+                    pan.position.x = x;
+                    pan.target.x = x;
+                }
                 for (let i = 0; i < moving.length; i++) {
                     const t = moving[i].transform;
                     // Keep one loop over both kinds: with a loop per kind, V8 stopped inlining the 3D rotation getter
@@ -212,7 +240,7 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
             window.__must(
                 window.__run,
                 "window.__run",
-            )(scenario === "physics" || shadows ? 2400 : 300);
+            )(scenario === "physics" || shadows || instanced ? 2400 : 300);
         },
         { scenario, count },
     );
@@ -252,6 +280,7 @@ test.describe("game loop allocation budget", () => {
         ["tilemap", 2, 40],
         ["boxes3d", 5, 100],
         ["shadows3d", 6, 100],
+        ["instances3d", 10, 100],
         ["physics", 10, 200],
     ] as [Scenario, number, number][]) {
         test(`${scenario}: engine garbage does not grow with the object count`, async ({

@@ -684,7 +684,7 @@ interface GpuInstanceSet {
     /** Mesh buffers plus the instance attributes from instance 0, and from the first mirrored instance. */
     vao: WebGLVertexArrayObject;
     mirroredVao: WebGLVertexArrayObject;
-    /** What the vertex arrays were set up for: geometry, colors and first mirrored instance. */
+    /** What the vertex arrays were set up for: geometry, colors and first mirrored instance (`-1`: not set up). */
     geometry: GpuGeometry | undefined;
     hasColors: boolean;
     mirroredStart: number;
@@ -2484,16 +2484,18 @@ export class WebGL2Backend implements RenderBackend {
             }
         }
         const hasColors = instances.colors !== undefined;
-        if (
-            set.geometry !== geometry ||
-            set.hasColors !== hasColors ||
-            set.mirroredStart !== instances.mirroredStart
-        ) {
+        if (set.geometry !== geometry || set.hasColors !== hasColors) {
             set.geometry = geometry;
             set.hasColors = hasColors;
-            set.mirroredStart = instances.mirroredStart;
+            set.mirroredStart = -1;
             this.#setUpInstanceVao(gl, set.vao, geometry, set, 0);
-            this.#setUpInstanceVao(gl, set.mirroredVao, geometry, set, instances.mirroredStart);
+        }
+        // The mirrored range starts where the front-facing one ends, which moves whenever grid culling packs other
+        // cells: point its vertex array there only when it is drawn (some instance is mirrored)
+        const split = instances.mirroredStart;
+        if (instances.count > split && set.mirroredStart !== split) {
+            set.mirroredStart = split;
+            this.#setUpInstanceVao(gl, set.mirroredVao, geometry, set, split);
         }
         return set;
     }
@@ -2507,7 +2509,9 @@ export class WebGL2Backend implements RenderBackend {
         first: number,
     ): void {
         this.#bindVao(gl, vao);
-        for (const attribute of geometry.layout) {
+        const layout = geometry.layout;
+        for (let i = 0; i < layout.length; i++) {
+            const attribute = layout[i];
             gl.bindBuffer(gl.ARRAY_BUFFER, attribute.buffer);
             gl.enableVertexAttribArray(attribute.location);
             gl.vertexAttribPointer(attribute.location, attribute.size, gl.FLOAT, false, 0, 0);

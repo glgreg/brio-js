@@ -470,7 +470,7 @@ describe("WebGL2Backend instanced meshes", () => {
         expect(instancedCounts()).toEqual([2]);
     });
 
-    it("sets the vertex arrays up again when the mirrored split changes", async () => {
+    it("points the mirrored vertex array at the split only while some instance is mirrored", async () => {
         const backend = await createBackend();
         const mesh = BrioMesh.createBox("box");
         const material = new BrioMaterial("mat");
@@ -500,8 +500,26 @@ describe("WebGL2Backend instanced meshes", () => {
         render(backend, submission);
         expect(instancedCounts()).toEqual([3]);
         expect(fake.callsOf("frontFace")).toEqual([[GL.CW]]);
+        // Only the mirrored vertex array moves, to instance 0; the front-facing one keeps its setup
         const world = fake.callsOf("vertexAttribPointer").filter((args) => args[0] === 3);
-        expect(world.map((args) => args[5])).toEqual([0, 0]);
+        expect(world.map((args) => args[5])).toEqual([0]);
+
+        // Front-facing again, one instance fewer: the split moves, but no mirrored range is drawn
+        fake.clear();
+        set.count = 2;
+        submission.reset();
+        submission.add(
+            mesh,
+            material,
+            Matrix4.create(),
+            1,
+            0,
+            false,
+            set.prepareInstances(Matrix4.create(), 0, 0, 0, 1),
+        );
+        render(backend, submission);
+        expect(instancedCounts()).toEqual([2]);
+        expect(fake.callsOf("vertexAttribPointer")).toEqual([]);
     });
 
     it("draws sets instanced with autoInstancing off, mixed with single items by depth", async () => {

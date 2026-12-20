@@ -9,7 +9,7 @@ import { DirtyFlag } from "../ecs/ComponentStorage";
 import { ECSWorld } from "../ecs/ECSWorld";
 import { BrioSpriteRenderer, SpriteDrawResult } from "../game/BrioSpriteRenderer";
 import { BrioObject2D } from "../objects/BrioObject2D";
-import { BrioInstancedMesh } from "../objects/BrioInstancedMesh";
+import { BrioInstancedMesh, CELL_IN_VIEW, CELL_SHADOW } from "../objects/BrioInstancedMesh";
 import { BrioObject3D } from "../objects/BrioObject3D";
 import { Mat4 } from "../math/index";
 import { BrioLight } from "../objects/BrioLight";
@@ -23,7 +23,7 @@ import {
     type SpriteDraw,
 } from "./contracts/RenderBackend";
 import { Affine2D, type Transform2DSink } from "./gpu/Affine2D";
-import { RenderSubmission, type SubmittedInstances } from "./gpu/RenderSubmission";
+import { RenderSubmission } from "./gpu/RenderSubmission";
 import { adaptRenderBackend } from "./LegacyBackendAdapter";
 import { buildLightingEnvironment, createLightingEnvironment } from "./lighting";
 import { drawTileMaps } from "./BrioTileMapRenderer";
@@ -227,6 +227,8 @@ export class BrioCompositor {
     readonly #cullCenter = { x: 0, y: 0, z: 0 };
     /** World-space sphere radius of the culling test (a field: a returned double would be boxed per call). */
     #cullRadius = 0;
+    /** Scratch sphere `(x, y, z, radius)` for the shadow box and cell tests. */
+    readonly #sphere = new Float64Array(4);
     /** Whether culled casters of the current pass are tested against the shadow light's box. */
     #shadowCulling = false;
     /** Center of the shadow light's box in the current pass (the camera target, as the backend places it). */
@@ -1026,51 +1028,26 @@ export class BrioCompositor {
             const mesh = this.#meshes.byId(obj.meshId);
             if (mesh) {
                 const world = obj.transform.frameWorldMatrix;
-                // An instanced mesh is culled by the sphere around all its instances, written by #instancesOf()
-                const instances =
-                    obj instanceof BrioInstancedMesh
-                        ? this.#instancesOf(obj, mesh, world)
-                        : undefined;
-                if (instances && instances.count === 0) {
-                    // Nothing to draw or cast
-                } else if (
-                    instances
-                        ? this.#cullRadius < 0 ||
-                          camera.isSphereInFrustum(this.#cullCenter, this.#cullRadius)
-                        : this.#isMeshVisible(mesh, world, camera)
-                ) {
-                    const debug = this.#debug;
-                    const material = debug?.wireframe3D
-                        ? (this.#wireframeMaterial ??= new BrioMaterial(
-                              "mat_brio_debug_wireframe",
-                              {
-                                  color: "#7dd3fc",
-                                  shading: "unlit",
-                                  wireframe: true,
-                                  doubleSided: true,
-                              },
-                          ))
-                        : (this.#materials.byId(obj.materialId) ?? this.#defaultMaterial);
-                    // The debug box outlines the mesh at the object: none for a set of instances
-                    if (debug?.showBounds3D && !instances) {
-                        this.#boundsQueue[this.#boundsCount++] = obj;
-                    }
+                if (obj instanceof BrioInstancedMesh) {
+                    this.#renderInstanced(obj, mesh, world, opacity, camera);
+                } else if (this.#isMeshVisible(mesh, world, camera)) {
+                    // The debug box outlines the mesh at the object
+                    if (this.#debug?.showBounds3D) this.#boundsQueue[this.#boundsCount++] = obj;
                     this.#submission.add(
                         mesh,
-                        material,
+                        this.#drawMaterial(obj),
                         world,
                         opacity,
                         (obj.castShadow ? SHADOW_CAST : 0) |
                             (obj.receiveShadow ? SHADOW_RECEIVE : 0),
                         false,
-                        instances,
                     );
                     this.#stats.objects3DDrawn++;
                 } else {
                     this.#stats.objects3DCulled++;
                     // A caster outside the view can still throw its shadow into it
                     if (obj.castShadow && this.#shadowCulling) {
-                        this.#queueShadowCaster(obj, mesh, world, opacity, instances);
+                        this.#queueShadowCaster(obj, mesh, world, opacity);
                     }
                 }
             }
@@ -1078,6 +1055,117 @@ export class BrioCompositor {
         const children = obj.children;
         for (let i = 0; i < children.length; i++) {
             this.#renderObject3D(children[i], camera, opacity);
+        }
+    }
+
+    /** Material an object is drawn with: its own, or the debug wireframe material. */
+    #drawMaterial(obj: BrioObject3D): BrioMaterial {
+        if (this.#debug?.wireframe3D) {
+            return (this.#wireframeMaterial ??= new BrioMaterial("mat_brio_debug_wireframe", {
+                color: "#7dd3fc",
+                shading: "unlit",
+                wireframe: true,
+                doubleSided: true,
+            }));
+        }
+        return this.#materials.byId(obj.materialId) ?? this.#defaultMaterial;
+    }
+
+    /**
+     * Culls an instanced mesh cell by cell (R-08 slice 4). Cells in view are packed into its instance data and drawn
+     * (and cast); cells out of view whose sphere reaches the shadow light's box are packed into its second instance
+     * data and only cast. A set with no cell in view casts its shadow cells from the first one. Packing happens only
+     * when the choice of cells changes, so a still camera uploads nothing.
+     */
+    #renderInstanced(
+        obj: BrioInstancedMesh,
+        mesh: BrioMesh,
+        world: Mat4,
+        opacity: number,
+        camera: BrioCamera3D,
+    ): void {
+        let bounds = this.#meshBounds.get(mesh);
+        if (!bounds) {
+            bounds = BrioCompositor.#computeMeshBounds(mesh);
+            this.#meshBounds.set(mesh, bounds);
+        }
+        obj.updateInstances(world, bounds.x, bounds.y, bounds.z, bounds.radius);
+        const cells = obj.cellCount;
+        // Nothing to draw or cast
+        if (cells === 0) return;
+        const material = this.#drawMaterial(obj);
+        // Transparent and wireframe items never cast, as in the backends
+        const casts =
+            obj.castShadow &&
+            this.#shadowCulling &&
+            !material.wireframe &&
+            material.opacity * opacity >= 1;
+        const flags = obj.cellFlags;
+        const cellSpheres = obj.cellBounds;
+        const planes = camera.frustumPlanes;
+        let inView = 0;
+        let shadowOnly = 0;
+        // The sphere around the whole set first: a set entirely out of view and out of the shadow box skips its cells
+        const whole = this.#sphere;
+        whole[0] = obj.boundsX;
+        whole[1] = obj.boundsY;
+        whole[2] = obj.boundsZ;
+        whole[3] = obj.boundsRadius;
+        if (
+            !BrioCompositor.#sphereInView(planes, whole, 0) &&
+            !(casts && this.#reachesShadowBox(whole, 0))
+        ) {
+            flags.fill(0, 0, cells);
+        } else {
+            for (let k = 0; k < cells; k++) {
+                if (BrioCompositor.#sphereInView(planes, cellSpheres, k * 4)) {
+                    flags[k] = CELL_IN_VIEW;
+                    inView++;
+                } else if (casts && this.#reachesShadowBox(cellSpheres, k * 4)) {
+                    flags[k] = CELL_SHADOW;
+                    shadowOnly++;
+                } else {
+                    flags[k] = 0;
+                }
+            }
+        }
+        if (inView > 0) {
+            this.#submission.add(
+                mesh,
+                material,
+                world,
+                opacity,
+                (obj.castShadow ? SHADOW_CAST : 0) | (obj.receiveShadow ? SHADOW_RECEIVE : 0),
+                false,
+                obj.selectInstances(CELL_IN_VIEW),
+            );
+            this.#stats.objects3DDrawn++;
+            if (shadowOnly > 0) {
+                this.#submission.add(
+                    mesh,
+                    material,
+                    world,
+                    1,
+                    SHADOW_CAST,
+                    true,
+                    obj.selectShadowInstances(CELL_SHADOW),
+                );
+                this.#stats.objects3DShadowOnly++;
+            }
+        } else {
+            this.#stats.objects3DCulled++;
+            if (shadowOnly > 0) {
+                this.#submission.add(
+                    mesh,
+                    material,
+                    world,
+                    1,
+                    SHADOW_CAST,
+                    true,
+                    obj.selectInstances(CELL_SHADOW),
+                );
+                this.#stats.objects3DShadowOnly++;
+            }
         }
     }
 
@@ -1135,53 +1223,55 @@ export class BrioCompositor {
     }
 
     /**
-     * Queues a culled caster for the shadow map when its bounding sphere reaches the shadow light's box. The test
-     * bounds the box by a cylinder around the light axis (exact along the light, slightly generous across it).
+     * Whether the sphere `(x, y, z, radius)` at `spheres[o]` is in front of all six frustum `planes` (a negative
+     * radius is never culled). Spheres travel in arrays: fractional numbers passed as arguments to a call that is not
+     * inlined are boxed, one allocation each per cell and frame.
      */
-    #queueShadowCaster(
-        obj: BrioObject3D,
-        mesh: BrioMesh,
-        world: Mat4,
-        opacity: number,
-        instances: SubmittedInstances | undefined,
-    ): void {
+    static #sphereInView(planes: Float64Array, spheres: Float64Array, o: number): boolean {
+        const r = spheres[o + 3];
+        if (r < 0) return true;
+        const x = spheres[o];
+        const y = spheres[o + 1];
+        const z = spheres[o + 2];
+        for (let i = 0; i < 24; i += 4) {
+            if (planes[i] * x + planes[i + 1] * y + planes[i + 2] * z + planes[i + 3] < -r) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Queues a culled caster for the shadow map when its bounding sphere reaches the shadow light's box. */
+    #queueShadowCaster(obj: BrioObject3D, mesh: BrioMesh, world: Mat4, opacity: number): void {
         const material = this.#materials.byId(obj.materialId) ?? this.#defaultMaterial;
         // Transparent and wireframe items never cast, as in the visible path
         if (material.wireframe || material.opacity * opacity < 1) return;
-        // The sphere of a set of instances is already in #cullCenter and #cullRadius (#instancesOf())
-        if (instances ? this.#cullRadius < 0 : !this.#worldSphere(mesh, world)) return;
-        const radius = this.#cullRadius;
-        const c = this.#cullCenter;
-        const center = this.#shadowCenter;
-        const d = this.#lightEnvironment.shadowDirection;
-        const vx = c.x - center.x;
-        const vy = c.y - center.y;
-        const vz = c.z - center.z;
-        const along = vx * d[0] + vy * d[1] + vz * d[2];
-        if (Math.abs(along) > this.#shadowHalfDepth + radius) return;
-        const across = this.#shadowReach + radius;
-        if (vx * vx + vy * vy + vz * vz - along * along > across * across) return;
-        this.#submission.add(mesh, material, world, 1, SHADOW_CAST, true, instances);
+        if (!this.#worldSphere(mesh, world)) return;
+        const sphere = this.#sphere;
+        sphere[0] = this.#cullCenter.x;
+        sphere[1] = this.#cullCenter.y;
+        sphere[2] = this.#cullCenter.z;
+        sphere[3] = this.#cullRadius;
+        if (!this.#reachesShadowBox(sphere, 0)) return;
+        this.#submission.add(mesh, material, world, 1, SHADOW_CAST, true);
         this.#stats.objects3DShadowOnly++;
     }
 
     /**
-     * Returns the world-space instance data of `obj` (rebuilt only when it changed) and writes the sphere around all
-     * its instances into `#cullCenter` and `#cullRadius` (`radius < 0`: never culled).
+     * Whether the sphere `(x, y, z, radius)` at `spheres[o]` reaches the shadow light's box. The test bounds the box
+     * by a cylinder around the light axis (exact along the light, slightly generous across it).
      */
-    #instancesOf(obj: BrioInstancedMesh, mesh: BrioMesh, world: Mat4): SubmittedInstances {
-        let bounds = this.#meshBounds.get(mesh);
-        if (!bounds) {
-            bounds = BrioCompositor.#computeMeshBounds(mesh);
-            this.#meshBounds.set(mesh, bounds);
-        }
-        const instances = obj.prepareInstances(world, bounds.x, bounds.y, bounds.z, bounds.radius);
-        const c = this.#cullCenter;
-        c.x = obj.boundsX;
-        c.y = obj.boundsY;
-        c.z = obj.boundsZ;
-        this.#cullRadius = obj.boundsRadius;
-        return instances;
+    #reachesShadowBox(spheres: Float64Array, o: number): boolean {
+        const radius = spheres[o + 3];
+        const center = this.#shadowCenter;
+        const d = this.#lightEnvironment.shadowDirection;
+        const vx = spheres[o] - center.x;
+        const vy = spheres[o + 1] - center.y;
+        const vz = spheres[o + 2] - center.z;
+        const along = vx * d[0] + vy * d[1] + vz * d[2];
+        if (Math.abs(along) > this.#shadowHalfDepth + radius) return false;
+        const across = this.#shadowReach + radius;
+        return vx * vx + vy * vy + vz * vz - along * along <= across * across;
     }
 
     /** Tests the world-space bounding sphere of `mesh` (placed by `world`) against the camera frustum. */

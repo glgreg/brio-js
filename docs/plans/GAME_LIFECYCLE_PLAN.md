@@ -133,15 +133,16 @@ Recently merged into `develop` (not yet in `main`):
 - R-08 slices 1 to 3: automatic instancing, `BrioInstancedMesh` and `BrioStaticBatch` (DL-09 answered: 4096 kept,
   cost per slot documented on `maxEntities`). Slice 3 also fixed a per-frame rebuild and upload of every
   `BrioInstancedMesh`.
+- R-08 slice 4 (pending merge, branch `feat/r-08-grid-culling`): grid culling of instanced meshes and the
+  acceptance scene `instances-10k-20`. R-08 is done once it merges.
 - Fix: frustum and shadow culling of sheared objects (Frobenius bound under shear, `BrioCompositor.#worldSphere`).
 
 Next steps, in this order (the performance track the maintainer asked for, most gain first):
-1. **R-08 slice 4**: grid culling of instance groups (only visible cells drawn and uploaded), and the acceptance scene
-   of 10,000 instances of 20 meshes within the draw-call budget of F-03. Then tick R-08 `[x]`.
-2. **T-01 slice 2**: `"static"` layers into render targets, tile maps and text through the batcher, several textures
+1. **T-01 slice 2**: `"static"` layers into render targets, tile maps and text through the batcher, several textures
    per batch. Then slices 3 (`canvas` shader domain) and 4 (one GPU frame for 2D and 3D, WP-35 decision by measurement).
-3. **R-09** level of detail and **R-10** visibility (distance, layers, sectors), which build on R-08's instance groups.
-4. **R-12** lights at scale.
+2. **R-09** level of detail and **R-10** visibility (distance, layers, sectors), which build on R-08's instance groups
+   and grid cells (levels per cell).
+3. **R-12** lights at scale.
 
 Open beside that track: R-11 slices 3 and 4 (Draco, Basis Universal), P-01 slice 2 (colliders in the ECS buffer),
 P-05 slice 2 (render-target cameras for minimaps, now unblocked by R-01 slice 3), and V-00 phases 0 to 2, which need
@@ -349,7 +350,7 @@ P1, L. Depends on R-01. Design: WP-20.
 
 Accept: as in WP-20, and a static scene issues no shadow draw after its first frame.
 
-#### R-08 Instancing and static batches `[~]` (slice 1: `feat/r-08-instancing`; slice 2: `feat/r-08-instanced-mesh`; slice 3: `feat/r-08-static-batches`)
+#### R-08 Instancing and static batches `[x]` (slice 1: `feat/r-08-instancing`; slice 2: `feat/r-08-instanced-mesh`; slice 3: `feat/r-08-static-batches`; slice 4: `feat/r-08-grid-culling`)
 
 P1, L. Depends on R-01, F-04. Design: WP-14, extended. Decision DL-09. Stones: `rendering`, `objects`, `ecs`.
 
@@ -419,6 +420,26 @@ Done (slice 3, branch `feat/r-08-static-batches`):
 - Measured (SwiftShader): on a 64x64 canvas, 10,000 two-box trees take 28.5 ms per `renderFrame()` as one batch
   against 40 to 43 ms as 20,000 objects, and are built in about 6 ms against about 70 ms. New scene
   `props-10k-static-batch`: about 84 ms at 1280x720, bound by CPU rasterization of 240,000 triangles.
+
+Done (slice 4, branch `feat/r-08-grid-culling`):
+- `BrioInstancedMesh` groups its world-space instances by position into grid cells (16 instances per cell, at most
+  256 cells), sorted by cell with front-facing instances first, a sphere per cell and one around the set. The
+  compositor tests the set, then each cell: cells in view are packed into the instance data and drawn and cast;
+  cells out of view that reach the shadow light's box are packed into a second instance data and only cast. Packing
+  and upload happen only when the choice of cells or the instances change; draw calls do not grow with the cells.
+- Fixed on the way: grid centers kept in float32 could round below the box of the centers and drop an instance
+  (found by the slice 2 browser test once its set split into cells); `Math.hypot` in the camera frustum planes and
+  fractional radii passed per cell allocated every frame (now `Math.sqrt`, and spheres passed as a `Float64Array`
+  with an offset); the mirrored vertex array is set up again only when some instance is mirrored.
+- Browser test: a 40 x 40 field larger than the view (tall mirrored boxes casting long shadows from out of view) as
+  one grid-culled set and as 1,600 objects: identical pixels (`maxDiff` 0), 1,472 instances drawn and cast against
+  3,200 without culling. `e2e/heap.spec.ts` adds `instances3d`, a panning camera over one set: no garbage per
+  instance.
+- Accept: `instances-10k-20`, 10,000 instances of 20 meshes as 20 sets under a panning camera, draws in 20 calls
+  (F-03 budget: under 500) and reports `instances` and `instancedDraws` in the result file. On SwiftShader at 64x64
+  a frame takes 42 ms against 119 ms with whole sets (about 2,300 of 10,000 instances drawn), at 1280x720 107 ms
+  against 200 ms. Scenes that see nearly every instance (`meshes-4k-instanced`, `props-10k-static-batch`) are
+  unchanged.
 
 #### R-09 Level of detail `[ ]`
 

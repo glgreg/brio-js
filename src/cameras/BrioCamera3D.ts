@@ -687,8 +687,7 @@ export class BrioCamera3D {
      * ```
      */
     public isSphereInFrustum(center: Vec3, radius: number): boolean {
-        if (this.#planesDirty) this.#updateFrustumPlanes();
-        const planes = this.#frustumPlanes;
+        const planes = this.frustumPlanes;
         const r = radius > 0 ? radius : 0;
         for (let i = 0; i < 24; i += 4) {
             const distance =
@@ -699,6 +698,18 @@ export class BrioCamera3D {
             if (distance < -r) return false;
         }
         return true;
+    }
+
+    /**
+     * The six frustum planes `(a, b, c, d)`, normalized so `a * x + b * y + c * z + d` is the signed distance in world
+     * units (inside is positive), updated after the camera moved. Read by the compositor's cell culling, which tests
+     * many spheres without passing their radii as arguments.
+     *
+     * @internal
+     */
+    public get frustumPlanes(): Float64Array {
+        if (this.#planesDirty) this.#updateFrustumPlanes();
+        return this.#frustumPlanes;
     }
 
     /**
@@ -716,7 +727,8 @@ export class BrioCamera3D {
             const b = m[7] + sign * m[4 + row];
             const c = m[11] + sign * m[8 + row];
             const d = m[15] + sign * m[12 + row];
-            const length = Math.hypot(a, b, c) || 1;
+            // Not Math.hypot: its arguments are boxed, three allocations per plane whenever the camera moves
+            const length = Math.sqrt(a * a + b * b + c * c) || 1;
             const o = p * 4;
             planes[o] = a / length;
             planes[o + 1] = b / length;
