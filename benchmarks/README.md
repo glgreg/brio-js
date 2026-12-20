@@ -22,8 +22,11 @@ node benchmarks/run.mjs --scenes sprites-10k,meshes-2k-20 --runs 3 --frames 300
 `--out`, `--gpu` (use the machine's GPU instead of SwiftShader), `--browser-path` (another Chromium executable),
 `--no-bundles`.
 
-Results go to `benchmarks/results/<date>-<commit>.json` (ignored by Git). CI runs the suite on every push and pull
-request and keeps the JSON as the `benchmark-results` artifact for 90 days.
+Results go to `benchmarks/results/<date>-<commit>.json` (ignored by Git). In CI the suite has its own workflow,
+`.github/workflows/benchmark.yml`, because it takes about 40 minutes under SwiftShader and gates nothing: it runs by
+hand (Actions, Benchmarks, Run workflow, with a choice of scenes, runs and frames), on pull requests labelled
+`benchmark`, and on pushes to `main`, so every release keeps one result. The JSON is kept as the `benchmark-results`
+artifact for 90 days.
 
 ## What is measured
 
