@@ -317,6 +317,57 @@ describe("3D frustum culling", () => {
         expect(backend.renderMesh3D).toHaveBeenCalledTimes(1);
     });
 
+    it("bounds sheared objects (a non-uniformly scaled parent over a rotated child) without culling their edge", async () => {
+        const backend = fakeBackend();
+        vi.spyOn(BrioRenderer, "initBackend").mockResolvedValue(backend);
+        const game = new BrioGame({
+            width: 100,
+            height: 100,
+            container: container(),
+            dimension: "3d",
+        });
+        const fov = Math.PI / 9;
+        // Right edge of the view at the depth of the objects (10 in front of the camera)
+        const edge = 10 * Math.tan(fov / 2);
+        let parent: BrioObject3D | undefined;
+        let child: BrioObject3D | undefined;
+        // 24 segments put a vertex on the direction the stretch carries furthest along -x
+        game.preload(() => [BrioMesh.createSphere("mesh_ball", 1, 24)]).load(() => {
+            const camera = new BrioCamera3D("cam", {
+                position: { x: 0, y: 0, z: 10 },
+                fov,
+                aspect: 1,
+            });
+            // A group without a mesh: only the child is drawn
+            parent = new BrioObject3D("parent");
+            parent.transform.scale.x = 2;
+            child = new BrioObject3D("child", "mesh_ball");
+            child.transform.rotation.z = Math.PI / 4;
+            parent.addChild(child);
+            // The sphere reaches 2 to the left of its center: only that edge is inside the view, 0.2 deep
+            parent.transform.position.x = edge + 1.8;
+            return [camera, parent];
+        });
+        await game.ready();
+        game.renderFrame();
+        // Each column of the world matrix is only about 1.58 long, which would cull the child
+        expect(game.renderStats.objects3DDrawn).toBe(1);
+        expect(game.renderStats.objects3DCulled).toBe(0);
+        expect(backend.renderMesh3D).toHaveBeenCalledTimes(1);
+
+        // Entirely past the edge, the sheared child is still culled
+        must(parent).transform.position.x = edge + 3;
+        game.renderFrame();
+        expect(game.renderStats.objects3DDrawn).toBe(0);
+        expect(game.renderStats.objects3DCulled).toBe(1);
+
+        // Rotation and scale alone keep the tight bound (2): this one is 2.3 past the edge, so it is culled
+        must(child).transform.rotation.z = 0;
+        must(parent).transform.position.x = edge + 2.3;
+        game.renderFrame();
+        expect(game.renderStats.objects3DCulled).toBe(1);
+    });
+
     it("keeps culled casters inside the shadow light's box in the shadow map", async () => {
         const renderShadowCaster3D =
             vi.fn<(mesh: BrioMesh, material: BrioMaterial, worldMatrix: Mat4) => void>();
