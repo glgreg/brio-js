@@ -68,7 +68,7 @@ While the major version is `0`, minor releases may include breaking changes.
   tint (`setColorAt()` with a color string or three sRGB channels, `clearColors()`), `count` instances out of a fixed `capacity`, all in one ECS entity. On
   WebGL2 the instances live in their own GPU buffer, uploaded again only when an instance or the object moves, and
   draw with one instanced call (two when some transforms mirror) in color passes and the shadow map; frustum culling
-  tests the sphere around all instances. Canvas2D and first-contract backends draw the instances one by one, without
+  works on grid cells of instances (fourth slice, below). Canvas2D and first-contract backends draw the instances one by one, without
   tints. `BrioObject3D.clone()` keeps the class of each part (protected `createCopy()`), so a cloned instanced mesh
   keeps its instances. For backends: `SubmittedDraw.instances` (`SubmittedInstances`: world matrices and normal
   matrices, mirrored instances last, tints, a version), the optional last argument of `RenderSubmission.add()`, and
@@ -83,6 +83,17 @@ While the major version is `0`, minor releases may include breaking changes.
   name, carry bodies or colliders, or report collisions. The cost per entity of the default 4,096 is now documented
   on `maxEntities`.
 - Benchmark scene `props-10k-static-batch`: 10,000 two-box trees as one `BrioStaticBatch`.
+- Grid culling of `BrioInstancedMesh` (R-08, fourth slice): the instances are grouped by position into cells of
+  about 16 (at most 256 cells), and each frame only the instances of the cells in view are packed, uploaded and
+  drawn, still in one instanced call per winding. Cells out of view that reach the shadow light's box are cast into
+  the shadow map only, so shadows of off-screen instances stay. Nothing is packed or uploaded again while the camera
+  and the instances stay still. In the new benchmark scene `instances-10k-20` (10,000 instances of 20 meshes, 20 draw
+  calls) a frame draws about 2,300 instances and takes 42 ms instead of 119 ms on SwiftShader at 64x64 (107 ms
+  instead of 200 ms at 1280x720). `BrioStaticBatch` parts are culled the same way. For backends, the instance data of
+  a set now holds the chosen cells only, grouped by cell (front-facing instances first, mirrored ones last, as
+  before), and a set with shadow-only cells submits a second instance data, also released by `game.destroy()`.
+- Benchmark results report `instances` and `instancedDraws` (`renderStats.instances3D` and `instancedDraws3D` of
+  the last frame).
 
 ### Changed
 
@@ -146,6 +157,9 @@ While the major version is `0`, minor releases may include breaking changes.
   meshes that lie inside the shadow light's box for the shadow map only, through the new optional
   `RenderBackend.renderShadowCaster3D()` (implemented by `WebGL2Backend`). `renderStats.objects3DShadowOnly` counts
   them.
+- Moving a 3D camera no longer allocates. The frustum planes, rebuilt on every frame the camera moves, measured their
+  length with `Math.hypot`, whose arguments V8 boxes: 18 small allocations per frame. `e2e/heap.spec.ts` now covers
+  moving instanced meshes under a moving camera (`instances3d`).
 - The shadow pass no longer allocates per caster. `WebGL2Backend` looked up each mesh's GPU buffers through a method
   that also held the upload closure, so V8 created a context on every call, about 10 bytes per caster per frame.
   `e2e/heap.spec.ts` now covers a shadowed scene (`shadows3d`).

@@ -254,6 +254,78 @@ export const SCENES = {
         },
     },
 
+    "instances-10k-20": {
+        description:
+            "10,000 instances of 20 meshes as 20 BrioInstancedMesh, grid-culled under a panning camera (R-08 acceptance)",
+        objects: 10_000,
+        async build(B) {
+            const count = this.objects;
+            const kinds = 20;
+            const game = createGame(B, "3d", 64);
+            game.preload(() => {
+                const assets = [];
+                for (let k = 0; k < kinds; k++) {
+                    const mesh =
+                        k % 4 === 0
+                            ? B.BrioMesh.createBox(`mesh_${k}`, 0.6, 0.6, 0.6)
+                            : k % 4 === 1
+                              ? B.BrioMesh.createSphere(`mesh_${k}`, 0.4, 8 + k)
+                              : k % 4 === 2
+                                ? B.BrioMesh.createCylinder(`mesh_${k}`, 0.3, 0.3, 0.8, 8 + k)
+                                : B.BrioMesh.createBox(`mesh_${k}`, 0.3, 0.9, 0.3);
+                    assets.push(mesh);
+                    const hue = Math.round((k / kinds) * 360);
+                    assets.push(new B.BrioMaterial(`mat_${k}`, { color: `hsl(${hue}, 60%, 60%)` }));
+                }
+                return assets;
+            });
+            let camera;
+            game.load(() => {
+                camera = new B.BrioCamera3D("cam", {
+                    position: { x: 0, y: 24, z: 10 },
+                    target: { x: 0, y: 0, z: 0 },
+                    aspect: WIDTH / HEIGHT,
+                    far: 400,
+                });
+                const out = [camera, new B.BrioLight("sun", "directional")];
+                // The kinds interleave over one 100 x 100 field: every set spans all of it
+                const sets = [];
+                for (let k = 0; k < kinds; k++) {
+                    const set = new B.BrioInstancedMesh(
+                        `set_${k}`,
+                        `mesh_${k}`,
+                        `mat_${k}`,
+                        count / kinds,
+                    );
+                    sets.push(set);
+                    out.push(set);
+                }
+                const side = Math.ceil(Math.sqrt(count));
+                const m = new Float32Array(16);
+                m[0] = m[5] = m[10] = m[15] = 1;
+                for (let i = 0; i < count; i++) {
+                    m[12] = (i % side) * 1.2 - side * 0.6;
+                    m[13] = 0.4;
+                    m[14] = Math.floor(i / side) * 1.2 - side * 0.6;
+                    sets[i % kinds].setMatrixAt(Math.floor(i / kinds), m);
+                }
+                return out;
+            });
+            await game.ready();
+            let t = 0;
+            return {
+                game,
+                tick() {
+                    // A slow pan across the field: cells enter and leave the view
+                    t += 1 / 60;
+                    const x = Math.sin(t * 0.5) * 40;
+                    camera.position.x = x;
+                    camera.target = { x, y: 0, z: 0 };
+                },
+            };
+        },
+    },
+
     "meshes-1k-split4": {
         description:
             "1,000 static lit cubes seen by 4 cameras in quarter viewports (one composite per frame instead of 4, R-01)",

@@ -36,6 +36,7 @@ artifact for 90 days.
 | `runMedianSpreadMs`             | Largest minus smallest per-run median: how stable the machine was                                                                                                 |
 | `drawCalls`, `triangles`        | Counters of the 3D backend for the last frame (`null` for 2D scenes, drawn by the Canvas2D compositor)                                                            |
 | `objectsDrawn`, `objectsCulled` | `game.renderStats` for the last frame                                                                                                                             |
+| `instances`, `instancedDraws`   | `renderStats.instances3D` and `instancedDraws3D` for the last frame: instances drawn through instanced calls, and those calls                                     |
 | `heapGrowthBytesPerRun`         | Used JS heap after the measured frames minus before, both after a forced garbage collection                                                                       |
 | `bundles`                       | Minified size of a minimal game per preset (`2d`, `3d`, `hybrid`, from `bundle/`), raw and gzip, with the chunks loaded later through `import()` counted apart    |
 
@@ -67,6 +68,7 @@ Defined in [`scenes.js`](./scenes.js), built with the public API only:
 | `meshes-4k-instanced`    | The same cubes as one `BrioInstancedMesh`              | Explicit instancing (R-08 slice 2)    |
 | `props-10k-static-batch` | 10,000 two-box trees as one `BrioStaticBatch`          | Static batches (R-08 slice 3, DL-09)  |
 | `meshes-2k-20`           | 2,000 rotating objects over 20 meshes and 20 materials | The automatic instancing case of R-08 |
+| `instances-10k-20`       | 10,000 instances of 20 meshes under a panning camera   | Grid culling, R-08 acceptance         |
 | `meshes-1k-split4`       | 1,000 static cubes seen by 4 quarter-screen cameras    | One composite per frame (R-01, D-09)  |
 | `meshes-4k-hierarchy`    | 4,000 cubes in 500 chains of 8; every root turns       | The transform hierarchy pass of WP-08 |
 | `skinned-16`             | 16 skinned characters                                  | Pending A-03                          |

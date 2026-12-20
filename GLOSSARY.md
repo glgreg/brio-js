@@ -135,12 +135,16 @@ The GPU backend draws a run of consecutive opaque objects that share mesh, mater
 _Avoid_: Batching (for this mechanism, which merges draws of one mesh only), GPU Instancing (for the setting)
 
 **Instanced Mesh (`BrioInstancedMesh`)**:
-One 3D object that draws a mesh and material many times, each instance with its own transform relative to the object and an optional color tint, in one ECS entity. The GPU backend keeps the instances in a buffer uploaded when they change and draws them with one instanced call; the set is culled as a whole.
+One 3D object that draws a mesh and material many times, each instance with its own transform relative to the object and an optional color tint, in one ECS entity. The GPU backend keeps the instances in a buffer uploaded when they change and draws them with one instanced call; its instances are grouped by position into grid cells, and only the cells in view (or casting a shadow into it) are packed and drawn.
 _Avoid_: Instance (for the object itself; an instance is one copy it draws), Static Batch (for a single set)
 
 **Static Batch (`BrioStaticBatch`)**:
 Many copies of a template (an object tree, or a mesh and material) placed once and drawn without one object per copy: the template's drawn nodes are grouped into one Instanced Mesh each, children of the batch, so the batch takes one ECS entity per group whatever the number of copies. The copies cannot move one by one, carry bodies or report collisions; the batch as a whole can move, hide or fade.
 _Avoid_: Prefab (for the template), Merged Mesh (vertices are not merged; each group stays one instanced draw)
+
+**Grid Culling (instance cells)**:
+Frustum culling of an Instanced Mesh by groups of nearby instances: the instances are sorted into cells of a grid over their positions (about 16 per cell, at most 256 cells), each cell is tested against the view and the shadow light's box, and only the chosen cells are packed into the instance buffer, which is uploaded again only when the choice changes. The draw call count does not depend on the number of cells.
+_Avoid_: Per-instance culling (cells, not instances, are tested), Occlusion culling (nothing is hidden behind other geometry)
 
 **GPU 2D Renderer (`renderer2D`)**:
 The path that draws 2D sprites as instanced quads on a GPU backend instead of one `drawImage()` per sprite: the compositor opens a Sprite Run per camera viewport and the backend blends it over the 2D canvas. Text, tile maps, static layer caches and debug overlays stay on the 2D canvas, in layer order.
