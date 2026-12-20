@@ -121,6 +121,38 @@ Notes on the order:
   - Touch games and visual novels: U-01, U-03, U-04, U-05, U-06, C-04, C-05, C-03.
 - **Releases.** Which packages make each version is the maintainers' decision. The v0.3 list in `docs/ROADMAP.md` predates this plan and names a WebGPU backend, which this plan places after the shared layer (L8). A suggestion, to be confirmed: v0.3 as L0 and L1, the interface contract with DOM roots and the React package (U-01, U-03, U-04), and the first MCP release (M-01 to M-04).
 
+### Where work stands (updated 2026-12-20)
+
+Read this first in a new session; the package entries below hold the details.
+
+Recently merged into `develop` (not yet in `main`):
+- F-03 follow-up: the benchmark site (`benchmarks/site`, deployed at bm.briojs.gregorium.com, kept out of the npm
+  package).
+- R-01 slices 2 and 3: render contract v2 on WebGL2 and render targets.
+- T-01 slice 1: the instanced sprite batcher (`renderer2D`).
+- R-08 slices 1 to 3: automatic instancing, `BrioInstancedMesh` and `BrioStaticBatch` (DL-09 answered: 4096 kept,
+  cost per slot documented on `maxEntities`). Slice 3 also fixed a per-frame rebuild and upload of every
+  `BrioInstancedMesh`.
+- Fix: frustum and shadow culling of sheared objects (Frobenius bound under shear, `BrioCompositor.#worldSphere`).
+
+Next steps, in this order (the performance track the maintainer asked for, most gain first):
+1. **R-08 slice 4**: grid culling of instance groups (only visible cells drawn and uploaded), and the acceptance scene
+   of 10,000 instances of 20 meshes within the draw-call budget of F-03. Then tick R-08 `[x]`.
+2. **T-01 slice 2**: `"static"` layers into render targets, tile maps and text through the batcher, several textures
+   per batch. Then slices 3 (`canvas` shader domain) and 4 (one GPU frame for 2D and 3D, WP-35 decision by measurement).
+3. **R-09** level of detail and **R-10** visibility (distance, layers, sectors), which build on R-08's instance groups.
+4. **R-12** lights at scale.
+
+Open beside that track: R-11 slices 3 and 4 (Draco, Basis Universal), P-01 slice 2 (colliders in the ECS buffer),
+P-05 slice 2 (render-target cameras for minimaps, now unblocked by R-01 slice 3), and V-00 phases 0 to 2, which need
+the maintainer's headset.
+
+Measurement caveats for these packages:
+- CI and cloud sessions render with SwiftShader, which rasterizes on the CPU: GPU-side gains (fewer draw calls,
+  instancing) barely move the frame time at 1280x720. Show them with a small canvas (64x64), where rasterization is
+  small, and with counters (`renderStats.drawCalls3D`, `instances3D`, entities); a hardware run
+  (`node benchmarks/run.mjs --gpu` on the maintainer's machine) is still pending to confirm the gains on a real GPU.
+
 ## 5. Work packages
 
 ### Track F: foundations
