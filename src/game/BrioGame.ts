@@ -91,7 +91,13 @@ export interface BrioGameConfig {
     container: HTMLElement;
     /** Spatial dimension preset (`"2d"`, `"3d"`, or `"hybrid"`). Defaults to `"2d"`. */
     dimension?: BrioGameDimension;
-    /** Maximum ECS entity capacity. Defaults to `4096`. */
+    /**
+     * Maximum ECS entity capacity: every object, and every part of an object tree, takes one entity while it is in the
+     * game. Defaults to `4096`. The buffers are allocated up front, about 162 bytes per entity in a `"2d"` game and 306
+     * bytes with 3D transforms (`"3d"`, `"hybrid"`), plus 8 bytes per entity for each query index: 4096 entities take
+     * about 0.7 MB or 1.3 MB. Many copies of a prop that never moves need no entity each: draw them with a
+     * `BrioInstancedMesh` or a `BrioStaticBatch`.
+     */
     maxEntities?: number;
     /**
      * Upper bound in seconds for the `deltaTime` passed to `update()` (defaults to `0.1`; `0` disables clamping).

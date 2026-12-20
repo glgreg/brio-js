@@ -76,6 +76,13 @@ describe("BrioInstancedMesh", () => {
         set.setMatrixAt(0, translation(5, 0, 0));
         expect(set.prepareInstances(translation(20, 0, 0), 0, 0, 0, 1).version).toBe(version + 2);
         expect(data.data[12]).toBe(25);
+        // Bounds a float32 cannot hold exactly (a box's sqrt(0.75)) still match on the next frame
+        const radius = Math.sqrt(0.75);
+        const rebuilt = set.prepareInstances(translation(20, 0, 0), 0.1, 0, 0, radius).version;
+        expect(rebuilt).toBe(version + 3);
+        expect(set.prepareInstances(translation(20, 0, 0), 0.1, 0, 0, radius).version).toBe(
+            rebuilt,
+        );
     });
 
     it("moves mirrored instances last with their tints, and mirrors all of them under a mirrored object", () => {
