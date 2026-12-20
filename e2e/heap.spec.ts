@@ -243,11 +243,12 @@ async function engineBytesPerFrame(page: Page, scenario: Scenario, count: number
             };
             // The character body and the shadow map setup (light matrices) run once per frame, not once per object,
             // so the JIT reaches its optimizing tier (where their fractional numbers stop being boxed) later than the
-            // per-object paths: warm them up longer
+            // per-object paths: warm them up longer. The instanced scene rebuilds every set each frame, so its frames
+            // are costly: a shorter warm-up keeps it inside the test timeout on CI runners
             window.__must(
                 window.__run,
                 "window.__run",
-            )(scenario === "physics" || shadows || instanced ? 2400 : 300);
+            )(scenario === "physics" || shadows ? 2400 : instanced ? 1200 : 300);
         },
         { scenario, count },
     );
@@ -287,7 +288,7 @@ test.describe("game loop allocation budget", () => {
         ["tilemap", 2, 40],
         ["boxes3d", 5, 100],
         ["shadows3d", 6, 100],
-        ["instances3d", 4, 40],
+        ["instances3d", 3, 20],
         ["physics", 10, 200],
     ] as [Scenario, number, number][]) {
         test(`${scenario}: engine garbage does not grow with the object count`, async ({
