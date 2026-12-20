@@ -133,8 +133,7 @@ Recently merged into `develop` (not yet in `main`):
 - R-08 slices 1 to 3: automatic instancing, `BrioInstancedMesh` and `BrioStaticBatch` (DL-09 answered: 4096 kept,
   cost per slot documented on `maxEntities`). Slice 3 also fixed a per-frame rebuild and upload of every
   `BrioInstancedMesh`.
-- R-08 slice 4 (pending merge, branch `feat/r-08-grid-culling`): grid culling of instanced meshes and the
-  acceptance scene `instances-10k-20`. R-08 is done once it merges.
+- R-08 slice 4 (#80): grid culling of instanced meshes and the acceptance scene `instances-10k-20`. R-08 is done.
 - Fix: frustum and shadow culling of sheared objects (Frobenius bound under shear, `BrioCompositor.#worldSphere`).
 
 Next steps, in this order (the performance track the maintainer asked for, most gain first):
