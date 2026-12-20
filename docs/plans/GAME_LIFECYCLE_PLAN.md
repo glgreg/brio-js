@@ -198,7 +198,7 @@ P1, M. Depends on F-02. Design: WP-02 (benchmark part) and WP-52.
 
 Why: every budget in these documents is a proposal until this exists. Accept: a CI job stores the JSON; the budgets in the render study, section 6, are replaced by measured numbers.
 
-Done on 2026-12-08: `npm run bench` (`benchmarks/run.mjs`) measures three scenes and the bundle size per preset, the CI job `benchmark` stores the JSON as an artifact, and the render study, section 6, holds the first measured baseline. The skinned and post-processed scenes are declared and report `pending` until A-03 and R-06 exist; the three.js comparison is not done. Since 2026-12-18 `benchmarks/site` complements it: real-asset scenes measured in the browser with JSON reports, and a guide to rebuild each scene in other engines from the same asset packs.
+Done on 2026-12-08: `npm run bench` (`benchmarks/run.mjs`) measures three scenes and the bundle size per preset, the CI job `benchmark` stores the JSON as an artifact (since 2026-12-20 in its own workflow, `benchmark.yml`, run by hand, on pull requests labelled `benchmark` and on pushes to `main`), and the render study, section 6, holds the first measured baseline. The skinned and post-processed scenes are declared and report `pending` until A-03 and R-06 exist; the three.js comparison is not done. Since 2026-12-18 `benchmarks/site` complements it: real-asset scenes measured in the browser with JSON reports, and a guide to rebuild each scene in other engines from the same asset packs.
 
 #### F-04 ECS groundwork `[x]`
 

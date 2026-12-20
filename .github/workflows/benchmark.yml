@@ -1,0 +1,71 @@
+name: Benchmarks
+
+# The scenes of benchmarks/scenes.js under SwiftShader (software rendering), about 40 minutes for the whole suite.
+# They gate nothing, so they do not run on every push: only
+#   - by hand (Actions > Benchmarks > Run workflow), with a choice of scenes, runs and frames;
+#   - on pull requests labelled "benchmark" (each push to such a pull request runs them again);
+#   - on pushes to main, so every release keeps one result.
+# The numbers compare commits on this runner type only. Results are kept as the benchmark-results artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      scenes:
+        description: "Scene ids, comma-separated (empty: all)"
+        required: false
+        default: ""
+      runs:
+        description: "Fresh page per run"
+        required: false
+        default: "3"
+      frames:
+        description: "Measured frames per run"
+        required: false
+        default: "300"
+  pull_request:
+    types: [labeled, synchronize, reopened]
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "benchmarks/**"
+      - "!benchmarks/site/**"
+      - "package.json"
+      - "package-lock.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    name: Benchmarks (Chromium, SwiftShader)
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'benchmark')
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Run the benchmark scenes
+        env:
+          SCENES: ${{ inputs.scenes }}
+          RUNS: ${{ inputs.runs || '3' }}
+          FRAMES: ${{ inputs.frames || '300' }}
+        run: |
+          args=(--runs "$RUNS" --frames "$FRAMES" --out benchmark-results/benchmark.json)
+          if [ -n "$SCENES" ]; then args+=(--scenes "$SCENES"); fi
+          node benchmarks/run.mjs "${args[@]}"
+      - name: Upload the benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark-results/benchmark.json
+          retention-days: 90
