@@ -20,13 +20,13 @@
         "zero-dependency",
         "education"
     ],
-    "homepage": "https://github.com/glgreg/brio-js#readme",
+    "homepage": "https://github.com/brio-js/brio-js#readme",
     "bugs": {
-        "url": "https://github.com/glgreg/brio-js/issues"
+        "url": "https://github.com/brio-js/brio-js/issues"
     },
     "repository": {
         "type": "git",
-        "url": "git+https://github.com/glgreg/brio-js.git"
+        "url": "git+https://github.com/brio-js/brio-js.git"
     },
     "license": "MIT",
     "author": {
