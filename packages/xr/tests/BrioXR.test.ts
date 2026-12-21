@@ -370,7 +370,9 @@ describe("@brio-js/xr packaging", () => {
             publishConfig: { access: "public" },
         });
         expect(manifest).not.toHaveProperty("dependencies");
-        expect(manifest).not.toHaveProperty("private");
+        // `"private": true` is the documented hold that lets a merge into main release core alone before the first XR
+        // release (CONTRIBUTING.md, "Releasing @brio-js/xr"); anything else must be publishable as is
+        expect([undefined, true]).toContain((manifest as { private?: unknown }).private);
         for (const file of ["README.md", "LICENSE.txt", "CHANGELOG.md"]) {
             expect(existsSync(resolve(root, file)), file).toBe(true);
         }
