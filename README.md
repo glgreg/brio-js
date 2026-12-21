@@ -241,7 +241,7 @@ API reference with `npm run doc`.
 
 ## Status
 
-BrioJS is at **v0.2**, a preview for simple 2D and 3D games: the API is usable but may still change between minor
+BrioJS is at **v0.4**, a preview for simple 2D and 3D games: the API is usable but may still change between minor
 versions (see the breaking changes in [`CHANGELOG.md`](./CHANGELOG.md)).
 
 | Area | Status |
@@ -249,16 +249,18 @@ versions (see the breaking changes in [`CHANGELOG.md`](./CHANGELOG.md)).
 | ECS core, pooling, generational handles, binary snapshots | Stable |
 | Scenes, fixed timestep, seeded randomness | Stable |
 | 2D layers, multi-viewport cameras, sprites, animations, 2D collisions and collision events | Stable |
-| WebGL2 3D renderer and Canvas2D fallback | Stable, with per-object frustum culling and context-loss recovery (tested in browsers) |
+| WebGL2 3D renderer and Canvas2D fallback | Stable, with per-object frustum culling and context-loss recovery (tested in browsers); render contract v2 and render targets in v0.4 |
+| Scale | Automatic instancing, `BrioInstancedMesh` with grid culling, and `BrioStaticBatch`, in v0.4; level of detail is planned |
+| 2D on the GPU | Sprites draw as instanced quads on WebGL2 in v0.4; text, tile maps and static layers still draw on the 2D canvas |
 | Text, tile maps (Tiled JSON / CSV), input map, high-DPI and fit-to-window | New in v0.2 |
-| Lights | Directional, ambient, and hemisphere in v0.2; point/spot lights, PBR, and shadows are on `develop` for the next release (see [`CHANGELOG.md`](./CHANGELOG.md)) |
-| glTF / GLB / OBJ | Static meshes and textures; `KHR_mesh_quantization` and extension decoders (`BrioModel.registerExtension`) are on `develop`; skinning and animation are planned |
-| Web Audio | Buses (custom too), autoplay unlock, positional 2D and 3D sound with directional cones, music crossfades and ducking, a voice budget with virtual voices (on `develop`) |
-| WebGPU backend | Planned for v0.3 |
-| Tweens and sprite animation | `BrioTween` with easing curves and per-object sprite clips (`BrioSpriteAnimator`), on `develop` |
-| Tools | Systems with frame phases, a profiler with a stats overlay, frame capture, and input injection, recording and replay (on `develop`) |
-| Storage | `state`, `session`, `local`, and IndexedDB in v0.2; per-game namespaces, OPFS files, file export and import, and quota handling are on `develop` |
-| Interface | State stores, requests and notices, DOM roots over the canvas, touch controls, and a dialogue runner with text reveal (on `develop`); canvas widgets and the React package are planned |
+| Lights | Directional, ambient, hemisphere, point and spot lights, metallic-roughness shading, and directional shadows (since v0.3) |
+| glTF / GLB / OBJ | Static meshes, textures and the scene tree; `KHR_mesh_quantization` and extension decoders (`BrioModel.registerExtension`) since v0.3, meshoptimizer compression (`@brio-js/core/meshopt`) in v0.4; skinning and animation are planned |
+| Web Audio | Buses (custom too), autoplay unlock, positional 2D and 3D sound with directional cones, music crossfades and ducking, a voice budget with virtual voices (since v0.3) |
+| WebGPU backend | Planned, after the shared render layer (see [`docs/ROADMAP.md`](./docs/ROADMAP.md)) |
+| Tweens and sprite animation | `BrioTween` with easing curves and per-object sprite clips (`BrioSpriteAnimator`), since v0.3 |
+| Tools | Systems with frame phases, a profiler with a stats overlay, frame capture, and input injection, recording and replay (since v0.3) |
+| Storage | `state`, `session`, `local`, and IndexedDB in v0.2; per-game namespaces, OPFS files, file export and import, and quota handling since v0.3 |
+| Interface | State stores, requests and notices, DOM roots over the canvas, touch controls, and a dialogue runner with text reveal (since v0.3); canvas widgets and the React package are planned |
 | Particles | Planned |
 
 Known issues and the roadmap are tracked in [`docs/ROADMAP.md`](./docs/ROADMAP.md); release notes are in

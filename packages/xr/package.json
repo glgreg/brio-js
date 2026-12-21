@@ -1,6 +1,7 @@
 {
     "name": "@brio-js/xr",
     "version": "0.1.0-beta.0",
+    "private": true,
     "description": "Immersive virtual reality for BrioJS games through WebXR: stereo rendering in the headset, the session's frame loop, a player origin for locomotion and the head pose, with zero runtime dependencies.",
     "keywords": [
         "brio-js",

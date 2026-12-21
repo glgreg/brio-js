@@ -22,7 +22,7 @@ architecture, not of the current implementation. `docs/architecture/TARGET_ARCHI
 - **Runtime dependencies**: none.
 - **Rendering**: backend cascade through `RenderBackend` contracts; implemented: WebGL2 (UBO for lights) and a Canvas2D
   rasterizer with a software 3D projector, both loaded on demand with `import()` (code-split by bundlers). WebGPU is
-  planned for v0.3 and plugs in through `registerBackend()`, whose factories may be asynchronous.
+  planned (layer L8 of the lifecycle plan) and plugs in through `registerBackend()`, whose factories may be asynchronous.
 - **Audio**: Web Audio (`BrioAudioMixer` with master/bgm/sfx buses, unlock on first gesture), `HTMLAudioElement`
   fallback.
 - **Persistence**: `BrioSerializer` (binary ECS snapshots in `ArrayBuffer`, format v3 with per-section strides, every

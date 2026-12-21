@@ -121,11 +121,12 @@ Notes on the order:
   - Touch games and visual novels: U-01, U-03, U-04, U-05, U-06, C-04, C-05, C-03.
 - **Releases.** Which packages make each version is the maintainers' decision. The v0.3 list in `docs/ROADMAP.md` predates this plan and names a WebGPU backend, which this plan places after the shared layer (L8). A suggestion, to be confirmed: v0.3 as L0 and L1, the interface contract with DOM roots and the React package (U-01, U-03, U-04), and the first MCP release (M-01 to M-04).
 
-### Where work stands (updated 2026-12-20)
+### Where work stands (updated 2026-12-21)
 
 Read this first in a new session; the package entries below hold the details.
 
-Recently merged into `develop` (not yet in `main`):
+Released in `@brio-js/core` 0.4.0 (cut on `develop` on 2026-12-21, published when `develop` is merged into `main`;
+`@brio-js/xr` stays private until its first beta, after this release):
 - F-03 follow-up: the benchmark site (`benchmarks/site`, deployed at bm.briojs.gregorium.com, kept out of the npm
   package).
 - R-01 slices 2 and 3: render contract v2 on WebGL2 and render targets.
@@ -1316,7 +1317,7 @@ Progress (2026-12-16, on the maintainer's request to build the module before the
 - Tests: unit tests with a fake session (`packages/xr/tests`), the core hooks (`tests/game/XRHooks.test.ts`) and `e2e/xr.spec.ts`, which installs a small hand-written WebXR emulation (`e2e/tools/fakeXR.ts`, no dependency) and checks the stereo image: eye disparity, head rotation, origin movement and exit back to the page.
 - R-01 review notes: each view is a full compositor pass, so culling, the render list sort and the shadow map run once per eye. Slice 2 should let views of one camera share the shadow map and the culled list (union frustum), and multiview stays a later option.
 - Not done: controllers and hands (phase 4), interface in the world, audio listener from the head pose (S-04 hook exists in the plan), mixed reality and WebGPU.
-- Publishing (2026-12-21, on the maintainer's request): `packages/xr` is no longer private and is set up for a first beta, `0.1.0-beta.0` on the npm dist-tag `next`, with its own `CHANGELOG.md`, license and metadata. The `xr` job of `release.yml` publishes it after core, with the tag `xr-v<version>`, and only once a released core satisfies its peer range (`>=0.4.0 <0.5.0`), so core 0.4.0 goes first. `scripts/check-release-version.mjs` accepts a merge into `main` that releases core, XR or both. `enterVR()` fails with one message naming both packages when the installed core lacks the hooks. The package has no dependencies, so it keeps the root lockfile and CI instead of the separate ones DL-07 describes for `packages/mcp`.
+- Publishing (2026-12-21, on the maintainer's request): `packages/xr` is no longer private and is set up for a first beta, `0.1.0-beta.0` on the npm dist-tag `next`, with its own `CHANGELOG.md`, license and metadata. The `xr` job of `release.yml` publishes it after core, with the tag `xr-v<version>`, and only once a released core satisfies its peer range (`>=0.4.0 <0.5.0`), so core 0.4.0 goes first. `scripts/check-release-version.mjs` accepts a merge into `main` that releases core, XR or both. `enterVR()` fails with one message naming both packages when the installed core lacks the hooks. The package has no dependencies, so it keeps the root lockfile and CI instead of the separate ones DL-07 describes for `packages/mcp`. For the merge that releases core 0.4.0 the manifest is held `"private": true` (maintainer's choice on 2026-12-21: core first, in its own merge); the beta ships with the next merge into `main` that removes the flag and cuts `packages/xr/CHANGELOG.md`.
 
 ## 6. Stones and glossary
 
