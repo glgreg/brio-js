@@ -166,7 +166,7 @@ describe("3D passes", () => {
         child.transform.opacity = 0.5;
         game.addObject(parent);
         game.renderFrame();
-        const opacities = vi.mocked(backend.renderMesh3D).mock.calls.map((c) => c[4]);
+        const opacities = vi.mocked(must(backend.renderMesh3D)).mock.calls.map((c) => c[4]);
         expect(opacities).toEqual([0.5, 0.25]);
     });
 });
@@ -237,7 +237,13 @@ describe("runtime robustness", () => {
         vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
         vi.stubGlobal("cancelAnimationFrame", vi.fn());
         const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-        const game = new BrioGame({ width: 100, height: 100, container: container() });
+        // The recording stub keeps the calls of the last context created: no GPU 2D backend may create one
+        const game = new BrioGame({
+            width: 100,
+            height: 100,
+            container: container(),
+            renderer2D: "canvas2d",
+        });
         const onError = vi.fn();
         game.onError(onError);
         game.update(() => {

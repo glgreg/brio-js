@@ -4,8 +4,16 @@ import { ViewportRect } from "../core/BrioViewport";
 import { Mat4, Matrix4 } from "../math/index";
 import { BrioLight } from "../objects/BrioLight";
 import { linearToSrgb, parseCanvasColor } from "./color";
-import { RenderBackend, RenderBackendType } from "./contracts/RenderBackend";
+import {
+    RenderBackend,
+    RenderBackendStats,
+    RenderBackendType,
+    RenderCapabilities,
+    RenderPassDescriptor,
+} from "./contracts/RenderBackend";
+import { INSTANCE_FLOATS, type RenderSubmission } from "./gpu/RenderSubmission";
 import { sortInPlace } from "../tools/sort";
+import { BrioConsole } from "../debugging/BrioConsole";
 import {
     buildLightingEnvironment,
     createLightingEnvironment,
@@ -124,20 +132,42 @@ interface ProjectedTriangle {
     wire: boolean;
 }
 
+/** What the software projector implements: no textures, depth buffer, shadows, shader hooks or GPU timer. */
+const CANVAS2D_CAPABILITIES: RenderCapabilities = Object.freeze({
+    gpu: false,
+    textures: false,
+    depthBuffer: false,
+    shadows: false,
+    shadowMapReuse: false,
+    customShaders: false,
+    gpuTimer: false,
+    maxColorAttachments: 0,
+    floatRenderTargets: false,
+    sprites2D: false,
+});
+
 /**
  * Universal fallback `Canvas2D` + **Software 3D Projector/Rasterizer** implementing `RenderBackend`.
- * Projects 3D mesh triangles through `viewProjMatrix * worldMatrix`, performs backface culling,
- * and queues shaded triangles; `endFrame()` sorts every triangle of the pass back-to-front (*Painter's
- * Algorithm*, across all meshes) and rasterizes them onto any `CanvasRenderingContext2D` or
- * `OffscreenCanvasRenderingContext2D`.
+ * Projects 3D mesh triangles through the pass view-projection times each world matrix, performs backface culling,
+ * and queues shaded triangles; `endPass()` sorts every triangle of the pass back-to-front (*Painter's
+ * Algorithm*, across all meshes) and rasterizes them straight onto any `CanvasRenderingContext2D` or
+ * `OffscreenCanvasRenderingContext2D`, so `present()` has nothing to do.
  *
  * @example
  * ```ts
  * const backend = new Canvas2DBackend();
  * await backend.init(canvas);
- * backend.beginFrame({ x: 0, y: 0, width: 1, height: 1 });
- * backend.renderMesh3D(cubeMesh, material, obj.transform.worldMatrix, cam.viewProjectionMatrix);
- * backend.endFrame();
+ * const submission = new RenderSubmission();
+ * submission.add(cubeMesh, material, obj.transform.worldMatrix, 1, 0, false);
+ * backend.beginPass({
+ *     viewport: { x: 0, y: 0, width: 1, height: 1 },
+ *     clearColor: undefined,
+ *     viewProjection: cam.viewProjectionMatrix,
+ *     parameters: passParameters, // RenderPassParameters (unused by the software projector)
+ * });
+ * backend.submit(submission);
+ * backend.endPass();
+ * backend.present();
  * ```
  */
 export class Canvas2DBackend implements RenderBackend {
@@ -148,6 +178,8 @@ export class Canvas2DBackend implements RenderBackend {
     #ctx?: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
     #activeViewport: ViewportRect = { x: 0, y: 0, width: 1, height: 1 };
     readonly #mvpScratch: Mat4 = Matrix4.create();
+    /** World matrix of the instance being drawn (`SubmittedDraw.instances`). */
+    readonly #instanceWorld: Mat4 = Matrix4.create();
     /** Reusable triangle records so rasterizing a mesh does not allocate per frame. */
     readonly #trianglePool: ProjectedTriangle[] = [];
     /**
@@ -159,6 +191,14 @@ export class Canvas2DBackend implements RenderBackend {
     /** Work buffer of the depth sort (`Array.prototype.sort` allocates one on every call). */
     readonly #sortScratch: (ProjectedTriangle | undefined)[] = [];
     #trianglesRendered = 0;
+    /** Whether the current pass draws nothing (it targets a render target, which this backend cannot draw into). */
+    #skipPass = false;
+    /** Whether the render target warning was logged. */
+    #warnedTarget = false;
+    /** View-projection of the current pass (`beginPass()`). */
+    #viewProjection: Mat4 = Matrix4.create();
+    /** Counters of the last ended pass, returned by `stats` (one object, updated in place). */
+    readonly #stats = { drawCalls: 0, triangles: 0, programs: 0 };
     /** Clip-space `x, y, z, w` of the current triangle's 3 vertices. */
     readonly #clipScratch = new Float64Array(12);
     /** Triangle after near-plane clipping: up to 4 clip-space vertices. */
@@ -214,12 +254,104 @@ export class Canvas2DBackend implements RenderBackend {
         return Boolean(this.#ctx);
     }
 
+    /** What this backend supports: geometry, lighting and opacity only. */
+    public get capabilities(): RenderCapabilities {
+        return CANVAS2D_CAPABILITIES;
+    }
+
+    /**
+     * Counters of the last ended pass: `triangles` rasterized after back-face culling; `drawCalls` and `programs`
+     * stay `0` (triangles are filled in batches, not per draw). The same object is returned each time.
+     */
+    public get stats(): Readonly<RenderBackendStats> {
+        return this.#stats;
+    }
+
+    /**
+     * Begins a pass: clips drawing to its viewport and fills it with the clear color, or clears it to transparent
+     * when the pass has none.
+     *
+     * @param pass Viewport, clear color and view-projection of the pass
+     */
+    public beginPass(pass: Readonly<RenderPassDescriptor>): void {
+        this.#skipPass = pass.target !== undefined;
+        if (this.#skipPass) {
+            this.#triangleCount = 0;
+            if (!this.#warnedTarget) {
+                this.#warnedTarget = true;
+                BrioConsole.report(
+                    "warn",
+                    "BrioJS Canvas2DBackend: render targets are not supported; passes into one draw nothing.",
+                );
+            }
+            return;
+        }
+        this.beginFrame(pass.viewport, pass.clearColor);
+        this.#viewProjection = pass.viewProjection;
+    }
+
+    /**
+     * Projects and queues the draws of `submission` with the view-projection of the pass. Shadow-only draws are
+     * skipped (no shadows here).
+     *
+     * @param submission Draws recorded for this pass
+     */
+    public submit(submission: Readonly<RenderSubmission>): void {
+        if (this.#skipPass) return;
+        const draws = submission.draws;
+        const viewProjection = this.#viewProjection;
+        for (let i = 0; i < submission.count; i++) {
+            const draw = draws[i];
+            if (draw.shadowOnly) continue;
+            const instances = draw.instances;
+            if (!instances) {
+                this.renderMesh3D(
+                    draw.mesh,
+                    draw.material,
+                    draw.world,
+                    viewProjection,
+                    draw.opacity,
+                );
+                continue;
+            }
+            // One projected mesh per instance (color tints are not drawn here); renderMesh3D() reads the matrix
+            // at once, so one scratch matrix serves every instance
+            const world = this.#instanceWorld;
+            const data = instances.data;
+            for (let k = 0; k < instances.count; k++) {
+                const o = k * INSTANCE_FLOATS;
+                for (let c = 0; c < 16; c++) world[c] = data[o + c];
+                this.renderMesh3D(draw.mesh, draw.material, world, viewProjection, draw.opacity);
+            }
+        }
+    }
+
+    /** Rasterizes the queued triangles of the pass back-to-front, then restores the viewport clip. */
+    public endPass(): void {
+        if (this.#skipPass) {
+            this.#skipPass = false;
+            this.#stats.triangles = 0;
+            return;
+        }
+        this.endFrame();
+    }
+
+    /** Does nothing: passes are rasterized onto the canvas directly. */
+    public present(): void {}
+
+    /** Does nothing: there is no GPU work to wait for. */
+    public finish(): void {}
+
+    /** Does nothing: the software projector keeps no GPU copies. */
+    public release(): void {}
+
     /**
      * Begins a frame pass for `viewport`: clips drawing to it and fills it with `clearColor`, or clears it to
      * transparent when no color is given.
      *
      * @param viewport Normalized viewport `[0..1]`
      * @param clearColor Optional CSS color string
+     * @deprecated Since 0.3: use `beginPass()`.
      */
     public beginFrame(viewport: ViewportRect, clearColor?: string): void {
         this.#triangleCount = 0;
@@ -257,6 +389,7 @@ export class Canvas2DBackend implements RenderBackend {
      * @param worldMatrix Object 4x4 world matrix
      * @param viewProjMatrix Camera 4x4 view-projection matrix
      * @param opacity Object opacity (`transform.opacity`, defaults to `1`), multiplied with `material.opacity`
+     * @deprecated Since 0.3: record the draw in a `RenderSubmission` and call `submit()`.
      */
     public renderMesh3D(
         mesh: BrioMesh,
@@ -484,15 +617,20 @@ export class Canvas2DBackend implements RenderBackend {
 
     /**
      * Rasterizes every triangle queued since `beginFrame()` back-to-front, then restores the viewport clip.
+     *
+     * @deprecated Since 0.3: use `endPass()`.
      */
     public endFrame(): void {
         if (!this.#ctx) return;
         this.#flushTriangles(this.#ctx);
         this.#ctx.restore();
+        this.#stats.triangles = this.#trianglesRendered;
     }
 
     /**
-     * Number of triangles rasterized by the last `endFrame()` (after back-face culling).
+     * Number of triangles rasterized by the last ended pass (after back-face culling).
+     *
+     * @deprecated Since 0.3: read `stats.triangles`.
      */
     public get trianglesRendered(): number {
         return this.#trianglesRendered;

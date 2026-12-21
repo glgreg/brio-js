@@ -1,4 +1,4 @@
-import { BrioViewport } from "../core/BrioViewport";
+import { BrioViewport, type ViewportRect } from "../core/BrioViewport";
 import { BrioVec3, Mat4, Matrix4, Vec3, Vector3 } from "../math/index";
 import { ScratchVec3 } from "../math/scratch";
 import type { BrioObject3D } from "../objects/BrioObject3D";
@@ -45,6 +45,20 @@ export interface BrioFog {
     far?: number;
     /** Density of exponential fog (defaults to `0.04`). */
     density?: number;
+}
+
+/**
+ * A view of a `BrioCamera3D` whose matrices come from outside the camera: one eye of a headset (`@brio-js/xr`), a
+ * custom projection rig, a mirror. The arrays are read when the view is rendered, so a provider updates them in place
+ * every frame.
+ */
+export interface BrioCameraView {
+    /** World-to-view matrix, column-major (16 numbers): the inverse of the eye's world transform. */
+    readonly viewMatrix: ArrayLike<number>;
+    /** Projection matrix, column-major, with OpenGL clip space (`z` in `[-w, w]`), as WebXR gives it. */
+    readonly projectionMatrix: ArrayLike<number>;
+    /** Region of the render target this view draws into, normalized `[0, 1]` with the origin at the top-left. */
+    readonly viewport: ViewportRect;
 }
 
 /** Options of `BrioCamera3D.follow`. */
@@ -173,6 +187,19 @@ export class BrioCamera3D {
     /** Six normalized frustum planes `(a, b, c, d)` in world space: left, right, bottom, top, near, far. */
     readonly #frustumPlanes: Float64Array = new Float64Array(24);
     #planesDirty: boolean = true;
+    /** Whether the matrices hold a view from `views` (set by `useView()`), not the ones built from the fields. */
+    #viewActive: boolean = false;
+    /** Eye position of the active view, from the inverse of its view matrix. */
+    readonly #viewEye: Vec3 = { x: 0, y: 0, z: 0 };
+    readonly #viewInverse: Mat4 = Matrix4.create();
+
+    /**
+     * Views whose matrices come from outside the camera (see `BrioCameraView`). Empty by default: the camera renders
+     * one pass in `viewport` with the matrices built from `position`, `target`, `up` and the projection fields. With
+     * views, it renders one pass per view instead, each into the view's viewport with the view's matrices, and frustum
+     * culling and lighting use the view. `@brio-js/xr` fills it with the eyes of the headset during a session.
+     */
+    public readonly views: BrioCameraView[] = [];
 
     /**
      * Random source of `shake` (`Math.random` when unset). `BrioGame.addCamera()` and the active scene assign
@@ -459,6 +486,45 @@ export class BrioCamera3D {
     }
 
     /**
+     * Makes the matrices of this camera those of `view` (the compositor calls it before rendering each entry of
+     * `views`), or, with `undefined`, returns to the matrices built from the camera fields.
+     *
+     * @internal
+     * @param view View to render, or `undefined`
+     */
+    public useView(view: BrioCameraView | undefined): void {
+        if (!view) {
+            if (!this.#viewActive) return;
+            this.#viewActive = false;
+            this.#viewDirty = true;
+            this.#projDirty = true;
+            this.#viewProjDirty = true;
+            this.#planesDirty = true;
+            return;
+        }
+        this.#viewMatrix.set(view.viewMatrix);
+        this.#projectionMatrix.set(view.projectionMatrix);
+        Matrix4.multiply(this.#viewProjectionMatrix, this.#projectionMatrix, this.#viewMatrix);
+        const inverse = Matrix4.invert(this.#viewInverse, this.#viewMatrix);
+        this.#viewEye.x = inverse[12];
+        this.#viewEye.y = inverse[13];
+        this.#viewEye.z = inverse[14];
+        this.#viewDirty = false;
+        this.#projDirty = false;
+        this.#viewProjDirty = false;
+        this.#planesDirty = true;
+        this.#viewActive = true;
+    }
+
+    /**
+     * Position the current pass is seen from: the eye of the view being rendered (see `views`), otherwise `position`.
+     * Specular highlights and fog distances are computed from it.
+     */
+    public get eyePosition(): Vec3 {
+        return this.#viewActive ? this.#viewEye : this.#position;
+    }
+
+    /**
      * Lazily computed 4x4 View Matrix (`Mat4`).
      */
     public get viewMatrix(): Mat4 {
@@ -621,8 +687,7 @@ export class BrioCamera3D {
      * ```
      */
     public isSphereInFrustum(center: Vec3, radius: number): boolean {
-        if (this.#planesDirty) this.#updateFrustumPlanes();
-        const planes = this.#frustumPlanes;
+        const planes = this.frustumPlanes;
         const r = radius > 0 ? radius : 0;
         for (let i = 0; i < 24; i += 4) {
             const distance =
@@ -633,6 +698,18 @@ export class BrioCamera3D {
             if (distance < -r) return false;
         }
         return true;
+    }
+
+    /**
+     * The six frustum planes `(a, b, c, d)`, normalized so `a * x + b * y + c * z + d` is the signed distance in world
+     * units (inside is positive), updated after the camera moved. Read by the compositor's cell culling, which tests
+     * many spheres without passing their radii as arguments.
+     *
+     * @internal
+     */
+    public get frustumPlanes(): Float64Array {
+        if (this.#planesDirty) this.#updateFrustumPlanes();
+        return this.#frustumPlanes;
     }
 
     /**
@@ -650,7 +727,8 @@ export class BrioCamera3D {
             const b = m[7] + sign * m[4 + row];
             const c = m[11] + sign * m[8 + row];
             const d = m[15] + sign * m[12 + row];
-            const length = Math.hypot(a, b, c) || 1;
+            // Not Math.hypot: its arguments are boxed, three allocations per plane whenever the camera moves
+            const length = Math.sqrt(a * a + b * b + c * c) || 1;
             const o = p * 4;
             planes[o] = a / length;
             planes[o + 1] = b / length;

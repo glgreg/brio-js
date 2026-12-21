@@ -21,6 +21,8 @@ import { GLBLoader } from "./assets/loaders/GLBLoader";
 import { GLTFLoader } from "./assets/loaders/GLTFLoader";
 import { BrioObject2D as Object2D } from "./objects/BrioObject2D";
 import { BrioObject3D as Object3D } from "./objects/BrioObject3D";
+import { BrioInstancedMesh as InstancedMesh } from "./objects/BrioInstancedMesh";
+import { BrioStaticBatch as StaticBatch } from "./objects/BrioStaticBatch";
 import { BrioText as Text } from "./objects/BrioText";
 import { BrioTransform2D as Transform2D } from "./objects/BrioTransform2D";
 import { BrioTransform3D as Transform3D } from "./objects/BrioTransform3D";
@@ -87,6 +89,9 @@ import { BrioStorageQuotaError as StorageQuotaError } from "./storage/BrioStorag
 import { BrioRenderer as Renderer } from "./rendering/BrioRenderer";
 import { Canvas2DBackend } from "./rendering/Canvas2DBackend";
 import { WebGL2Backend } from "./rendering/WebGL2Backend";
+import { RenderSubmission } from "./rendering/gpu/RenderSubmission";
+import { BrioRenderTarget } from "./rendering/BrioRenderTarget";
+export type { WebGL2PresentationTarget } from "./rendering/WebGL2Backend";
 import { BrioConsole as Console } from "./debugging/BrioConsole";
 import { BrioDebugger as Debugger } from "./debugging/BrioDebugger";
 import { Vector2, BrioVec2, Vector3, BrioVec3, Quaternion, BrioQuat, Matrix4 } from "./math/index";
@@ -102,6 +107,7 @@ export type {
     FullScreenMode,
     LoadProgress,
     BrioCaptureOptions,
+    BrioFrameDriver,
 } from "./game/BrioGame";
 export type { ComponentStorageLayout } from "./ecs/ComponentStorage";
 export type { ViewportPreset } from "./core/BrioViewport";
@@ -323,6 +329,7 @@ export type {
     CameraProjection3D,
     BrioCamera3DOptions,
     BrioCameraFollow3DOptions,
+    BrioCameraView,
     BrioRay3D,
     ToneMappingMode,
     BrioFog,
@@ -341,8 +348,20 @@ export type { HostPlatformType, PlatformCapabilities } from "./tools/PlatformAda
 export type {
     RenderBackendType,
     RenderBackend,
+    RenderBackendStats,
+    RenderCapabilities,
+    RenderPassDescriptor,
     RenderPassParameters,
+    LegacyRenderBackend,
+    SpriteDraw,
+    SpriteImage,
 } from "./rendering/contracts/RenderBackend";
+export type { SubmittedDraw, SubmittedInstances } from "./rendering/gpu/RenderSubmission";
+export type { StaticBatchSource, StaticPlacement } from "./objects/BrioStaticBatch";
+export type {
+    BrioRenderTargetOptions,
+    RenderTargetColorFormat,
+} from "./rendering/BrioRenderTarget";
 export type { Vec2, Vec2Bool, Vec3, Vec3Bool, Quat, Mat4 } from "./math/index";
 export type {
     DebugConsoleProperties,
@@ -400,6 +419,8 @@ export {
     GLTFLoader,
     Object2D as BrioObject2D,
     Object3D as BrioObject3D,
+    InstancedMesh as BrioInstancedMesh,
+    StaticBatch as BrioStaticBatch,
     Text as BrioText,
     Transform2D as BrioTransform2D,
     Transform3D as BrioTransform3D,
@@ -459,6 +480,8 @@ export {
     Renderer as BrioRenderer,
     Canvas2DBackend,
     WebGL2Backend,
+    RenderSubmission,
+    BrioRenderTarget,
     Console as BrioConsole,
     Debugger as BrioDebugger,
     BrioProfiler,
@@ -506,6 +529,8 @@ const Brio = {
     GLTFLoader,
     Object2D,
     Object3D,
+    InstancedMesh,
+    StaticBatch,
     Text,
     Transform2D,
     Transform3D,
@@ -554,6 +579,8 @@ const Brio = {
     Renderer,
     Canvas2DBackend,
     WebGL2Backend,
+    RenderSubmission,
+    RenderTarget: BrioRenderTarget,
     Console,
     Debugger,
     Profiler: BrioProfiler,

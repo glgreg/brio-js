@@ -25,14 +25,15 @@ targets modern browsers and is designed to run inside Electron and Capacitor she
 
 ## 4. Lifecycle Stage
 
-Active development, public preview. Version 0.3.0 (2026-12-16) covers simple 2D and 3D games and adds the first
+Active development, public preview. Version 0.4.0 (2026-12-21) covers simple 2D and 3D games with the first
 packages of the game lifecycle plan (lights and shadows, audio mixing, interface, saves, physics in the ECS, physics
-queries, character and camera controllers); the API is usable but may still change between minor versions, so
+queries, character and camera controllers in 0.3.0; render contract v2, render targets, GPU 2D sprites and instancing
+in 0.4.0); the API is usable but may still change between minor versions, so
 refactoring is acceptable when it serves the target architecture, as long as public API changes are recorded in
 `CHANGELOG.md`. Current work follows
 `docs/plans/GAME_LIFECYCLE_PLAN.md`: the capabilities a complete 2D or 3D game needs (render core, skeletal animation,
 GPU 2D, interface in two tiers with a React package, positional audio, physics, WebGPU) and the `@brio-js/mcp`
-package. Which packages make v0.3 is the maintainers' decision. Before 1.0, the public API surface review listed in
+package. Which packages make each version is the maintainers' decision. Before 1.0, the public API surface review listed in
 `docs/ROADMAP.md` ("Before 1.0") decides what the package root exports.
 
 ## 5. Project Metadata

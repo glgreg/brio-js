@@ -58,6 +58,16 @@ const CONSTANTS: Record<string, number> = {
     TEXTURE1: 0x84c1,
     QUERY_RESULT: 0x8866,
     QUERY_RESULT_AVAILABLE: 0x8867,
+    COLOR_ATTACHMENT0: 0x8ce0,
+    MAX_COLOR_ATTACHMENTS: 0x8cdf,
+    MAX_DRAW_BUFFERS: 0x8824,
+    COLOR: 0x1800,
+    RGBA8: 0x8058,
+    RGBA16F: 0x881a,
+    TRIANGLE_STRIP: 0x0005,
+    STREAM_DRAW: 0x88e0,
+    BROWSER_DEFAULT_WEBGL: 0x9244,
+    MAX_TEXTURE_SIZE: 0x0d33,
 };
 
 /**
@@ -83,7 +93,7 @@ export function createFakeWebGL2(): {
         getUniformLocation: (_program, name) => ({ uniform: name }),
         getUniformBlockIndex: () => 0,
         getExtension: () => null,
-        getParameter: () => 16,
+        getParameter: (name) => (name === CONSTANTS.MAX_TEXTURE_SIZE ? 4096 : 16),
         getShaderInfoLog: () => "",
         getProgramInfoLog: () => "",
         checkFramebufferStatus: () => CONSTANTS.FRAMEBUFFER_COMPLETE,

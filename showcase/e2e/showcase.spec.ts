@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { installFakeXR } from "../../e2e/tools/fakeXR";
 
 const GAMES = ["lumen-vigil", "araucaria-run", "prism-stack", "comet-garden"];
 
@@ -74,3 +75,67 @@ test("playground reports errors from the game with a link to the source line", a
     await expect(link).toBeVisible({ timeout: 30_000 });
     await expect(link).toContainText("main.js:1");
 });
+
+test("the VR check page enters an emulated session and reports the run", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(installFakeXR);
+    await page.goto("/xr-check/index.html");
+    await expect(page.locator("#enter")).toBeEnabled({ timeout: 30_000 });
+    await page.locator("#boxes").selectOption("100");
+    await page.locator("#duration").selectOption("0");
+    await page.locator("#enter").click();
+    await expect(page.locator("#enter")).toHaveText("Exit VR");
+    // Past the warm-up, so the run has samples
+    await page.waitForTimeout(2500);
+    // One engine step that blocks for 120 ms: the report must list it as a long frame caused by the step
+    await page.evaluate(() => {
+        const check: unknown = Reflect.get(window, "xrCheck");
+        const stall: unknown = typeof check === "object" && check !== null ? Reflect.get(check, "stall") : undefined;
+        if (typeof stall !== "function") throw new Error("xrCheck.stall is missing");
+        // The hook returns nothing; comparing keeps its untyped result out of the test
+        return Reflect.apply(stall, check, [120]) === undefined;
+    });
+    await page.waitForTimeout(500);
+    await page.locator("#enter").click();
+    await expect(page.locator("#enter")).toHaveText("Enter VR");
+    const report: unknown = JSON.parse((await page.locator("#report").textContent()) ?? "{}");
+    const run = readRun(report);
+    expect(run.frames).toBeGreaterThan(5);
+    expect(run.fps).toBeGreaterThan(0);
+    expect(run.objectsDrawn).toBeGreaterThan(50);
+    expect(run.framebuffer).toMatch(/^\d+ x \d+$/);
+    const stall = run.longFrames.find((frame) => frame.gapMs >= 120);
+    expect(stall?.hint).toBe("engine step (update or render) took most of the gap");
+    expect(errors).toEqual([]);
+});
+
+/** The first run of the VR check report, checked field by field. */
+function readRun(report: unknown): {
+    frames: number;
+    fps: number;
+    objectsDrawn: number;
+    framebuffer: string;
+    longFrames: { gapMs: number; hint: string }[];
+} {
+    const runs: unknown = typeof report === "object" && report !== null ? Reflect.get(report, "runs") : undefined;
+    const run: unknown = Array.isArray(runs) ? runs[0] : undefined;
+    if (typeof run !== "object" || run === null) throw new Error("the report has no run");
+    const lastFrame: unknown = Reflect.get(run, "lastFrame");
+    const number = (value: unknown) => (typeof value === "number" ? value : Number.NaN);
+    const field = (value: unknown, key: string): unknown =>
+        typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+    const frames: unknown = field(Reflect.get(run, "longFrames"), "frames");
+    const longFrames = Array.isArray(frames)
+        ? frames.map((frame: unknown) => ({
+              gapMs: number(field(frame, "gapMs")),
+              hint: String(field(frame, "hint")),
+          }))
+        : [];
+    return {
+        frames: number(Reflect.get(run, "frames")),
+        fps: number(Reflect.get(run, "fps")),
+        objectsDrawn: number(typeof lastFrame === "object" && lastFrame !== null ? Reflect.get(lastFrame, "objectsDrawn") : undefined),
+        framebuffer: String(field(Reflect.get(run, "session"), "framebuffer")),
+        longFrames,
+    };
+}

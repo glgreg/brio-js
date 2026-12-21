@@ -105,13 +105,13 @@ L7 Authoring        A-06 A-07 A-08 A-09 A-10 A-11 C-06
 L8 WebGPU           G-01 G-02 G-03 G-04 G-05 Q-04
 L9 Delivery         X-01 X-02 X-03 X-04 X-05 P-04 P-05 C-03 C-07 U-07
 MCP                 M-01 to M-09, in parallel from L0 (see MCP_PACKAGE_PLAN.md)
-XR                  V-00 study, phases 0 to 3 in parallel from L0 and before R-01 slice 2; V-01 onward after DL-11
+XR                  V-00 study, phases 0 to 3 in parallel from L0; V-01 onward after DL-11 (R-01 slice 2 went first, see R-01)
 ```
 
 Notes on the order:
 
 - L2 lanes do not share files and can run in parallel sessions. The animation lane needs R-02 for vertex attributes.
-- V-00 needs no package of this plan for its first phases, and its findings change the contract of R-01 (external presentation target, per-view matrices). Running it before R-01 slice 2 avoids reworking that contract.
+- V-00 needs no package of this plan for its first phases, and its findings change the contract of R-01 (external presentation target, per-view matrices). The plan ran it before R-01 slice 2 to avoid reworking that contract; on 2026-12-19 the maintainers chose to start slice 2 after phase 3 only, because phases 0 to 2 need a headset (see R-01).
 - L5 is independent of the GPU work except U-02, which draws through T-01 when it exists and through Canvas2D before.
 - L8 can start as soon as R-01 is merged, but each visual feature added after G-03 must then land on both backends. Starting it late is cheaper; starting it before the features stabilize is not recommended.
 - The **shortest path to each target class** of study section 3:
@@ -120,6 +120,39 @@ Notes on the order:
   - Hand-animated 2D action: R-01, T-01, T-02, T-06, T-03, T-05, T-07, P-01 to P-03, U-01, U-02.
   - Touch games and visual novels: U-01, U-03, U-04, U-05, U-06, C-04, C-05, C-03.
 - **Releases.** Which packages make each version is the maintainers' decision. The v0.3 list in `docs/ROADMAP.md` predates this plan and names a WebGPU backend, which this plan places after the shared layer (L8). A suggestion, to be confirmed: v0.3 as L0 and L1, the interface contract with DOM roots and the React package (U-01, U-03, U-04), and the first MCP release (M-01 to M-04).
+
+### Where work stands (updated 2026-12-21)
+
+Read this first in a new session; the package entries below hold the details.
+
+Released in `@brio-js/core` 0.4.0 (cut on `develop` on 2026-12-21, published when `develop` is merged into `main`;
+`@brio-js/xr` stays private until its first beta, after this release):
+- F-03 follow-up: the benchmark site (`benchmarks/site`, deployed at bm.briojs.gregorium.com, kept out of the npm
+  package).
+- R-01 slices 2 and 3: render contract v2 on WebGL2 and render targets.
+- T-01 slice 1: the instanced sprite batcher (`renderer2D`).
+- R-08 slices 1 to 3: automatic instancing, `BrioInstancedMesh` and `BrioStaticBatch` (DL-09 answered: 4096 kept,
+  cost per slot documented on `maxEntities`). Slice 3 also fixed a per-frame rebuild and upload of every
+  `BrioInstancedMesh`.
+- R-08 slice 4 (#80): grid culling of instanced meshes and the acceptance scene `instances-10k-20`. R-08 is done.
+- Fix: frustum and shadow culling of sheared objects (Frobenius bound under shear, `BrioCompositor.#worldSphere`).
+
+Next steps, in this order (the performance track the maintainer asked for, most gain first):
+1. **T-01 slice 2**: `"static"` layers into render targets, tile maps and text through the batcher, several textures
+   per batch. Then slices 3 (`canvas` shader domain) and 4 (one GPU frame for 2D and 3D, WP-35 decision by measurement).
+2. **R-09** level of detail and **R-10** visibility (distance, layers, sectors), which build on R-08's instance groups
+   and grid cells (levels per cell).
+3. **R-12** lights at scale.
+
+Open beside that track: R-11 slices 3 and 4 (Draco, Basis Universal), P-01 slice 2 (colliders in the ECS buffer),
+P-05 slice 2 (render-target cameras for minimaps, now unblocked by R-01 slice 3), and V-00 phases 0 to 2, which need
+the maintainer's headset.
+
+Measurement caveats for these packages:
+- CI and cloud sessions render with SwiftShader, which rasterizes on the CPU: GPU-side gains (fewer draw calls,
+  instancing) barely move the frame time at 1280x720. Show them with a small canvas (64x64), where rasterization is
+  small, and with counters (`renderStats.drawCalls3D`, `instances3D`, entities); a hardware run
+  (`node benchmarks/run.mjs --gpu` on the maintainer's machine) is still pending to confirm the gains on a real GPU.
 
 ## 5. Work packages
 
@@ -166,7 +199,7 @@ P1, M. Depends on F-02. Design: WP-02 (benchmark part) and WP-52.
 
 Why: every budget in these documents is a proposal until this exists. Accept: a CI job stores the JSON; the budgets in the render study, section 6, are replaced by measured numbers.
 
-Done on 2026-12-08: `npm run bench` (`benchmarks/run.mjs`) measures three scenes and the bundle size per preset, the CI job `benchmark` stores the JSON as an artifact, and the render study, section 6, holds the first measured baseline. The skinned and post-processed scenes are declared and report `pending` until A-03 and R-06 exist; the three.js comparison is not done.
+Done on 2026-12-08: `npm run bench` (`benchmarks/run.mjs`) measures three scenes and the bundle size per preset, the CI job `benchmark` stores the JSON as an artifact (since 2026-12-20 in its own workflow, `benchmark.yml`, run by hand, on pull requests labelled `benchmark` and on pushes to `main`), and the render study, section 6, holds the first measured baseline. The skinned and post-processed scenes are declared and report `pending` until A-03 and R-06 exist; the three.js comparison is not done. Since 2026-12-18 `benchmarks/site` complements it: real-asset scenes measured in the browser with JSON reports, and a guide to rebuild each scene in other engines from the same asset packs.
 
 #### F-04 ECS groundwork `[x]`
 
@@ -192,7 +225,7 @@ Done on 2026-12-10 (branch `feat/f-04-transform-hierarchy`): WP-08. `storage.par
 
 ### Track R: render core, materials, scale
 
-#### R-01 Render contract v2, render list, render targets `[~]`
+#### R-01 Render contract v2, render list, render targets `[x]`
 
 P1, L. Depends on F-02. Design: WP-11. Stones: `rendering`, `scenes`, `game`.
 
@@ -201,6 +234,7 @@ P1, L. Depends on F-02. Design: WP-11. Stones: `rendering`, `scenes`, `game`.
 - Render targets with color, depth and multiple color attachments. They are needed by R-06, R-07, Q-01, Q-04, T-01 and the minimap camera.
 - Frame and pass data in one UBO, uploaded once per pass (D-10). One composite to the visible canvas per frame where the 2D order allows it (D-09).
 - `Canvas2DBackend` implements the same contract and reports its capabilities.
+- `capabilities` includes a documented way to wait for the GPU (for example `backend.finish()`), so tools that time frames without vsync stop reading the backend's GL context directly. Found by the benchmark site (2026-12-18), which syncs through `game.renderBackend.context` because `game.canvas` is the 2D canvas.
 
 Slices: (1) list and keys behind the old contract; (2) new contract on WebGL2; (3) render targets; (4) Canvas2D.
 
@@ -214,6 +248,43 @@ tests unchanged. F-03 before and after (`--runs 3 --frames 200`, SwiftShader, sa
 median 58.1 ms then 54.4 ms, `meshes-2k-20` 87.3 ms then 91.6 ms, with a spread of 3 to 6 ms between run medians, so
 no measurable change; draw calls 4,000 and 2,000 in both. Slices 2 to 4 remain; slice 2 waits for V-00 phases 0 to 3
 as section 4 notes.
+
+Maintainer decision (2026-12-19): start slice 2 before V-00 phases 0 to 2, which need a Quest 3S. The contract takes
+its XR input from the phase 3 hooks already merged (`setPresentationTarget()`, per-view passes, `reuseShadowMap`); if
+the headset phases find a gap, it lands as an addition to the v2 contract.
+
+Done (slice 2, branch `feat/r-01-contract-v2`):
+- `RenderBackend` v2: `capabilities`, `beginPass(RenderPassDescriptor)`, `submit(RenderSubmission)`, `endPass()`,
+  `present()`, `stats` and `release()`. The first contract stays as deprecated optional members. The frame-level call
+  of WP-11 is named `present()` instead of `endFrame()`, because `endFrame()` keeps its per-pass meaning for code
+  written against the first contract.
+- `RenderSubmission` (`src/rendering/gpu/`, no `gl.*` calls): the compositor records each pass there and the backend
+  turns it into its `RenderList`.
+- `WebGL2Backend`: the view-projection lives in the `BrioPass` block (D-10), uploaded once per pass and skipped when
+  unchanged; `present()` copies every pass of a source in one `drawImage()` (D-09), after erasing the rects of passes
+  without an opaque clear color.
+- `Canvas2DBackend` implements the v2 calls and reports its capabilities. This was slice 4; it moved here because a
+  required contract cannot leave a built-in backend behind.
+- Backends written against the first contract (`LegacyRenderBackend`) run through an internal adapter, applied by
+  `BrioRenderer` and by `BrioCompositor.configure3D()`.
+- F-03, interleaved runs against `develop` on the same machine (SwiftShader, `--runs 3`): new scene `meshes-1k-split4`
+  (four quarter-screen cameras) 72.95 and 70.9 ms before, 45.25 and 39.85 ms after, pixel-identical frame;
+  `meshes-4k-static` 42.9 and 42.9 ms before, 41.4 and 46.65 ms after; `meshes-2k-20` 76.85 and 71.5 ms before, 70
+  and 78 ms after. The single-camera scenes stay within the noise of this machine (spreads up to 18 ms). Golden
+  frames unchanged (`npm run test:e2e`, 44 passed).
+
+Done (slice 3, branch `feat/r-01-render-targets`):
+- `BrioRenderTarget` (color attachments `"srgba8"`, `"rgba8"`, `"rgba16f"`, optional depth) and
+  `RenderPassDescriptor.target`. The `createRenderTarget` of WP-11 became the target's constructor: each backend
+  allocates the GPU side on first use, so a target is not tied to one backend. `release(target)` frees it.
+- `WebGL2Backend` writes linear color into targets and encodes sRGB only for the canvas; a pass never samples its own
+  target; unsupported formats and incomplete framebuffers are reported once and skip the pass. `Canvas2DBackend` and
+  legacy backends skip target passes.
+- `RenderBackend.finish()` is the documented GPU wait (the bullet above); the benchmark site uses it.
+- Tests: unit tests on the fake context and a browser test that draws into a target and samples it on a wall (exact
+  red and mid-gray, so a double sRGB encoding fails it). F-03 against `develop` (interleaved, `--runs 3 --frames
+  200`): `meshes-4k-static` 37.1 and 37.3 ms before, 37.2 and 39.1 ms after; `meshes-1k-split4` 36.75 and 40.0 ms
+  before, 37.75 and 38.5 ms after, so no change outside the noise.
 
 #### R-02 Mesh and texture v2 `[ ]`
 
@@ -245,6 +316,7 @@ Remaining from the sprint, section S3, plus what this study adds:
 - Built-in materials rewritten on the same hooks, so `material.inject()` works.
 - `light()` hook; custom varyings; custom vertex attributes; `defines`; render state on the material; includes with `<brio/...>`; parameter discovery and annotations; `parameter()` handles; `shader.onCompile`; global parameters; per-object parameters.
 - **New: a clip-space hook** (`void clip(inout vec4 position)`) that runs after projection, and the built-ins `RESOLUTION` (render target size in pixels) and `VIEWPORT`. Needed by vertex snapping (render study section 7).
+- **New: texture access in hooks**: the material texture and its size as built-ins, and texture parameters on `BrioShader`, so a hook can sample with its own filter (three-point filtering, render study section 7).
 - **New: named shader variants.** GLSL and WGSL are separate languages and are never mixed or translated in core (ADR 0001, update of 2026-11-16). Inline: `new BrioShader(name, { glsl: { fragment, vertex }, wgsl: { fragment, vertex } })`; files: a `.wgsl` file next to the `.glsl` one. The existing top-level `fragment` and `vertex` options keep meaning GLSL. The WGSL variant is stored and checked for presence only, until G-04 uses it. Add "Shader Variant" to `GLOSSARY.md`.
 - Parallel compile with `KHR_parallel_shader_compile`, deferred status checks, `game.compileShaders()` warm-up with progress, a visible error material, program reference counting.
 
@@ -278,7 +350,7 @@ P1, L. Depends on R-01. Design: WP-20.
 
 Accept: as in WP-20, and a static scene issues no shadow draw after its first frame.
 
-#### R-08 Instancing and static batches `[ ]`
+#### R-08 Instancing and static batches `[x]` (slice 1: `feat/r-08-instancing`; slice 2: `feat/r-08-instanced-mesh`; slice 3: `feat/r-08-static-batches`; slice 4: `feat/r-08-grid-culling`)
 
 P1, L. Depends on R-01, F-04. Design: WP-14, extended. Decision DL-09. Stones: `rendering`, `objects`, `ecs`.
 
@@ -294,10 +366,80 @@ game.rendering.autoInstancing = true; // default; threshold decided by benchmark
 
 - `drawElementsInstanced` with per-instance matrix and color attributes. Instances are culled in groups: the batch keeps a grid of cells with bounds, and only visible cells upload.
 - Automatic merging in the render list for ordinary objects that share mesh and material. Skinned meshes are excluded.
-- **Static batches** answer DL-09: props placed once (`scene.addStatic(model, transforms)`) live in instance buffers, not in ECS slots, so thousands of them do not consume the 4096 capacity. They cannot move, be parented or receive collision events; state this in the documentation.
+- **Static batches** answer DL-09: props placed once (`new BrioStaticBatch(name, template, placements)`) live in instance buffers, not in ECS slots, so thousands of them do not consume the 4096 capacity. They cannot move, be parented or receive collision events; state this in the documentation.
 - Canvas2D: instances are expanded to single draws.
 
 Engine: the mechanism and the grouping. Developer: deciding what is static. Accept: 10,000 instances of 20 meshes within the draw-call budget of F-03; `renderStats` reports instances and merged draws.
+
+Slices: (1) automatic merging in the WebGL2 render list, color passes and shadow map, `game.rendering.autoInstancing`,
+counters; (2) `BrioInstancedMesh` with per-instance color; (3) static batches (`BrioStaticBatch`) outside the ECS;
+(4) grid culling of instance groups, and the 10,000-instance acceptance scene.
+
+Done (slice 1, branch `feat/r-08-instancing`):
+- The render list groups opaque items of one material by mesh (`RenderItem.meshKey`); runs of three or more items
+  sharing program, material and mesh draw with `drawElementsInstanced` (2,048 per call, mirrored instances in a
+  second call), with an instanced program variant and an instanced shadow depth program.
+- Threshold by benchmark (SwiftShader, groups of k per mesh): pairs neutral, three and more faster, so 3.
+- Browser test: identical pixels with the setting on and off (standard shading, mirrored transforms, a vertex hook,
+  shadows, transparency), 12 draw calls against 126; golden frames unchanged.
+- F-03 (SwiftShader, interleaved, `--runs 3`): `meshes-4k-static` 4,000 draw calls to 2, 36.55 / 39.3 ms to
+  30.6 / 33.25 ms; `meshes-2k-20` 2,000 draw calls to 20, frame time unchanged (rasterization on the CPU dominates).
+
+Done (slice 2, branch `feat/r-08-instanced-mesh`):
+- `BrioInstancedMesh extends BrioObject3D`: `capacity`, `count`, `setMatrixAt()` / `getMatrixAt()` (local to the
+  object), `setColorAt()` / `clearColors()`. It computes world and normal matrices of its instances on the CPU only
+  when an instance, the object matrix or the mesh bounds change, mirrored instances last, and the sphere around all
+  instances for culling (whole set drawn or skipped, shadow-only casting when culled).
+- `SubmittedDraw.instances` carries that data to every backend. WebGL2 keeps a GPU buffer per instanced mesh (and a
+  color buffer at attribute location 10), uploaded when the data version changes, with two vertex arrays (from
+  instance 0 and from the first mirrored instance), freed by a `FinalizationRegistry` when the object is collected.
+  Wireframe, a fragment hook that reads `uWorld`, or the error material draw instance by instance without tints.
+  Canvas2D and the legacy adapter expand instances to single draws.
+- Browser test: 40 tinted boxes (8 mirrored, under a moved and rotated object, casting shadows) as one instanced
+  mesh and as 40 child objects with one material per tint: identical pixels (`maxDiff` 0), 80 instances in at most 6
+  draw calls against 41 objects.
+- Measured (SwiftShader): `meshes-4k-static` and `meshes-4k-instanced` 30.4 and 31 ms at 1280x720 (rasterization
+  dominates); on a 64x64 canvas, where rasterization is small, `renderFrame()` takes 9.2 to 9.7 ms with 4,000 objects
+  (automatic instancing, 2 draws) and 8.4 to 8.5 ms with one instanced mesh (1 draw), and the scene uses 1 entity
+  instead of 4,000.
+
+Done (slice 3, branch `feat/r-08-static-batches`):
+- `BrioStaticBatch extends BrioObject3D`: built from a `BrioObject3D` template tree or a mesh and material, and a list
+  of placements (matrix, or position, Euler rotation or quaternion, scale). The template's drawn nodes are grouped by
+  mesh, material, shadow flags, opacity and depth into one `BrioInstancedMesh` child each (`parts`), instance =
+  placement times the node's matrix relative to the root. One entity per group: 10,000 two-node trees take 3
+  entities instead of 20,000. A class rather than `scene.addStatic()`: it is added like any object, cloned with its
+  parts, and needs no new scene or game API.
+- DL-09 cost per slot, measured from the buffers: 162 bytes in 2D, 306 with 3D transforms, plus 8 per query index
+  (about 1.3 MB for 4096 in 3D), documented on `maxEntities` and in the `ecs` stone.
+- Fixed on the way: `BrioInstancedMesh` kept its last mesh bounds in a `Float32Array`, so bounds that float32 cannot
+  hold (most meshes) never matched and every frame rebuilt and re-uploaded the set. The slice 2 figures above were
+  taken with that bug; `meshes-4k-instanced` now measures 29.6 ms (p95 32.2) against 31 ms.
+- Browser test: 24 copies of a two-node template (rotation, uniform and non-uniform scale, mirrored copies, shadows)
+  as a batch and as 24 clones: identical pixels (`maxDiff` 0), the floor and 2 parts against 49 objects.
+- Measured (SwiftShader): on a 64x64 canvas, 10,000 two-box trees take 28.5 ms per `renderFrame()` as one batch
+  against 40 to 43 ms as 20,000 objects, and are built in about 6 ms against about 70 ms. New scene
+  `props-10k-static-batch`: about 84 ms at 1280x720, bound by CPU rasterization of 240,000 triangles.
+
+Done (slice 4, branch `feat/r-08-grid-culling`):
+- `BrioInstancedMesh` groups its world-space instances by position into grid cells (16 instances per cell, at most
+  256 cells), sorted by cell with front-facing instances first, a sphere per cell and one around the set. The
+  compositor tests the set, then each cell: cells in view are packed into the instance data and drawn and cast;
+  cells out of view that reach the shadow light's box are packed into a second instance data and only cast. Packing
+  and upload happen only when the choice of cells or the instances change; draw calls do not grow with the cells.
+- Fixed on the way: grid centers kept in float32 could round below the box of the centers and drop an instance
+  (found by the slice 2 browser test once its set split into cells); `Math.hypot` in the camera frustum planes and
+  fractional radii passed per cell allocated every frame (now `Math.sqrt`, and spheres passed as a `Float64Array`
+  with an offset); the mirrored vertex array is set up again only when some instance is mirrored.
+- Browser test: a 40 x 40 field larger than the view (tall mirrored boxes casting long shadows from out of view) as
+  one grid-culled set and as 1,600 objects: identical pixels (`maxDiff` 0), 1,472 instances drawn and cast against
+  3,200 without culling. `e2e/heap.spec.ts` adds `instances3d`, a panning camera over one set: no garbage per
+  instance.
+- Accept: `instances-10k-20`, 10,000 instances of 20 meshes as 20 sets under a panning camera, draws in 20 calls
+  (F-03 budget: under 500) and reports `instances` and `instancedDraws` in the result file. On SwiftShader at 64x64
+  a frame takes 42 ms against 119 ms with whole sets (about 2,300 of 10,000 instances drawn), at 1280x720 107 ms
+  against 200 ms. Scenes that see nearly every instance (`meshes-4k-instanced`, `props-10k-static-batch`) are
+  unchanged.
 
 #### R-09 Level of detail `[ ]`
 
@@ -346,6 +488,16 @@ and a new limit, `maxDecodedBytes` (512 MiB), caps the bytes a handler adds per 
 name; before, such a model failed later with an unrelated error or loaded broken geometry. `load()` awaits asynchronous handlers (decoders loaded with
 `import()` or WebAssembly) and `parse()` rejects them, since it is synchronous.
 
+Done (slice 2, branch `feat/r-11-meshopt`): `@brio-js/core/meshopt` exports `registerMeshoptDecoder()`, which
+registers one synchronous handler for `EXT_meshopt_compression` and `KHR_meshopt_compression`. The decoder is a
+TypeScript port of meshoptimizer 1.3 (MIT, notice recorded): vertex codec v0 and v1, index codecs, and the four
+filters (`COLOR` only under the KHR name). It was chosen over the npm package's WebAssembly decoder so the plugin
+works in `parse()`, needs no `wasm` MIME type or worker, and stays small (8.7 KB minified, 3.6 KB gzipped). The
+`meshoptimizer` package is a devDependency: tests round-trip its encoder output, compare the filters with its
+decoder, and re-encode the KayKit models of the showcase; an e2e test renders a compressed tree pixel-identical to
+the original (and within tolerance with 8-bit octahedral normals). A test walks the imports of `src/index.ts` to
+check that the core never reaches the plugin.
+
 #### R-12 Lights at scale `[ ]`
 
 P1, M. Depends on R-01, F-04. Design: WP-16 remainder. Stones: `objects`, `rendering`, `ecs`.
@@ -362,7 +514,7 @@ Accept: 64 lights in a scene with no new program; a test that an object lit by n
 P1, S. Depends on R-04, R-06, Q-01. Tier: opt-in module plus recipe. Design: render study section 7.
 
 - `shading: "vertex"`: lights evaluated per vertex.
-- `<brio/retro>` include: `brio_snap(position, gridSize)` for the clip hook and `brio_affine` helpers for texture coordinates.
+- `<brio/retro>` include: `brio_snap(position, gridSize)` for the clip hook, `brio_affine` helpers for texture coordinates and `brio_threePoint` texture filtering (uses the texture access of R-04).
 - Effects `BrioDither` (ordered pattern, color depth) and `BrioPixelate`.
 - `examples/3d-retro-room`: original low-polygon content, readable code.
 
@@ -485,7 +637,7 @@ Accept: a jointed 2D character plays a blended clip with one draw call.
 
 The letter T (two-dimensional) is used because `D-nn` already names the defects of the earlier study.
 
-#### T-01 GPU 2D renderer `[ ]`
+#### T-01 GPU 2D renderer `[~]` (slice 1: `feat/t-01-sprite-batcher`)
 
 P1, L. Depends on R-01, F-04. Design: WP-35 and the `canvas` domain of WP-23. Stones: `rendering`, `objects`.
 
@@ -494,6 +646,31 @@ P1, L. Depends on R-01, F-04. Design: WP-35 and the `canvas` domain of WP-23. St
 - One GPU frame in which 2D layers and 3D passes follow the layer order (T-07 uses this).
 
 Accept: as in WP-35.
+
+Slices: (1) instanced sprite batcher on WebGL2 for `"dynamic"` and `"ui"` layers, `renderer2D`, runs that end
+before anything drawn on the 2D canvas; (2) `"static"` layers into render targets, tile maps and text through the
+batcher, several textures per batch; (3) `canvas` shader domain and `BrioObject2D.material`; (4) one GPU frame with 2D
+and 3D in layer order, and the direct-presentation decision of WP-35, by measurement.
+
+Done (slice 1, branch `feat/t-01-sprite-batcher`):
+- `WebGL2SpriteBatcher` (instanced quads, 16,384 per buffer, one draw per image run) behind
+  `RenderBackend.beginSprites()` / `drawSprite()` / `endSprites()` and `capabilities.sprites2D`.
+- `BrioGameConfig.renderer2D`, `"auto"` by default. A `"2d"` game starts a WebGL2 backend for sprites; text, tile
+  maps, static caches and debug overlays stay on the 2D canvas, in layer order.
+- `BrioSpriteRenderer` builds the frame of an object once for both paths (`Transform2DSink`), so the GPU path places
+  sprites exactly where the 2D canvas does.
+- Browser test: the same scene (rotation, flip, skew, scale, opacity, sheet cell, child of a rotated parent, text
+  between sprites) differs on 0.5% of the painted pixels between the two paths; the golden frames of the examples are
+  unchanged with the new default.
+- F-03 (SwiftShader, interleaved, `--runs 3`): `sprites-10k` 64.55 / 55.6 ms against `sprites-10k-canvas2d` 59.45 /
+  55.2 ms; `sprites-50k` 226.85 ms against `sprites-50k-canvas2d` 294.4 ms. SwiftShader rasterizes the GPU path on
+  the CPU and that cost lands in the composite, so these runs cannot show the hardware gain; a CPU profile shows the
+  main-thread work outside rasterization going from about 31 ms to about 5 ms at 10,000 sprites. A hardware run
+  (`--gpu` or the benchmark site) is still to be recorded.
+- Review follow-up: sprite textures with mipmaps, canvases uploaded once per run, textures freed with their image,
+  oversized images and refused sprites drawn on the 2D canvas, at most 16 runs per frame (`spriteRuns2D`), composite
+  limited to the sprites' bounding box, a run left open by an exception dropped, `end()` turns the path off; the
+  browser test gained a pixel ratio 2, two-camera, parallax and ui variant.
 
 #### T-02 2D visual set, fonts, tile map remainder `[ ]`
 
@@ -504,6 +681,13 @@ P1, M. Depends on T-01. Design: WP-36, WP-37 and WP-38 remainders.
 - Tile maps: flipped and rotated tiles, animated tiles, several tilesets.
 
 Accept: goldens on GPU and Canvas2D.
+
+Recorded on 2026-12-18 from the benchmark site review, scope to confirm before this package starts (rows added to section 3.3 of the study):
+
+- Affine and perspective layers through a `canvas` fragment shader (floors and maps seen at an angle, rotating and zooming backgrounds).
+- Per-scanline parameter tables readable in `canvas` shaders (raster effects).
+- Palette-indexed sprites with palette swaps and color cycling.
+- Sprite scaling with nearest sampling that matches Canvas2D `"pixelated"` on the GPU path (T-01).
 
 #### T-03 Particles `[ ]`
 
@@ -1117,7 +1301,7 @@ Done: `inject()` on `game.input` and on each controller, `record()`, `stopRecord
 
 Decision DL-11 is Confirmed (2026-12-15): XR is the separate package `@brio-js/xr`. Only the study runs until its phase 3 report sets the core hooks.
 
-#### V-00 XR study `[ ]`
+#### V-00 XR study `[~]`
 
 P2, M. No dependencies; needs a headset (the maintainer's Meta Quest 3S). Plan: [`XR_STUDY_PLAN.md`](./XR_STUDY_PLAN.md).
 
@@ -1125,6 +1309,15 @@ P2, M. No dependencies; needs a headset (the maintainer's Meta Quest 3S). Plan: 
 - Then the remaining phases, as the packages they depend on exist.
 
 Accept: `docs/architecture/XR_STUDY.md` with measured capabilities and budgets of the device, ADR 0009 proposed, and track V filled with packages that replace the draft of the study plan, section 6.
+
+Progress (2026-12-16, on the maintainer's request to build the module before the device phases): phase 3 and phase 9 were done against an emulated WebXR runtime, not on the Quest 3S. Since 2026-12-18 the capability probe of phase 1 has first results on the device (`/xr-check/`, XR study plan, phase 1): frame rates, `OVR_multiview2`, and frame times of the engine at three loads. Phase 0 is written up in `CONTRIBUTING.md` ("Running on a headset"); phase 2 (the raw WebGL2 budget spike) is still open.
+
+- Core hooks, general-purpose and proposed for maintainer review as the phase 3 output: `game.frameDriver` (`BrioFrameDriver`), `BrioCamera3D.views` with `useView()` and `eyePosition` (`BrioCameraView`), and `WebGL2Backend.setPresentationTarget()` with the `context` getter (`WebGL2PresentationTarget`). Contracts are in the game, cameras and rendering stones.
+- `packages/xr` (`@brio-js/xr`, `private: true`, peer `@brio-js/core`): `BrioXR` with `enterVR()` / `exit()`, reference-space fallback, `origin` / `worldScale` rig, `head` pose and session events. Stone: `packages/xr/.stone.xr.md`.
+- Tests: unit tests with a fake session (`packages/xr/tests`), the core hooks (`tests/game/XRHooks.test.ts`) and `e2e/xr.spec.ts`, which installs a small hand-written WebXR emulation (`e2e/tools/fakeXR.ts`, no dependency) and checks the stereo image: eye disparity, head rotation, origin movement and exit back to the page.
+- R-01 review notes: each view is a full compositor pass, so culling, the render list sort and the shadow map run once per eye. Slice 2 should let views of one camera share the shadow map and the culled list (union frustum), and multiview stays a later option.
+- Not done: controllers and hands (phase 4), interface in the world, audio listener from the head pose (S-04 hook exists in the plan), mixed reality and WebGPU.
+- Publishing (2026-12-21, on the maintainer's request): `packages/xr` is no longer private and is set up for a first beta, `0.1.0-beta.0` on the npm dist-tag `next`, with its own `CHANGELOG.md`, license and metadata. The `xr` job of `release.yml` publishes it after core, with the tag `xr-v<version>`, and only once a released core satisfies its peer range (`>=0.4.0 <0.5.0`), so core 0.4.0 goes first. `scripts/check-release-version.mjs` accepts a merge into `main` that releases core, XR or both. `enterVR()` fails with one message naming both packages when the installed core lacks the hooks. The package has no dependencies, so it keeps the root lockfile and CI instead of the separate ones DL-07 describes for `packages/mcp`. For the merge that releases core 0.4.0 the manifest is held `"private": true` (maintainer's choice on 2026-12-21: core first, in its own merge); the beta ships with the next merge into `main` that removes the flag and cuts `packages/xr/CHANGELOG.md`.
 
 ## 6. Stones and glossary
 

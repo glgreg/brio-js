@@ -13,6 +13,7 @@ Live: <https://playground.briojs.gregorium.com> (Vercel project `brio-js-preview
 | Player | `play.html`, `src/play.ts` | Runs `public/games/<id>/` in an iframe with controls, features and credits |
 | Playground | `playground.html`, `src/playground.ts`, `src/ide/` | Monaco editor, file tree, drag and drop assets, sandbox, console, zip export/import |
 | Credits | `credits.html`, `src/credits.ts` | Every third-party asset, its author and license |
+| VR check | `public/xr-check/` | Not linked: tries `@brio-js/xr` on a headset (Enter VR, thumbstick locomotion) with 6 to 1500 boxes, shadows, resolution scale and frame rate, then reports the device, the session (with the layer's framebuffer size and foveation) and the frame times as JSON to copy, listing every gap over 50 ms with the engine step, the browser's long tasks and the heap around it (`xrCheck.stall(ms)` in the console forces one) |
 
 ## Demo games
 
@@ -49,7 +50,8 @@ Smoke tests (Playwright from the repository root, Chromium with SwiftShader): `b
 the landing page in both languages, the player, and a playground run with error reporting.
 
 `scripts/build-engine.mjs` bundles the engine of this repository (so the site always shows the current commit) and
-writes its type declarations for the editor. `scripts/build-manifests.mjs` writes the `project.json` file lists the
+`@brio-js/xr` (`public/engine/brio-xr.js`, importing the engine through the page's import map), and writes the
+engine's type declarations for the editor. `scripts/build-manifests.mjs` writes the `project.json` file lists the
 playground uses to copy a game or template. `scripts/capture-posters.mjs` renders the gallery posters from each game's
 attract mode with the repository's Playwright (run the dev server first).
 

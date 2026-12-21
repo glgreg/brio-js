@@ -1,6 +1,6 @@
 {
     "name": "@brio-js/core",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "description": "Zero-dependency 2D and 3D web game engine in TypeScript: an approachable object-oriented API over a data-oriented ECS core, with WebGL2 rendering, Canvas2D fallback, Web Audio, scenes, and binary save states.",
     "keywords": [
         "game-engine",
@@ -20,13 +20,13 @@
         "zero-dependency",
         "education"
     ],
-    "homepage": "https://github.com/glgreg/brio-js#readme",
+    "homepage": "https://github.com/brio-js/brio-js#readme",
     "bugs": {
-        "url": "https://github.com/glgreg/brio-js/issues"
+        "url": "https://github.com/brio-js/brio-js/issues"
     },
     "repository": {
         "type": "git",
-        "url": "git+https://github.com/glgreg/brio-js.git"
+        "url": "git+https://github.com/brio-js/brio-js.git"
     },
     "license": "MIT",
     "author": {
@@ -43,6 +43,11 @@
             "types": "./dist/index.d.ts",
             "import": "./dist/index.js",
             "default": "./dist/index.js"
+        },
+        "./meshopt": {
+            "types": "./dist/assets/plugins/meshopt.d.ts",
+            "import": "./dist/assets/plugins/meshopt.js",
+            "default": "./dist/assets/plugins/meshopt.js"
         },
         "./package.json": "./package.json"
     },
@@ -61,7 +66,8 @@
         "access": "public"
     },
     "scripts": {
-        "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc && ts-add-js-extension --dir=dist",
+        "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc && ts-add-js-extension --dir=dist && npm run build:xr",
+        "build:xr": "node -e \"require('fs').rmSync('packages/xr/dist',{recursive:true,force:true})\" && tsc -p packages/xr && ts-add-js-extension --dir=packages/xr/dist",
         "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json && node scripts/check-type-escapes.mjs",
         "test": "vitest run",
         "test:watch": "vitest",
@@ -78,6 +84,7 @@
         "@types/jsdom": "^30.0.0",
         "esbuild": "0.28.2",
         "jsdom": "^30.1.3",
+        "meshoptimizer": "1.3.0",
         "prettier": "^3.5.3",
         "ts-add-js-extension": "^1.6.6",
         "typedoc": "^0.28.17",

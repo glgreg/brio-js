@@ -7,6 +7,7 @@ import { BrioMaterial } from "../assets/BrioMaterial";
 import { BrioTileMap } from "../assets/BrioTileMap";
 import { BrioObject2D, BrioObject2DState } from "../objects/BrioObject2D";
 import { BrioObject3D, BrioObject3DState } from "../objects/BrioObject3D";
+import { BrioInstancedMesh } from "../objects/BrioInstancedMesh";
 import { BrioLight } from "../objects/BrioLight";
 import { BrioKeyboard } from "../input/BrioKeyboard";
 import { BrioMouse } from "../input/BrioMouse";
@@ -75,6 +76,9 @@ import { BrioPhysics, type BrioPickHit, type BrioPickOptions } from "../physics/
  */
 export type BrioGameDimension = "2d" | "3d" | "hybrid";
 
+/** `BrioGameConfig.renderer2D` when the config leaves it out. */
+const DEFAULT_RENDERER_2D: "auto" | "gpu" | "canvas2d" = "auto";
+
 /**
  * Full configuration object for initializing a `BrioGame` instance.
  */
@@ -87,7 +91,13 @@ export interface BrioGameConfig {
     container: HTMLElement;
     /** Spatial dimension preset (`"2d"`, `"3d"`, or `"hybrid"`). Defaults to `"2d"`. */
     dimension?: BrioGameDimension;
-    /** Maximum ECS entity capacity. Defaults to `4096`. */
+    /**
+     * Maximum ECS entity capacity: every object, and every part of an object tree, takes one entity while it is in the
+     * game. Defaults to `4096`. The buffers are allocated up front, about 162 bytes per entity in a `"2d"` game and 306
+     * bytes with 3D transforms (`"3d"`, `"hybrid"`), plus 8 bytes per entity for each query index: 4096 entities take
+     * about 0.7 MB or 1.3 MB. Many copies of a prop that never moves need no entity each: draw them with a
+     * `BrioInstancedMesh` or a `BrioStaticBatch`.
+     */
     maxEntities?: number;
     /**
      * Upper bound in seconds for the `deltaTime` passed to `update()` (defaults to `0.1`; `0` disables clamping).
@@ -101,6 +111,18 @@ export interface BrioGameConfig {
      * initializes, 3D passes stay disabled.
      */
     renderBackend?: RenderBackendType | "auto";
+    /**
+     * Who draws 2D sprites (T-01, defaults to `"auto"`):
+     * - `"auto"`: the GPU 2D renderer when WebGL2 is available, otherwise the 2D canvas.
+     * - `"gpu"`: the GPU 2D renderer; when WebGL2 is unavailable sprites stay on the 2D canvas and a warning is logged.
+     * - `"canvas2d"`: the 2D canvas (`drawImage()` per sprite).
+     *
+     * The GPU renderer draws the sprites of `"dynamic"` and `"ui"` layers in instanced batches and blends them over
+     * the 2D canvas, so the image matches the 2D canvas within filtering differences. Text, tile maps, `"static"`
+     * layer caches and debug overlays still draw on the 2D canvas, in layer order. In a `"3d"` or `"hybrid"` game
+     * it shares the WebGL2 backend of the 3D passes.
+     */
+    renderer2D?: "auto" | "gpu" | "canvas2d";
     /**
      * Fixed simulation step in seconds for `fixedUpdate()` callbacks (e.g. `1 / 60`). Defaults to `1 / 60` once a
      * `fixedUpdate()` callback is registered; `0` disables fixed stepping.
@@ -239,13 +261,24 @@ interface GameStateCapture {
 }
 
 /**
- * Canvas 2D image interpolation settings exposed via `game.rendering`.
+ * Rendering settings exposed via `game.rendering`: 2D image interpolation, and 3D draw merging.
  */
 export interface CanvasRendering {
     /** Interpolation mode (`"smooth"` for bilinear/bicubic filtering, `"pixelated"` for nearest-neighbor pixel art). */
     mode: "smooth" | "pixelated";
     /** Browser smoothing quality level when `mode === "smooth"`. */
     smoothness: ImageSmoothingQuality;
+    /**
+     * Whether the GPU backend draws consecutive opaque 3D objects that share mesh and material with one instanced
+     * call (R-08); on unless `false`. The image is the same either way: turn it off to measure the difference.
+     * `renderStats.instances3D` and `instancedDraws3D` report what it merged.
+     *
+     * @example
+     * ```ts
+     * game.rendering.autoInstancing = false;
+     * ```
+     */
+    autoInstancing?: boolean;
 }
 
 /**
@@ -379,6 +412,26 @@ function stopAudio(audio: BrioAudio): void {
 
 // #endregion --> TYPES-INTERFACES
 
+/**
+ * Scheduler of the frame loop (`game.frameDriver`): asks for one call of `callback` at the next frame, like
+ * `requestAnimationFrame`, and cancels such a request.
+ */
+export interface BrioFrameDriver {
+    /**
+     * Schedules `callback` for the next frame.
+     *
+     * @param callback Receives the frame time in milliseconds, on the clock of `performance.now()`
+     * @returns Handle for `cancelFrame()`
+     */
+    requestFrame(callback: (time: number) => void): number;
+    /**
+     * Cancels a request made with `requestFrame()`.
+     *
+     * @param handle Value returned by `requestFrame()`
+     */
+    cancelFrame(handle: number): void;
+}
+
 /** Options of `game.captureFrame()`. */
 export interface BrioCaptureOptions {
     /** Image MIME type (`"image/png"` by default; `"image/jpeg"` and `"image/webp"` where the browser encodes them). */
@@ -436,7 +489,7 @@ export class BrioGame {
     /** Spatial dimension preset (`"2d"`, `"3d"`, or `"hybrid"`). */
     #dimension: BrioGameDimension = "2d";
     /** Canvas image interpolation settings (`mode` and `smoothness`). */
-    #rendering: CanvasRendering = { mode: "smooth", smoothness: "medium" };
+    #rendering: CanvasRendering = { mode: "smooth", smoothness: "medium", autoInstancing: true };
     /** Global scale multiplier applied to all rendered objects. */
     #scale: number = 1;
     /** Requested pixel ratio (`"auto"` follows `devicePixelRatio`). */
@@ -465,8 +518,8 @@ export class BrioGame {
     #renderer: BrioSpriteRenderer;
     #compositor: BrioCompositor;
     /**
-     * 3D backend initialized by `BrioRenderer.initBackend()` through the backend cascade (only for `"3d"` and
-     * `"hybrid"` games; disposed by `end()`).
+     * Backend initialized by `BrioRenderer.initBackend()`: through the cascade for `"3d"` and `"hybrid"` games, and
+     * WebGL2 for the GPU 2D renderer of a `"2d"` game (`renderer2D`); disposed by `end()`.
      */
     #backend3D?: RenderBackend;
     /** Incremented by `end()`, so a backend that finishes initializing after the game ended is disposed. */
@@ -519,6 +572,10 @@ export class BrioGame {
     #deltaTimePreviousTime: number = 0;
     #updateIsRunning: boolean = false;
     #updateLoopLogic?: (currentTime: number) => void;
+    /** Scheduler of the frame loop set with `frameDriver` (`requestAnimationFrame` of the window while unset). */
+    #frameDriver: BrioFrameDriver | undefined;
+    /** Scheduler that issued `#updateFrameId`, so the request is cancelled where it was made. */
+    #frameIssuer: BrioFrameDriver | undefined;
     #gameLastFPS: number = 0;
     #maxDeltaTime: number = 0.1;
     /** Per-frame callback registered by `update()`, also used by `step()`. */
@@ -649,6 +706,7 @@ export class BrioGame {
         let container: HTMLElement | undefined;
         let maxEntities = 4096;
         let preferredBackend: RenderBackendType | "auto" = "auto";
+        let renderer2D: "auto" | "gpu" | "canvas2d" = DEFAULT_RENDERER_2D;
 
         if (typeof widthOrConfig === "object" && widthOrConfig !== null) {
             rawWidth = widthOrConfig.width;
@@ -658,6 +716,7 @@ export class BrioGame {
             maxEntities = widthOrConfig.maxEntities ?? 4096;
             this.#ctxSettings = widthOrConfig.contextSettings ?? {};
             preferredBackend = widthOrConfig.renderBackend ?? "auto";
+            renderer2D = widthOrConfig.renderer2D ?? DEFAULT_RENDERER_2D;
             this.maxDeltaTime = widthOrConfig.maxDeltaTime ?? 0.1;
             this.fixedTimestep = widthOrConfig.fixedTimestep ?? 0;
             this.#maxFixedSteps = Math.max(1, Math.floor(widthOrConfig.maxFixedSteps ?? 5));
@@ -775,6 +834,7 @@ export class BrioGame {
                         this.#assets.meshes,
                         this.#assets.materials,
                     );
+                    if (renderer2D !== "canvas2d") this.#configureGpu2D(backend, renderer2D);
                     this.#console.out("info", `3D backend '${backend.backendType}' ready.`);
                 } else {
                     this.#console.out(
@@ -783,6 +843,35 @@ export class BrioGame {
                     );
                 }
             });
+        } else if (renderer2D !== "canvas2d") {
+            const session = this.#session;
+            this.#chainLifecycle(async () => {
+                if (session !== this.#session) return;
+                // Only WebGL2 draws sprites: a fallback of the cascade would add nothing for a 2D game
+                const backend = await BrioRenderer.initBackend(this.#canvas, "webgl2");
+                if (backend && (session !== this.#session || !backend.capabilities?.sprites2D)) {
+                    backend.dispose();
+                    if (session === this.#session) this.#configureGpu2D(undefined, renderer2D);
+                } else if (backend) {
+                    this.#backend3D = backend;
+                    this.#configureGpu2D(backend, renderer2D);
+                } else {
+                    this.#configureGpu2D(undefined, renderer2D);
+                }
+            });
+        }
+    }
+
+    /** Hands `backend` to the compositor for sprites, or reports that sprites stay on the 2D canvas. */
+    #configureGpu2D(backend: RenderBackend | undefined, mode: "auto" | "gpu"): void {
+        this.#compositor.configure2D(backend);
+        if (this.#compositor.gpuSprites) {
+            this.#console.out("info", `2D sprites draw on the GPU ('${backend?.backendType}').`);
+        } else if (mode === "gpu") {
+            this.#console.out(
+                "warn",
+                "renderer2D 'gpu' needs WebGL2, which is unavailable; sprites draw on the 2D canvas.",
+            );
         }
     }
 
@@ -829,7 +918,8 @@ export class BrioGame {
     }
 
     /**
-     * Graphics backend used by the 3D passes (`undefined` for `"2d"` games or before initialization).
+     * Graphics backend used by the 3D passes, and by the GPU 2D renderer (`renderer2D`). `undefined` before
+     * initialization, and for a `"2d"` game that draws its sprites on the 2D canvas.
      *
      * @example
      * ```ts
@@ -1790,10 +1880,10 @@ export class BrioGame {
                 this.#deltaTimePreviousTime = currentTime;
 
                 if (this.#updateLoopLogic) {
-                    this.#updateFrameId = requestAnimationFrame(this.#updateLoopLogic);
+                    this.#updateFrameId = this.#requestFrame(this.#updateLoopLogic);
                 }
             };
-            this.#updateFrameId = requestAnimationFrame(this.#updateLoopLogic);
+            this.#updateFrameId = this.#requestFrame(this.#updateLoopLogic);
         });
 
         return this;
@@ -1817,6 +1907,48 @@ export class BrioGame {
         this.#fixedCallback = callbackFn;
         if (this.#fixedTimestep === 0) this.fixedTimestep = 1 / 60;
         return this;
+    }
+
+    /**
+     * Scheduler of the frame loop: `undefined` (the default) runs one frame per `requestAnimationFrame` of the
+     * window. Another scheduler takes over the running loop at once, for example an XR session, which delivers
+     * frames at the headset's rate (`@brio-js/xr` sets it while a session runs), or a tool that renders without a
+     * window. Frame times keep the clock of `performance.now()`; the first frame after a change has a `deltaTime` of
+     * `0`.
+     *
+     * @example
+     * ```ts
+     * game.frameDriver = {
+     *     requestFrame: (callback) => session.requestAnimationFrame((time) => callback(time)),
+     *     cancelFrame: (handle) => session.cancelAnimationFrame(handle),
+     * };
+     * ```
+     */
+    public get frameDriver(): BrioFrameDriver | undefined {
+        return this.#frameDriver;
+    }
+    public set frameDriver(driver: BrioFrameDriver | undefined) {
+        if (driver === this.#frameDriver) return;
+        const loop = this.#updateIsRunning ? this.#updateLoopLogic : undefined;
+        if (loop) this.#cancelFrame();
+        this.#frameDriver = driver;
+        this.#deltaTimePreviousTime = 0;
+        if (loop) this.#updateFrameId = this.#requestFrame(loop);
+    }
+
+    /** Asks the current scheduler for the next frame and remembers which one was asked. */
+    #requestFrame(callback: (time: number) => void): number {
+        const driver = this.#frameDriver;
+        this.#frameIssuer = driver;
+        return driver ? driver.requestFrame(callback) : requestAnimationFrame(callback);
+    }
+
+    /** Cancels the pending frame with the scheduler that issued it. */
+    #cancelFrame(): void {
+        const issuer = this.#frameIssuer;
+        if (issuer) issuer.cancelFrame(this.#updateFrameId);
+        else cancelAnimationFrame(this.#updateFrameId);
+        this.#frameIssuer = undefined;
     }
 
     /**
@@ -1886,7 +2018,7 @@ export class BrioGame {
         this.#currentState = GameState.ERROR;
         this.#updateIsRunning = false;
         this.#lifecycleError = error;
-        cancelAnimationFrame(this.#updateFrameId);
+        this.#cancelFrame();
         // Always visible, even with game.debugging.console disabled: this is the student's only clue
         BrioConsole.report(
             "error",
@@ -2296,6 +2428,8 @@ export class BrioGame {
         sources.length = 0;
         sources.push(this.#source);
         if (this.#activeScene) sources.push(this.#activeScene.compositorSource);
+        const backend = this.#backend3D;
+        if (backend) backend.autoInstancing = this.#rendering.autoInstancing !== false;
 
         this.#compositor.renderFrame(
             this.ctx,
@@ -2434,6 +2568,12 @@ export class BrioGame {
 
     /** Recycles the ECS slot of `object` (if still owned) and detaches its transform from the slot. */
     #releaseFromECS(object: BrioObject2D | BrioObject3D): void {
+        // The GPU copy of an instanced mesh goes with it, instead of waiting for garbage collection
+        if (object instanceof BrioInstancedMesh) {
+            this.#backend3D?.release?.(object.instanceData);
+            const shadow = object.shadowInstanceData;
+            if (shadow) this.#backend3D?.release?.(shadow);
+        }
         if (this.#ecsWorld.isAlive(object.entityId, object.entityGeneration)) {
             this.#ecsWorld.destroyEntity(object.entityId);
         }
@@ -2765,7 +2905,9 @@ export class BrioGame {
     #unloadMesh(mesh: BrioMesh): boolean {
         if (this.#assets.meshes.get(mesh.name) !== mesh) return false;
         this.#assets.meshes.delete(mesh.name);
-        this.#backend3D?.releaseMesh?.(mesh);
+        const backend = this.#backend3D;
+        if (backend?.release) backend.release(mesh);
+        else backend?.releaseMesh?.(mesh);
         return true;
     }
 
@@ -2784,7 +2926,9 @@ export class BrioGame {
         for (const material of this.#assets.materials.values()) {
             if (material.texture === texture) return;
         }
-        this.#backend3D?.releaseTexture?.(texture);
+        const backend = this.#backend3D;
+        if (backend?.release) backend.release(texture);
+        else backend?.releaseTexture?.(texture);
         texture.dispose();
     }
 
@@ -3377,7 +3521,7 @@ export class BrioGame {
             this.#currentState = GameState.UNSET;
             this.#updateIsRunning = false;
             this.#deltaTimePreviousTime = 0;
-            cancelAnimationFrame(this.#updateFrameId);
+            this.#cancelFrame();
             this.#audioSuspended = true;
             BrioAudioMixer.suspend().catch(() => {});
             // Without frames, interface messages are handled at the end of each task, so a pause menu works
@@ -3406,7 +3550,7 @@ export class BrioGame {
             this.#updateIsRunning = true;
             this.#deltaTimePreviousTime = 0;
             if (this.#updateLoopLogic) {
-                this.#updateFrameId = requestAnimationFrame(this.#updateLoopLogic);
+                this.#updateFrameId = this.#requestFrame(this.#updateLoopLogic);
             }
             this.#releaseAudio();
             this.#ui.idle = false;
@@ -3472,6 +3616,8 @@ export class BrioGame {
             this.#backend3D = undefined;
             this.#compositor.configure3D(undefined, this.#assets.meshes, this.#assets.materials);
         }
+        // The GPU 2D renderer drew through that backend: sprites draw on the 2D canvas until the next start()
+        this.#compositor.configure2D(undefined);
 
         // Clearing asset and state registries
         this.#assets.audios.clear();

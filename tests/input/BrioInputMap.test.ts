@@ -123,6 +123,71 @@ describe("BrioInputMap: frame edges", () => {
         expect(input.isUp("jump")).toBe(false);
     });
 
+    it("reports a release and a new press between two frames as a new press", () => {
+        const { keyboard, input } = setupKeyboard();
+        input.bind("next", " ", "Enter");
+        // The press is read while the key is still down, so the frame closes with the action held
+        keyDown(" ");
+        expect(input.isPressed("next")).toBe(true);
+        endFrame(input, keyboard);
+
+        // Released and pressed again before the next frame: the key went up, so this is a second press
+        keyUp(" ");
+        keyDown(" ");
+        keyUp(" ");
+        expect(input.isPressed("next")).toBe(true);
+        expect(input.isUp("next")).toBe(true);
+        endFrame(input, keyboard);
+        expect(input.isPressed("next")).toBe(false);
+        expect(input.isUp("next")).toBe(false);
+
+        // Same, ending held: pressed and released this frame, then held on the next
+        keyDown(" ");
+        endFrame(input, keyboard);
+        keyUp(" ");
+        keyDown(" ");
+        expect(input.isDown("next")).toBe(true);
+        expect(input.isPressed("next")).toBe(true);
+        expect(input.isUp("next")).toBe(true);
+        endFrame(input, keyboard);
+        expect(input.isPressed("next")).toBe(false);
+        expect(input.isUp("next")).toBe(false);
+        keyUp(" ");
+        endFrame(input, keyboard);
+    });
+
+    it("does not count a re-pressed key as a new press while another binding stays held", () => {
+        const { keyboard, input } = setupKeyboard();
+        input.bind("next", " ", "Enter");
+        keyDown(" ");
+        keyDown("Enter");
+        endFrame(input, keyboard);
+        keyUp(" ");
+        keyDown(" ");
+        expect(input.isPressed("next")).toBe(false);
+        expect(input.isUp("next")).toBe(false);
+        endFrame(input, keyboard);
+        // Once every held binding went up, re-pressing one is a new press
+        keyUp("Enter");
+        keyUp(" ");
+        keyDown(" ");
+        expect(input.isPressed("next")).toBe(true);
+        endFrame(input, keyboard);
+        keyUp(" ");
+        endFrame(input, keyboard);
+    });
+
+    it("does not fabricate a press when an input pressed this frame gets bound", () => {
+        const { keyboard, input } = setupKeyboard();
+        keyDown("x");
+        input.bind("dash", "x");
+        expect(input.isPressed("dash")).toBe(false);
+        endFrame(input, keyboard);
+        expect(input.isPressed("dash")).toBe(false);
+        keyUp("x");
+        endFrame(input, keyboard);
+    });
+
     it("aggregates several bindings: a second key while held is not a new press", () => {
         const { keyboard, input } = setupKeyboard();
         input.bind("left", "ArrowLeft", "a");

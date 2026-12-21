@@ -1,5 +1,6 @@
 import { PlatformAdapter } from "../tools/PlatformAdapter";
-import { RenderBackend, RenderBackendType } from "./contracts/RenderBackend";
+import { LegacyRenderBackend, RenderBackend, RenderBackendType } from "./contracts/RenderBackend";
+import { adaptRenderBackend } from "./LegacyBackendAdapter";
 
 /**
  * Multi-backend graphics selector and factory (`BrioRenderer`).
@@ -130,7 +131,7 @@ export class BrioRenderer {
         const type = this.selectBestBackendType(preferred);
         const factory = this.#factories.get(type);
         if (!factory) throw new Error(`BrioRenderer: no backend is registered for '${type}'.`);
-        return factory();
+        return adaptRenderBackend(await factory());
     }
 
     /**
@@ -161,7 +162,7 @@ export class BrioRenderer {
             let error: unknown;
             try {
                 // A factory that cannot load its module (offline chunk, CSP) counts as a failed backend
-                backend = await factory();
+                backend = adaptRenderBackend(await factory());
                 ready = await backend.init(surface);
             } catch (err) {
                 error = err;
@@ -174,8 +175,14 @@ export class BrioRenderer {
     }
 }
 
-/** Creates (or resolves) an uninitialized `RenderBackend`; registered through `BrioRenderer.registerBackend()`. */
-export type RenderBackendFactory = () => RenderBackend | Promise<RenderBackend>;
+/**
+ * Creates (or resolves) an uninitialized `RenderBackend`; registered through `BrioRenderer.registerBackend()`. A
+ * `LegacyRenderBackend` (first render contract) is accepted and wrapped so it runs under render contract v2.
+ */
+export type RenderBackendFactory = () =>
+    | RenderBackend
+    | LegacyRenderBackend
+    | Promise<RenderBackend | LegacyRenderBackend>;
 
 /** Loads the WebGL2 backend module on demand (code-split by bundlers). */
 async function loadWebGL2Backend(): Promise<RenderBackend> {

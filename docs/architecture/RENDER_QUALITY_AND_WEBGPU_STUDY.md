@@ -203,6 +203,7 @@ The stylized class of the lifecycle study (section 3.1) needs little new machine
 | Color depth reduction and ordered dithering | Quantizes the final color with a threshold pattern | The `screen` domain and an effect slot after tone mapping | R-06, R-13 |
 | Short draw distance with fog | Hides the far plane | Exists (`BrioCamera3D.fog`); add distance culling | R-10 |
 | Vertex colors | Colors stored per vertex, often instead of lights | `COLOR_0` on `BrioMesh` and in the loader | R-02 |
+| Three-point texture filtering | Blends three texels instead of four, the bilinear variant of some fifth-generation hardware | Texture sampling inside a hook: the `surface()` hook receives `baseColor` already sampled, so it needs the material texture and its size as built-ins, or texture parameters | R-04, R-13 |
 
 Delivery tier: a shader include (`<brio/retro>`), two ready effects (`BrioDither`, `BrioPixelate`) and one example. No global "retro mode": the developer combines the pieces, which is what makes each game look like itself.
 

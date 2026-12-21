@@ -3,6 +3,7 @@ import { BrioGame, LoadProgress } from "../../src/game/BrioGame";
 import { BrioObject2D } from "../../src/objects/BrioObject2D";
 import { BrioObject3D } from "../../src/objects/BrioObject3D";
 import { BrioText } from "../../src/objects/BrioText";
+import { BrioLight } from "../../src/objects/BrioLight";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioMaterial } from "../../src/assets/BrioMaterial";
 import { BrioTileMap } from "../../src/assets/BrioTileMap";
@@ -11,6 +12,7 @@ import { BrioCamera3D } from "../../src/cameras/BrioCamera3D";
 import { BrioCollision } from "../../src/math/BrioCollision";
 import { BrioRenderer } from "../../src/rendering/BrioRenderer";
 import { RenderBackend } from "../../src/rendering/contracts/RenderBackend";
+import type { Mat4 } from "../../src/math/index";
 import { createRecordingContext } from "../helpers/recordingContext";
 import { fake, must } from "../helpers/fake";
 import { stubCanvasContext } from "../helpers/canvas";
@@ -314,12 +316,126 @@ describe("3D frustum culling", () => {
         expect(game.renderStats.objects3DCulled).toBe(1);
         expect(backend.renderMesh3D).toHaveBeenCalledTimes(1);
     });
+
+    it("bounds sheared objects (a non-uniformly scaled parent over a rotated child) without culling their edge", async () => {
+        const backend = fakeBackend();
+        vi.spyOn(BrioRenderer, "initBackend").mockResolvedValue(backend);
+        const game = new BrioGame({
+            width: 100,
+            height: 100,
+            container: container(),
+            dimension: "3d",
+        });
+        const fov = Math.PI / 9;
+        // Right edge of the view at the depth of the objects (10 in front of the camera)
+        const edge = 10 * Math.tan(fov / 2);
+        let parent: BrioObject3D | undefined;
+        let child: BrioObject3D | undefined;
+        // 24 segments put a vertex on the direction the stretch carries furthest along -x
+        game.preload(() => [BrioMesh.createSphere("mesh_ball", 1, 24)]).load(() => {
+            const camera = new BrioCamera3D("cam", {
+                position: { x: 0, y: 0, z: 10 },
+                fov,
+                aspect: 1,
+            });
+            // A group without a mesh: only the child is drawn
+            parent = new BrioObject3D("parent");
+            parent.transform.scale.x = 2;
+            child = new BrioObject3D("child", "mesh_ball");
+            child.transform.rotation.z = Math.PI / 4;
+            parent.addChild(child);
+            // The sphere reaches 2 to the left of its center: only that edge is inside the view, 0.2 deep
+            parent.transform.position.x = edge + 1.8;
+            return [camera, parent];
+        });
+        await game.ready();
+        game.renderFrame();
+        // Each column of the world matrix is only about 1.58 long, which would cull the child
+        expect(game.renderStats.objects3DDrawn).toBe(1);
+        expect(game.renderStats.objects3DCulled).toBe(0);
+        expect(backend.renderMesh3D).toHaveBeenCalledTimes(1);
+
+        // Entirely past the edge, the sheared child is still culled
+        must(parent).transform.position.x = edge + 3;
+        game.renderFrame();
+        expect(game.renderStats.objects3DDrawn).toBe(0);
+        expect(game.renderStats.objects3DCulled).toBe(1);
+
+        // Rotation and scale alone keep the tight bound (2): this one is 2.3 past the edge, so it is culled
+        must(child).transform.rotation.z = 0;
+        must(parent).transform.position.x = edge + 2.3;
+        game.renderFrame();
+        expect(game.renderStats.objects3DCulled).toBe(1);
+    });
+
+    it("keeps culled casters inside the shadow light's box in the shadow map", async () => {
+        const renderShadowCaster3D =
+            vi.fn<(mesh: BrioMesh, material: BrioMaterial, worldMatrix: Mat4) => void>();
+        const backend = fake<RenderBackend>({
+            backendType: "webgl2",
+            init: vi.fn(async () => true),
+            beginFrame: vi.fn(),
+            setLights: vi.fn(),
+            setPassParameters: vi.fn(),
+            renderMesh3D: vi.fn(),
+            renderShadowCaster3D,
+            endFrame: vi.fn(),
+            dispose: vi.fn(),
+        });
+        vi.spyOn(BrioRenderer, "initBackend").mockResolvedValue(backend);
+        const game = new BrioGame({
+            width: 100,
+            height: 100,
+            container: container(),
+            dimension: "3d",
+        });
+        game.preload(() => [BrioMesh.createBox("mesh_box")]).load(() => {
+            const sun = new BrioLight("sun", "directional", {
+                direction: { x: -1, y: -2, z: -1 },
+                castShadow: true,
+                shadow: { size: 15, distance: 60 },
+            });
+            const camera = new BrioCamera3D("cam", { position: { x: 0, y: 0, z: 10 } });
+            const visible = new BrioObject3D("visible", "mesh_box");
+            // Just past the edge of the view: its shadow can still fall inside it
+            const aside = new BrioObject3D("aside", "mesh_box");
+            aside.transform.position.x = 12;
+            const flat = new BrioObject3D("flat", "mesh_box");
+            flat.transform.position.x = -12;
+            flat.castShadow = false;
+            const far = new BrioObject3D("far", "mesh_box");
+            far.transform.position.x = 200;
+            return [sun, camera, visible, aside, flat, far];
+        });
+        await game.ready();
+        game.renderFrame();
+
+        expect(game.renderStats.objects3DDrawn).toBe(1);
+        expect(game.renderStats.objects3DCulled).toBe(3);
+        expect(game.renderStats.objects3DShadowOnly).toBe(1);
+        expect(renderShadowCaster3D).toHaveBeenCalledTimes(1);
+        const world = must(renderShadowCaster3D.mock.calls[0])[2];
+        expect(world[12]).toBe(12);
+
+        // Without a shadow-casting light, nothing is queued for a shadow map
+        must(game.lights.get("sun")).castShadow = false;
+        renderShadowCaster3D.mockClear();
+        game.renderFrame();
+        expect(renderShadowCaster3D).not.toHaveBeenCalled();
+        expect(game.renderStats.objects3DShadowOnly).toBe(0);
+    });
 });
 
 describe("composition order", () => {
     it("draws game-level ui layers above the active scene", async () => {
         const { BrioLayer } = await import("../../src/core/BrioLayer");
-        const game = new BrioGame({ width: 100, height: 100, container: container() });
+        // The recording stub keeps the calls of the last context created: no GPU 2D backend may create one
+        const game = new BrioGame({
+            width: 100,
+            height: 100,
+            container: container(),
+            renderer2D: "canvas2d",
+        });
         const hud = new BrioText("txt_hud", "HUD");
         const ui = new BrioLayer({ name: "ui", order: 100, policy: "ui" });
         ui.addObject(hud);

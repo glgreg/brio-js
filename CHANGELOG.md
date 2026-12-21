@@ -6,6 +6,167 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-21
+
+### Added
+
+- `@brio-js/core/meshopt` (R-11, second slice): `registerMeshoptDecoder()` lets `BrioModel` read glTF files
+  compressed with meshoptimizer (`EXT_meshopt_compression` and `KHR_meshopt_compression`, as written by
+  `gltfpack -c` or `gltf-transform meshopt`): vertex codec versions 0 and 1, triangle and index-sequence codecs, and
+  the `OCTAHEDRAL`, `QUATERNION`, `EXPONENTIAL` and `COLOR` filters. The decoder is plain TypeScript (no WebAssembly,
+  no worker, about 3.6 KB gzipped) in its own entry point, so games that do not import it do not download it. It
+  checks the extension data from the file, decodes within `maxDecodedBytes`, and rejects malformed or truncated data
+  with an error instead of reading out of bounds.
+- `game.frameDriver` (`BrioFrameDriver`): replaces `requestAnimationFrame` as the scheduler of the game loop, with a
+  clean handover (the pending frame is cancelled with the scheduler that issued it).
+- `BrioCamera3D.views` (`BrioCameraView`) and `eyePosition`: a 3D camera with views renders one pass per view, with
+  that view's matrices, viewport and frustum culling.
+- `WebGL2Backend.setPresentationTarget()` (`WebGL2PresentationTarget`) and `WebGL2Backend.context`: draw straight into
+  an external framebuffer instead of compositing onto the 2D canvas.
+- `@brio-js/xr` (`packages/xr`, a separate package with its own versions and
+  [changelog](./packages/xr/CHANGELOG.md); first release planned as `0.1.0-beta.0` on the `next` dist-tag, after this
+  core version): `BrioXR` enters an `immersive-vr` WebXR session, renders a `BrioCamera3D` in stereo through the three
+  hooks above, and exposes the player `origin`, `worldScale`, the `head` pose and session events. Tested with a fake
+  session and an emulated WebXR runtime in Playwright, and run on a Meta Quest 3S.
+- Render contract v2 (R-01, second slice): `RenderBackend.beginPass(pass)` (`RenderPassDescriptor`: viewport, clear
+  color, view-projection, pass parameters), `submit(submission)`, `endPass()`, `present()`, `capabilities`
+  (`RenderCapabilities`, including `shadowMapReuse`), `stats` (`RenderBackendStats`) and `release(resource)`. `RenderSubmission` holds the draws
+  of a pass (`SubmittedDraw`) in a pool, so a steady scene allocates nothing per frame. `WebGL2Backend` and
+  `Canvas2DBackend` implement it.
+- Benchmark scene `meshes-1k-split4`: 1,000 cubes seen by four quarter-screen cameras.
+- Render targets (R-01, third slice): `BrioRenderTarget` is an offscreen surface with one or more color attachments
+  (`"srgba8"`, `"rgba8"` or `"rgba16f"`) and an optional depth attachment. Set `RenderPassDescriptor.target` to draw a
+  pass into it, then sample `target.texture(i)` like any texture. `WebGL2Backend` allocates the framebuffer on first
+  use, reallocates it after `resize()`, never samples a target in the pass that draws into it, and frees it in
+  `release(target)`. Attachments hold premultiplied color, which built-in materials account for when they sample one.
+  Extra color attachments are cleared to zero each pass; built-in programs write only the first. `Canvas2DBackend` and
+  legacy backends skip passes into a target (`Canvas2DBackend` warns once).
+- `RenderBackend.finish()`: blocks until the GPU has finished the submitted work, for tools that time frames without
+  vsync. `RenderCapabilities` gains `maxColorAttachments` and `floatRenderTargets`.
+
+- GPU 2D renderer, first slice (T-01): `BrioGameConfig.renderer2D` (`"auto"` by default, `"gpu"`, `"canvas2d"`).
+  With WebGL2, the sprites of `"dynamic"` and `"ui"` layers draw as instanced quads, one draw call per run of sprites
+  that share an image (up to 16,384 per call), and each camera viewport is blended over the 2D canvas once. Text, tile
+  maps, `"static"` layer caches and debug overlays still draw on the 2D canvas, in layer order. A `"2d"` game starts
+  a WebGL2 backend for this (`game.renderBackend`); `"3d"` and `"hybrid"` games share the backend of their 3D passes.
+  The image matches the 2D canvas within filtering differences (0.5% of the painted pixels in the browser test).
+- `RenderBackend.beginSprites()`, `drawSprite()` (`SpriteDraw`; returns `false` for a sprite the backend cannot draw,
+  which then draws on the 2D canvas) and `endSprites()`, optional members behind the new
+  `RenderCapabilities.sprites2D`. `CompositorStats.gpuSprites2D` counts the sprites the GPU path drew and
+  `spriteRuns2D` the runs; a frame opens at most `MAX_SPRITE_RUNS_PER_FRAME` (16) runs, so a layer that alternates
+  sprites and text does not pay one composite per sprite. Sprite textures have mipmaps (trilinear in `"smooth"` mode),
+  canvases used as sprite images upload once per run, an image larger than `MAX_TEXTURE_SIZE` draws on the 2D canvas,
+  and a run composites only the bounding box of its sprites.
+- Benchmark scenes `sprites-10k-canvas2d`, `sprites-50k` and `sprites-50k-canvas2d`, so the two 2D paths are compared
+  on the same machine.
+- Automatic instancing (R-08, first slice): `game.rendering.autoInstancing` (on unless `false`). `WebGL2Backend` draws
+  a run of three or more consecutive opaque objects that share mesh, material and program with one
+  `drawElementsInstanced` call (up to 2,048 per call), color passes and shadow map alike; mirrored transforms get a
+  second call with the other winding. A `BrioShader` vertex hook that reads `uWorld` keeps working; objects whose
+  fragment hook reads `uWorld` or `uNormalMatrix` are not instanced. New counters:
+  `renderStats.instances3D` and `instancedDraws3D` (from the optional `RenderBackendStats.instances` and
+  `instancedDraws`), shown by the stats overlay, and the optional `RenderBackend.autoInstancing`.
+- `BrioInstancedMesh` (R-08, second slice): one object that draws its mesh and material once per instance, each
+  instance with its own transform relative to the object (`setMatrixAt()`, `getMatrixAt()`) and an optional color
+  tint (`setColorAt()` with a color string or three sRGB channels, `clearColors()`), `count` instances out of a fixed `capacity`, all in one ECS entity. On
+  WebGL2 the instances live in their own GPU buffer, uploaded again only when an instance or the object moves, and
+  draw with one instanced call (two when some transforms mirror) in color passes and the shadow map; frustum culling
+  works on grid cells of instances (fourth slice, below). Canvas2D and first-contract backends draw the instances one by one, without
+  tints. `BrioObject3D.clone()` keeps the class of each part (protected `createCopy()`), so a cloned instanced mesh
+  keeps its instances. For backends: `SubmittedDraw.instances` (`SubmittedInstances`: world matrices and normal
+  matrices, mirrored instances last, tints, a version), the optional last argument of `RenderSubmission.add()`, and
+  `RenderBackend.release()` also accepts instance data (`game.destroy()` frees the GPU copy of a set at once).
+- Benchmark scene `meshes-4k-instanced`: the cubes of `meshes-4k-static` as one `BrioInstancedMesh`.
+- `BrioStaticBatch` (R-08, third slice, decision DL-09): many copies of a template that never move on their own
+  (trees, rocks, fences), built from a `BrioObject3D` tree (such as `BrioModel.instantiate()` returns) or a mesh and
+  material, and a list of placements (`StaticPlacement`: a matrix, or position, Euler rotation or quaternion and
+  scale). The template's drawn nodes are grouped by mesh, material, shadow flags, opacity and depth into one
+  `BrioInstancedMesh` child each (`parts`), so the batch takes one ECS entity per group instead of one per node and
+  copy: 10,000 trees of a trunk and a crown take 3 entities, not 20,000. Copies cannot move one by one, be found by
+  name, carry bodies or colliders, or report collisions. The cost per entity of the default 4,096 is now documented
+  on `maxEntities`.
+- Benchmark scene `props-10k-static-batch`: 10,000 two-box trees as one `BrioStaticBatch`.
+- Grid culling of `BrioInstancedMesh` (R-08, fourth slice): the instances are grouped by position into cells of
+  about 16 (at most 256 cells), and each frame only the instances of the cells in view are packed, uploaded and
+  drawn, still in one instanced call per winding. Cells out of view that reach the shadow light's box are cast into
+  the shadow map only, so shadows of off-screen instances stay. Nothing is packed or uploaded again while the camera
+  and the instances stay still. In the new benchmark scene `instances-10k-20` (10,000 instances of 20 meshes, 20 draw
+  calls) a frame draws about 2,300 instances and takes 42 ms instead of 119 ms on SwiftShader at 64x64 (107 ms
+  instead of 200 ms at 1280x720). `BrioStaticBatch` parts are culled the same way. For backends, the instance data of
+  a set now holds the chosen cells only, grouped by cell (front-facing instances first, mirrored ones last, as
+  before), and a set with shadow-only cells submits a second instance data, also released by `game.destroy()`.
+- Benchmark results report `instances` and `instancedDraws` (`renderStats.instances3D` and `instancedDraws3D` of
+  the last frame).
+
+### Changed
+
+- 3D passes go through render contract v2. `WebGL2Backend` copies all the passes of a source onto the 2D canvas in one
+  `drawImage()` at `present()` instead of one copy per pass, and reads the camera matrix from the `BrioPass` uniform
+  block, uploaded once per pass (and skipped when unchanged), instead of a `uViewProj` uniform per program. Four
+  split-screen cameras over 1,000 cubes went from about 72 ms to about 42 ms per frame under SwiftShader, with an
+  identical image; single-camera scenes are unchanged. **Breaking for code that implements `RenderBackend`**: the v2
+  members are required by the type. A backend written against the first contract still runs: type it as
+  `LegacyRenderBackend` (accepted by `BrioRenderer.registerBackend()`), and the engine drives it through an internal
+  adapter. `BrioRenderer.createBackend()`, `initBackend()` and so `game.renderBackend` then return that adapter
+  instead of the registered object; it forwards the first-contract members. **Breaking for callers too**: `beginFrame`,
+  `renderMesh3D` and `endFrame` are now optional on `RenderBackend`, so code that calls them on a `RenderBackend`
+  value must handle `undefined` under `strictNullChecks` (or move to the v2 calls).
+
+- A camera with `views` (the eyes of a headset) renders the directional shadow map once per frame instead of once
+  per view: later views reuse the first view's map through the new optional `RenderPassParameters.reuseShadowMap`.
+  The image is unchanged and a stereo frame does half the shadow work.
+- The benchmark site waits for the GPU through `game.renderBackend.finish()` instead of reading the backend's WebGL
+  context, and releases that context explicitly after each run. **Breaking for code that implements
+  `RenderBackend`**: `finish()` is required by the type (a `LegacyRenderBackend` may omit it).
+
+- **Default change**: 2D sprites draw on the GPU when WebGL2 is available (`renderer2D: "auto"`). Set
+  `renderer2D: "canvas2d"` to keep the previous path. Under SwiftShader, which rasterizes on the CPU, a frame of
+  10,000 sprites costs about the same on both paths and 50,000 sprites about 23% less on the GPU path; the main-thread
+  work outside rasterization went from about 31 ms to about 5 ms at 10,000 sprites, which is the part a hardware GPU
+  removes. **Breaking for code that implements `RenderBackend`**: `capabilities.sprites2D` is required by the type.
+
+- **Default change**: 3D objects that share mesh and material draw instanced (`game.rendering.autoInstancing`), and
+  the opaque draw order groups items of one material by mesh before depth (with `autoInstancing = false` the former
+  order returns). The image is unchanged (identical pixels
+  in the browser test, golden frames unchanged). `meshes-4k-static` went from 4,000 draw calls to 2 and about 16%
+  faster under SwiftShader; `meshes-2k-20` from 2,000 draw calls to 20 with the same frame time there, since
+  SwiftShader rasterizes on the CPU and the draw-call cost a hardware GPU saves does not show.
+
+### Deprecated
+
+- First render contract members, kept as optional members of `RenderBackend` and on the built-in backends:
+  `beginFrame()`, `setPassParameters()`, `renderMesh3D()`, `renderShadowCaster3D()`, `endFrame()`, `drawCalls`,
+  `trianglesRendered`, `releaseMesh()` and `releaseTexture()`. Use `beginPass()`, `submit()`, `endPass()`,
+  `present()`, `stats` and `release()`. On `WebGL2Backend`, the first `renderMesh3D()` of a pass now sets the
+  view-projection of the whole pass.
+
+### Fixed
+
+- 3D frustum culling and the shadow caster test no longer cut objects under shear. The bounding sphere of a mesh grew
+  by the longest column of its world matrix, which bounds the stretch only when the columns are orthogonal. A child
+  rotated 45 degrees under a parent scaled `(2, 1, 1)`, common in glTF models, reaches 2 along x while each column
+  is about 1.58 long, so an object whose only visible part was that edge disappeared. The compositor now uses the
+  Frobenius norm of the matrix, always an upper bound, when its columns are not orthogonal, and keeps the tight
+  bound for rotation and scale.
+- `BrioInputMap.isPressed()` no longer drops a second press that lands before the next frame. When an action was
+  still held as one frame closed, and its key was then released and pressed again before the next frame, the map
+  ignored the new press, although `game.keyboard.isPressed()` reported it. The miss showed up at low frame rates and
+  with scripted input, and made `e2e/visual-novel.spec.ts` fail about one run in four. Such a frame now reports
+  `isPressed()` and `isUp()` together, like a tap shorter than one frame. Pressing a second binding while the action
+  is held, or rolling from one binding to another, is still a single press.
+- Directional shadows no longer vanish when their caster leaves the view. Frustum culling dropped a mesh before the
+  shadow pass, so the shadow of an object just past the edge of the screen disappeared from the visible floor, and in
+  VR it flickered at the edges of each eye (seen on a Meta Quest 3S). The compositor now queues culled `castShadow`
+  meshes that lie inside the shadow light's box for the shadow map only, through the new optional
+  `RenderBackend.renderShadowCaster3D()` (implemented by `WebGL2Backend`). `renderStats.objects3DShadowOnly` counts
+  them.
+- Moving a 3D camera no longer allocates. The frustum planes, rebuilt on every frame the camera moves, measured their
+  length with `Math.hypot`, whose arguments V8 boxes: 18 small allocations per frame. `e2e/heap.spec.ts` now covers
+  moving instanced meshes under a moving camera (`instances3d`).
+- The shadow pass no longer allocates per caster. `WebGL2Backend` looked up each mesh's GPU buffers through a method
+  that also held the upload closure, so V8 created a context on every call, about 10 bytes per caster per frame.
+  `e2e/heap.spec.ts` now covers a shadowed scene (`shadows3d`).
+
 ## [0.3.0] - 2026-12-16
 
 ### Added
@@ -486,7 +647,8 @@ First public release.
 
 See [`docs/ROADMAP.md`](./docs/ROADMAP.md#known-issues).
 
-[Unreleased]: https://github.com/glgreg/brio-js/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/glgreg/brio-js/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/glgreg/brio-js/releases/tag/v0.4.0
 [0.3.0]: https://github.com/glgreg/brio-js/releases/tag/v0.3.0
 [0.2.0]: https://github.com/glgreg/brio-js/releases/tag/v0.2.0
 [0.1.0]: https://github.com/glgreg/brio-js/releases/tag/v0.1.0

@@ -122,6 +122,42 @@ _Avoid_: Renderer (for the backend), Driver, Storage Backend (a storage tier is 
 The per-frame stage that draws the game, then the active scene: 2D passes per 2D camera, 3D passes per 3D camera, then every `ui` layer on top.
 _Avoid_: Render Loop, Pipeline (for the frame composition)
 
+**Render Submission (`RenderSubmission`)**:
+The draws the compositor hands to a backend for one 3D pass (`RenderBackend.submit()`): mesh, material, world matrix, opacity, shadow flags and whether the draw only casts a shadow, in submission order and pooled. The backend turns them into its own Render List.
+_Avoid_: Draw List, Command List (for the submission)
+
+**Present (`RenderBackend.present()`)**:
+The call that brings every 3D pass ended since the previous one onto the visible canvas, once per compositor source. `WebGL2Backend` copies them in one `drawImage()`; `Canvas2DBackend` draws on the canvas directly and does nothing.
+_Avoid_: Flush, Swap (for this call)
+
+**Automatic Instancing (`game.rendering.autoInstancing`)**:
+The GPU backend draws a run of consecutive opaque objects that share mesh, material and program (three or more) with one instanced call, the per-object matrices read from an instance buffer, in color passes and in the shadow map. The image is the same with it off; `renderStats.instances3D` and `instancedDraws3D` report what it merged.
+_Avoid_: Batching (for this mechanism, which merges draws of one mesh only), GPU Instancing (for the setting)
+
+**Instanced Mesh (`BrioInstancedMesh`)**:
+One 3D object that draws a mesh and material many times, each instance with its own transform relative to the object and an optional color tint, in one ECS entity. The GPU backend keeps the instances in a buffer uploaded when they change and draws them with one instanced call; its instances are grouped by position into grid cells, and only the cells in view (or casting a shadow into it) are packed and drawn.
+_Avoid_: Instance (for the object itself; an instance is one copy it draws), Static Batch (for a single set)
+
+**Static Batch (`BrioStaticBatch`)**:
+Many copies of a template (an object tree, or a mesh and material) placed once and drawn without one object per copy: the template's drawn nodes are grouped into one Instanced Mesh each, children of the batch, so the batch takes one ECS entity per group whatever the number of copies. The copies cannot move one by one, carry bodies or report collisions; the batch as a whole can move, hide or fade.
+_Avoid_: Prefab (for the template), Merged Mesh (vertices are not merged; each group stays one instanced draw)
+
+**Grid Culling (instance cells)**:
+Frustum culling of an Instanced Mesh by groups of nearby instances: the instances are sorted into cells of a grid over their positions (about 16 per cell, at most 256 cells), each cell is tested against the view and the shadow light's box, and only the chosen cells are packed into the instance buffer, which is uploaded again only when the choice changes. The draw call count does not depend on the number of cells.
+_Avoid_: Per-instance culling (cells, not instances, are tested), Occlusion culling (nothing is hidden behind other geometry)
+
+**GPU 2D Renderer (`renderer2D`)**:
+The path that draws 2D sprites as instanced quads on a GPU backend instead of one `drawImage()` per sprite: the compositor opens a Sprite Run per camera viewport and the backend blends it over the 2D canvas. Text, tile maps, static layer caches and debug overlays stay on the 2D canvas, in layer order.
+_Avoid_: WebGL Mode, Hardware Canvas (for this path)
+
+**Sprite Run (`beginSprites()` / `endSprites()`)**:
+Consecutive sprites the GPU 2D Renderer draws inside one canvas rectangle before anything draws on the 2D canvas again; it ends at the end of a camera pass, before a static layer, a tile map or text, and the area its sprites cover is then blended over the 2D canvas in one copy. A frame opens at most `MAX_SPRITE_RUNS_PER_FRAME` (16) runs; the rest of it draws on the 2D canvas.
+_Avoid_: Batch (a run holds one batch per image), Flush (for the whole run)
+
+**Render Target (`BrioRenderTarget`)**:
+An offscreen surface a 3D pass draws into instead of the canvas (`RenderPassDescriptor.target`): one or more color attachments and an optional depth attachment, allocated by each backend on first use. Its colors are read back as textures with `target.texture(i)`.
+_Avoid_: Framebuffer, Offscreen Canvas (for the engine object)
+
 **Render List (`RenderList`)**:
 The draws a backend queued for one pass, pooled and split into opaque (sorted by a packed state key, then front-to-back) and transparent (back-to-front). It makes no graphics API call, so every GPU backend shares it.
 _Avoid_: Draw Queue, Command Buffer (for the list itself)
@@ -335,3 +371,33 @@ _Avoid_: HUD, Performance Monitor
 **Frame Capture (`game.captureFrame()`)**:
 The canvas encoded as an image (PNG by default) as the last step drew it, with every backend; DOM roots are not part of it.
 _Avoid_: Screenshot (for the engine call; screenshots of the page include DOM roots)
+
+## Virtual Reality (`@brio-js/xr`)
+
+**Frame Driver (`game.frameDriver`, `BrioFrameDriver`)**:
+The scheduler of the game loop: `requestAnimationFrame` by default, the XR session's frame callback while presenting.
+_Avoid_: Ticker, Clock
+
+**Camera View (`camera.views`, `BrioCameraView`)**:
+A view matrix, a projection matrix and a viewport supplied from outside a `BrioCamera3D` (one per eye in XR); the camera renders one pass per view.
+_Avoid_: Eye Camera, Sub-camera
+
+**Presentation Target (`setPresentationTarget()`)**:
+An external framebuffer the WebGL2 backend draws into instead of its own canvas, such as the XR layer's.
+_Avoid_: Render Target, Output Surface
+
+**XR Session (`BrioXR`, `enterVR()`)**:
+The time the game is shown in a headset through WebXR (`immersive-vr`), started from a user gesture and ended by `exit()` or by the browser.
+_Avoid_: VR Mode
+
+**Reference Space**:
+The tracking space the runtime reports poses in: `local-floor` (y = 0 is the floor) or, as a fallback, `local` (origin at the starting head position).
+_Avoid_: Tracking Origin
+
+**Origin (`xr.origin`)**:
+Where the tracking space sits in the game world (position and yaw); games move the player by moving the origin, while the head moves freely around it.
+_Avoid_: Rig, Player Root
+
+**World Scale (`worldScale`)**:
+How many world units one real meter covers; 2 makes the player twice as large.
+_Avoid_: Player Scale

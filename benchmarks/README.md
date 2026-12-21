@@ -4,6 +4,9 @@ Scripted scenes that measure the engine the same way on every run (package F-03 
 [`GAME_LIFECYCLE_PLAN.md`](../docs/plans/GAME_LIFECYCLE_PLAN.md)). A performance claim in a plan, a stone or a pull
 request cites a result file produced here.
 
+For measurements on a player's own machine, with complete scenes built from real assets, see the benchmark website
+in [`site/`](./site/README.md) (deployed at <https://bm.briojs.gregorium.com>).
+
 ## Running
 
 ```bash
@@ -19,8 +22,11 @@ node benchmarks/run.mjs --scenes sprites-10k,meshes-2k-20 --runs 3 --frames 300
 `--out`, `--gpu` (use the machine's GPU instead of SwiftShader), `--browser-path` (another Chromium executable),
 `--no-bundles`.
 
-Results go to `benchmarks/results/<date>-<commit>.json` (ignored by Git). CI runs the suite on every push and pull
-request and keeps the JSON as the `benchmark-results` artifact for 90 days.
+Results go to `benchmarks/results/<date>-<commit>.json` (ignored by Git). In CI the suite has its own workflow,
+`.github/workflows/benchmark.yml`, because it takes about 40 minutes under SwiftShader and gates nothing: it runs by
+hand (Actions, Benchmarks, Run workflow, with a choice of scenes, runs and frames), on pull requests labelled
+`benchmark`, and on pushes to `main`, so every release keeps one result. The JSON is kept as the `benchmark-results`
+artifact for 90 days.
 
 ## What is measured
 
@@ -30,6 +36,7 @@ request and keeps the JSON as the `benchmark-results` artifact for 90 days.
 | `runMedianSpreadMs`             | Largest minus smallest per-run median: how stable the machine was                                                                                                 |
 | `drawCalls`, `triangles`        | Counters of the 3D backend for the last frame (`null` for 2D scenes, drawn by the Canvas2D compositor)                                                            |
 | `objectsDrawn`, `objectsCulled` | `game.renderStats` for the last frame                                                                                                                             |
+| `instances`, `instancedDraws`   | `renderStats.instances3D` and `instancedDraws3D` for the last frame: instances drawn through instanced calls, and those calls                                     |
 | `heapGrowthBytesPerRun`         | Used JS heap after the measured frames minus before, both after a forced garbage collection                                                                       |
 | `bundles`                       | Minified size of a minimal game per preset (`2d`, `3d`, `hybrid`, from `bundle/`), raw and gzip, with the chunks loaded later through `import()` counted apart    |
 
@@ -51,13 +58,20 @@ will make them measurable; nothing stands in for them.
 
 Defined in [`scenes.js`](./scenes.js), built with the public API only:
 
-| Id                    | Content                                                | Notes                                 |
-| --------------------- | ------------------------------------------------------ | ------------------------------------- |
-| `sprites-10k`         | 10,000 moving sprites on one dynamic layer             | Canvas2D path until T-01              |
-| `meshes-4k-static`    | 4,000 static lit cubes                                 | One draw per cube until R-08          |
-| `meshes-2k-20`        | 2,000 rotating objects over 20 meshes and 20 materials | The automatic instancing case of R-08 |
-| `meshes-4k-hierarchy` | 4,000 cubes in 500 chains of 8; every root turns       | The transform hierarchy pass of WP-08 |
-| `skinned-16`          | 16 skinned characters                                  | Pending A-03                          |
-| `post-processed`      | One scene through the effect chain                     | Pending R-06                          |
+| Id                       | Content                                                | Notes                                 |
+| ------------------------ | ------------------------------------------------------ | ------------------------------------- |
+| `sprites-10k`            | 10,000 moving sprites on one dynamic layer             | GPU 2D renderer (T-01)                |
+| `sprites-10k-canvas2d`   | The same scene with `renderer2D: "canvas2d"`           | The 2D canvas path, for comparison    |
+| `sprites-50k`            | 50,000 moving sprites on one dynamic layer             | GPU 2D renderer, WP-35 acceptance     |
+| `sprites-50k-canvas2d`   | The same scene with `renderer2D: "canvas2d"`           | The 2D canvas path, for comparison    |
+| `meshes-4k-static`       | 4,000 static lit cubes                                 | Automatic instancing (R-08 slice 1)   |
+| `meshes-4k-instanced`    | The same cubes as one `BrioInstancedMesh`              | Explicit instancing (R-08 slice 2)    |
+| `props-10k-static-batch` | 10,000 two-box trees as one `BrioStaticBatch`          | Static batches (R-08 slice 3, DL-09)  |
+| `meshes-2k-20`           | 2,000 rotating objects over 20 meshes and 20 materials | The automatic instancing case of R-08 |
+| `instances-10k-20`       | 10,000 instances of 20 meshes under a panning camera   | Grid culling, R-08 acceptance         |
+| `meshes-1k-split4`       | 1,000 static cubes seen by 4 quarter-screen cameras    | One composite per frame (R-01, D-09)  |
+| `meshes-4k-hierarchy`    | 4,000 cubes in 500 chains of 8; every root turns       | The transform hierarchy pass of WP-08 |
+| `skinned-16`             | 16 skinned characters                                  | Pending A-03                          |
+| `post-processed`         | One scene through the effect chain                     | Pending R-06                          |
 
 Add a scene when a package needs a measurement, and keep existing ids stable so results stay comparable.

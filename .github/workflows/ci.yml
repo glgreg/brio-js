@@ -1,9 +1,24 @@
 name: CI
 
+# Benchmarks are not part of this workflow: they run from benchmark.yml (on demand, on labelled pull requests and on
+# pushes to main), since they gate nothing and took most of the CI time.
 on:
   push:
     branches: [main, develop]
+    # Documentation-only changes run nothing
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "benchmarks/site/**"
+      - ".keystone/**"
+      - "LICENSE.txt"
   pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "benchmarks/site/**"
+      - ".keystone/**"
+      - "LICENSE.txt"
 
 permissions:
   contents: read
@@ -14,12 +29,19 @@ concurrency:
 
 jobs:
   check:
-    name: Type check, tests, build (Node ${{ matrix.node }})
+    name: ${{ matrix.full && 'Type check, tests, build' || 'Tests' }} (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        # The type check, the build and the package contents do not depend on the Node version: Node 22 runs them,
+        # Node 24 runs the tests only
+        include:
+          - node: 22
+            full: true
+          - node: 24
+            full: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,9 +50,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+        if: matrix.full
       - run: npm test
       - run: npm run build
+        if: matrix.full
       - name: Validate the npm package contents
+        if: matrix.full
         run: |
           npm pack --dry-run --json --ignore-scripts > pack.json
           node -e '
@@ -44,24 +69,35 @@ jobs:
             if (stray.length) throw new Error("unexpected files in the package: " + stray.join(", "));
             console.log(`${files.length} files, ${pkg.size} bytes packed`);
           '
-
-  release-version:
-    # Every merge into main publishes a release (release.yml): a pull request into main must bring a new version
-    name: Release version (pull requests into main)
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # main and the tags
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: node scripts/check-release-version.mjs origin/main
+      - name: Validate the @brio-js/xr package contents
+        if: matrix.full
+        working-directory: packages/xr
+        run: |
+          npm pack --dry-run --json --ignore-scripts > "$RUNNER_TEMP/xr-pack.json"
+          node -e '
+            const data = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const pkg = Array.isArray(data) ? data[0] : Object.values(data)[0];
+            const files = pkg.files.map((f) => f.path);
+            const stray = files.filter((p) => !p.startsWith("dist/") && !["package.json", "README.md", "LICENSE.txt", "CHANGELOG.md"].includes(p));
+            for (const required of ["dist/index.js", "dist/index.d.ts", "LICENSE.txt"]) {
+              if (!files.includes(required)) throw new Error(required + " missing from @brio-js/xr");
+            }
+            if (stray.length) throw new Error("unexpected files in @brio-js/xr: " + stray.join(", "));
+            // Zero runtime dependencies: the only bare import of the build is the peer @brio-js/core
+            const fs = require("fs");
+            for (const file of files.filter((p) => p.endsWith(".js"))) {
+              const text = fs.readFileSync(file, "utf8");
+              for (const [, specifier] of text.matchAll(/^(?:import|export)[^;]*?from\s*["\x27]([^"\x27]+)["\x27]/gm)) {
+                if (specifier !== "@brio-js/core" && !specifier.startsWith("./")) throw new Error(file + " imports " + specifier);
+              }
+            }
+            console.log(`${files.length} files, ${pkg.size} bytes packed`);
+          ' "$RUNNER_TEMP/xr-pack.json"
 
   e2e:
     name: Browser end-to-end tests (Chromium)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -80,24 +116,3 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 14
-
-  benchmark:
-    name: Benchmarks (Chromium, SwiftShader)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run build
-      # Software rendering on a shared runner: the numbers compare commits on this runner type only
-      - run: node benchmarks/run.mjs --runs 3 --frames 300 --out benchmark-results/benchmark.json
-      - name: Upload the benchmark results
-        uses: actions/upload-artifact@v4
-        with:
-          name: benchmark-results
-          path: benchmark-results/benchmark.json
-          retention-days: 90

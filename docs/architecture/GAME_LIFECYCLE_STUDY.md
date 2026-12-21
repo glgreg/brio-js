@@ -113,6 +113,10 @@ Described as: 2D sprites that move beyond frame animation and react to the playe
 | Particles | None | 2D and 3D emitters, SoA, deterministic | Emitter settings | T-03 |
 | 2D mixed with 3D | Order is fixed: 2D, then 3D, then `ui` | One GPU frame where 2D layers and 3D passes interleave by layer order; billboards; sprites as textured quads in 3D space with depth | Scene composition | T-01, T-07 |
 | Pixel-perfect output | DPR scaling and `"fit"` | Integer scale mode, pixel snapping for sprites and cameras | Base resolution | Q-01 |
+| Affine and perspective layers (a floor or map seen at an angle, rotating and zooming backgrounds) | A 2D camera rotates and zooms the whole view; no per-layer transform, no perspective | A layer or sprite drawn through a `canvas` fragment shader that maps each screen pixel to texture coordinates through a matrix, with repeat wrap and nearest sampling | Matrices, horizon, what the plane shows | T-01, T-02 |
+| Per-scanline parameters (raster effects: wavy distortion, split scrolling, a perspective floor built line by line) | None | A small table of values per screen line, uploaded once per frame and readable in `canvas` shaders, for example `BRIO_LINE(y)` | The table contents | T-01, T-02 |
+| Palette-indexed sprites, palette swaps, color cycling | None; a recolor needs a second image | Indexed textures read through a palette texture in the `canvas` domain; `sprite.palette` switchable per object; palettes animated by rotating entries | The palettes | T-02 |
+| Sprite scaling with nearest sampling (hardware-style shrink and zoom) | Works on Canvas2D with `rendering.mode: "pixelated"` | The GPU path keeps the same nearest result at any scale, per game or per sprite | Scale values | T-01 |
 
 ### 3.4 Touch games and visual novels (named in the UI request)
 
