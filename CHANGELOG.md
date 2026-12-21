@@ -23,10 +23,11 @@ While the major version is `0`, minor releases may include breaking changes.
   that view's matrices, viewport and frustum culling.
 - `WebGL2Backend.setPresentationTarget()` (`WebGL2PresentationTarget`) and `WebGL2Backend.context`: draw straight into
   an external framebuffer instead of compositing onto the 2D canvas.
-- `@brio-js/xr` (`packages/xr`, private, not published yet): `BrioXR` enters an `immersive-vr` WebXR session, renders
-  a `BrioCamera3D` in stereo through the three hooks above, and exposes the player `origin`, `worldScale`, the `head`
-  pose and session events. Tested with a fake session and an emulated WebXR runtime in Playwright; not yet measured
-  on a headset.
+- `@brio-js/xr` (`packages/xr`, a separate package with its own versions and
+  [changelog](./packages/xr/CHANGELOG.md); first release planned as `0.1.0-beta.0` on the `next` dist-tag, after this
+  core version): `BrioXR` enters an `immersive-vr` WebXR session, renders a `BrioCamera3D` in stereo through the three
+  hooks above, and exposes the player `origin`, `worldScale`, the `head` pose and session events. Tested with a fake
+  session and an emulated WebXR runtime in Playwright, and run on a Meta Quest 3S.
 - Render contract v2 (R-01, second slice): `RenderBackend.beginPass(pass)` (`RenderPassDescriptor`: viewport, clear
   color, view-projection, pass parameters), `submit(submission)`, `endPass()`, `present()`, `capabilities`
   (`RenderCapabilities`, including `shadowMapReuse`), `stats` (`RenderBackendStats`) and `release(resource)`. `RenderSubmission` holds the draws

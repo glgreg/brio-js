@@ -23,6 +23,7 @@ import {
     type XRWebGLLayerConstructor,
     type XRWebGLLayerLike,
 } from "./webxr";
+import { incompatibleCoreMessage } from "./version";
 
 /** Options of `BrioXR`. */
 export interface BrioXROptions {
@@ -78,6 +79,20 @@ function isPresentingBackend(backend: RenderBackend | undefined): backend is Pre
         "setPresentationTarget" in backend &&
         typeof backend.setPresentationTarget === "function"
     );
+}
+
+/**
+ * The first core hook this package drives that the installed `@brio-js/core` lacks, or `undefined` when it has them
+ * all. The check is structural, so it holds for any core build: `game.frameDriver` (an accessor of `BrioGame`),
+ * `camera.views`, and `setPresentationTarget()` on a WebGL2 backend.
+ */
+function missingCoreHook(game: BrioGame, camera: BrioCamera3D): string | undefined {
+    if (!("frameDriver" in game)) return "game.frameDriver";
+    if (!Array.isArray(camera.views)) return "BrioCamera3D.views";
+    const backend = game.renderBackend;
+    if (backend?.backendType === "webgl2" && !("setPresentationTarget" in backend))
+        return "WebGL2Backend.setPresentationTarget()";
+    return undefined;
 }
 
 /** `makeXRCompatible()` of a WebGL context, where the browser has it. */
@@ -251,8 +266,9 @@ export class BrioXR {
     /**
      * Starts an immersive VR session and presents the game in the headset. Call it from a user gesture.
      *
-     * @throws {Error} When WebXR or `"immersive-vr"` is not available, the game has no WebGL2 backend, a session is
-     * already running, or the browser refuses the session
+     * @throws {Error} When WebXR or `"immersive-vr"` is not available, the installed `@brio-js/core` is outside
+     * `BRIO_XR_CORE_RANGE`, the game has no WebGL2 backend, a session is already running, or the browser refuses the
+     * session
      */
     public async enterVR(): Promise<void> {
         if (this.#session || this.#starting)
@@ -264,6 +280,9 @@ export class BrioXR {
                 "BrioXR: this browser has no WebXR (navigator.xr and XRWebGLLayer are missing).",
             );
         }
+        // A core older than this package's peer range lacks the hooks: say so instead of failing mid-session
+        const missing = missingCoreHook(this.#game, this.#camera);
+        if (missing) throw new Error(incompatibleCoreMessage(missing));
         const backend = this.#game.renderBackend;
         if (!isPresentingBackend(backend) || !backend.context) {
             throw new Error(

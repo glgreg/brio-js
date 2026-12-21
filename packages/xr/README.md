@@ -1,8 +1,22 @@
 # @brio-js/xr
 
-Immersive virtual reality for BrioJS games through WebXR. Private while the measurements on a headset (phases 0 to 2
-of `docs/plans/XR_STUDY_PLAN.md`) are pending; it is built with the repository (`npm run build`) into
-`packages/xr/dist`.
+Immersive virtual reality for BrioJS games through WebXR. A separate package from `@brio-js/core`, with zero runtime
+dependencies and its own versions; each release names the core versions it works with.
+
+Status: **beta** (`0.1.0-beta.x`, npm dist-tag `next`). It runs on a Meta Quest 3S and is tested against an emulated
+WebXR runtime, but the frame budget measurements of the XR study (`docs/plans/XR_STUDY_PLAN.md`, phase 2) and the
+controller and hand input are not done yet, so the API may still change between betas.
+
+```sh
+npm install @brio-js/core@^0.4.0 @brio-js/xr@next
+```
+
+| `@brio-js/xr` | `@brio-js/core` |
+| ------------- | --------------- |
+| 0.1.x         | 0.4.x           |
+
+`BRIO_XR_VERSION` and `BRIO_XR_CORE_RANGE` hold the same information at run time. `enterVR()` checks that the
+installed core has the hooks the package drives and fails with one message that names both packages when it does not.
 
 ```ts
 import { BrioGame, BrioCamera3D } from "@brio-js/core";
@@ -30,6 +44,10 @@ xr.onSessionEnd(() => console.log("back on the page"));
 
 Not covered yet: controllers and hands (read `xr.session.inputSources` meanwhile), layers other than the base layer,
 mixed reality. See `examples/3d-vr-gallery` for a scene with thumbstick locomotion.
+
+Changes are listed in [`CHANGELOG.md`](./CHANGELOG.md). In this repository the package is built with the engine
+(`npm run build` writes `packages/xr/dist`) and tested with it (`npm test`); see "Releasing" in the repository's
+`CONTRIBUTING.md` for how a version reaches npm.
 
 WebXR needs a secure context. To try a local build on a Quest, connect it over USB and run
 `adb reverse tcp:8080 tcp:8080`, then open `http://localhost:8080/examples/3d-vr-gallery/` in the headset browser.

@@ -1,12 +1,37 @@
 {
     "name": "@brio-js/xr",
-    "version": "0.1.0",
-    "private": true,
-    "description": "Immersive virtual reality for BrioJS games through WebXR",
+    "version": "0.1.0-beta.0",
+    "description": "Immersive virtual reality for BrioJS games through WebXR: stereo rendering in the headset, the session's frame loop, a player origin for locomotion and the head pose, with zero runtime dependencies.",
+    "keywords": [
+        "brio-js",
+        "game-engine",
+        "gamedev",
+        "webxr",
+        "vr",
+        "virtual-reality",
+        "xr",
+        "webgl2",
+        "meta-quest",
+        "typescript"
+    ],
+    "homepage": "https://github.com/glgreg/brio-js/tree/main/packages/xr#readme",
+    "bugs": {
+        "url": "https://github.com/glgreg/brio-js/issues"
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/glgreg/brio-js.git",
+        "directory": "packages/xr"
+    },
+    "license": "MIT",
+    "author": {
+        "name": "Gustavo L. Gregorio",
+        "url": "https://github.com/glgreg"
+    },
     "type": "module",
     "sideEffects": false,
-    "license": "MIT",
     "main": "./dist/index.js",
+    "module": "./dist/index.js",
     "types": "./dist/index.d.ts",
     "exports": {
         ".": {
@@ -18,8 +43,16 @@
     },
     "files": [
         "dist",
-        "README.md"
+        "README.md",
+        "LICENSE.txt",
+        "CHANGELOG.md"
     ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "prepack": "npm run --prefix ../.. build"
+    },
     "peerDependencies": {
         "@brio-js/core": ">=0.4.0 <0.5.0"
     }
