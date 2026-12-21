@@ -7,7 +7,7 @@ import {
     type RenderBackend,
     type WebGL2PresentationTarget,
 } from "@brio-js/core";
-import { BrioXR } from "../src/index";
+import { BRIO_XR_CORE_RANGE, BRIO_XR_VERSION, BrioXR } from "../src/index";
 import type {
     XRFrameLike,
     XRReferenceSpaceType,
@@ -109,11 +109,14 @@ function system(session: FakeSession, supported = true): XRSystemLike {
     };
 }
 
-/** A WebGL2-like backend: a context to share and a presentation target to record. */
-function presentingBackend(type: "webgl2" | "canvas2d" = "webgl2") {
+/**
+ * A WebGL2-like backend: a context to share and a presentation target to record. Without `withTarget` it is the
+ * backend of a core older than the presentation target hook.
+ */
+function presentingBackend(type: "webgl2" | "canvas2d" = "webgl2", withTarget = true) {
     const targets: (WebGL2PresentationTarget | undefined)[] = [];
     const makeXRCompatible = vi.fn(async () => undefined);
-    const backend = fake<RenderBackend>({
+    const members = {
         backendType: type,
         context: fake<WebGL2RenderingContext>({ makeXRCompatible }),
         init: vi.fn(async () => true),
@@ -121,10 +124,13 @@ function presentingBackend(type: "webgl2" | "canvas2d" = "webgl2") {
         renderMesh3D: vi.fn(),
         endFrame: vi.fn(),
         dispose: vi.fn(),
-        setPresentationTarget: vi.fn((target: WebGL2PresentationTarget | undefined) =>
-            targets.push(target === undefined ? undefined : { ...target }),
-        ),
-    });
+    };
+    const setPresentationTarget = vi.fn((target: WebGL2PresentationTarget | undefined) =>
+        targets.push(target === undefined ? undefined : { ...target }),
+    );
+    const backend = fake<RenderBackend>(
+        withTarget ? { ...members, setPresentationTarget } : members,
+    );
     return { backend, targets, makeXRCompatible };
 }
 
@@ -306,6 +312,30 @@ describe("BrioXR", () => {
         await xr.enterVR();
         await expect(xr.enterVR()).rejects.toThrow(/already running/);
     });
+
+    it("names both packages when the installed core lacks the hooks it drives", async () => {
+        const { camera } = await vrGame();
+        const session = new FakeSession();
+        const both = `@brio-js/xr ${BRIO_XR_VERSION} needs @brio-js/core ${BRIO_XR_CORE_RANGE}`;
+        // A core without the frame driver (0.3 and older)
+        const oldGame = fake<BrioGame>({ renderBackend: presentingBackend().backend });
+        await expect(
+            new BrioXR(oldGame, camera, { system: system(session), layer: Layer }).enterVR(),
+        ).rejects.toThrow(`${both}, and the installed core has no game.frameDriver.`);
+        // A WebGL2 backend that cannot draw into an external framebuffer
+        const oldBackend = presentingBackend("webgl2", false).backend;
+        const gameWithOldBackend = fake<BrioGame>({
+            frameDriver: undefined,
+            renderBackend: oldBackend,
+        });
+        await expect(
+            new BrioXR(gameWithOldBackend, camera, {
+                system: system(session),
+                layer: Layer,
+            }).enterVR(),
+        ).rejects.toThrow(/has no WebGL2Backend\.setPresentationTarget\(\)/);
+        expect(session.ended).toBe(false);
+    });
 });
 
 describe("@brio-js/xr packaging", () => {
@@ -324,6 +354,25 @@ describe("@brio-js/xr packaging", () => {
                     `${file}: ${specifier}`,
                 ).toBe(true);
             }
+        }
+    });
+
+    it("keeps the version constants equal to package.json, and ships a publishable manifest", async () => {
+        const { existsSync, readFileSync } = await import("node:fs");
+        const { resolve } = await import("node:path");
+        const root = resolve(__dirname, "..");
+        const manifest: unknown = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
+        expect(manifest).toMatchObject({
+            name: "@brio-js/xr",
+            version: BRIO_XR_VERSION,
+            peerDependencies: { "@brio-js/core": BRIO_XR_CORE_RANGE },
+            repository: { directory: "packages/xr" },
+            publishConfig: { access: "public" },
+        });
+        expect(manifest).not.toHaveProperty("dependencies");
+        expect(manifest).not.toHaveProperty("private");
+        for (const file of ["README.md", "LICENSE.txt", "CHANGELOG.md"]) {
+            expect(existsSync(resolve(root, file)), file).toBe(true);
         }
     });
 });
