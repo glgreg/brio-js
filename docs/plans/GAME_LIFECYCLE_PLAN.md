@@ -121,11 +121,12 @@ Notes on the order:
   - Touch games and visual novels: U-01, U-03, U-04, U-05, U-06, C-04, C-05, C-03.
 - **Releases.** Which packages make each version is the maintainers' decision. The v0.3 list in `docs/ROADMAP.md` predates this plan and names a WebGPU backend, which this plan places after the shared layer (L8). A suggestion, to be confirmed: v0.3 as L0 and L1, the interface contract with DOM roots and the React package (U-01, U-03, U-04), and the first MCP release (M-01 to M-04).
 
-### Where work stands (updated 2026-12-20)
+### Where work stands (updated 2026-12-21)
 
 Read this first in a new session; the package entries below hold the details.
 
-Recently merged into `develop` (not yet in `main`):
+Released in `@brio-js/core` 0.4.0 (cut on `develop` on 2026-12-21, published when `develop` is merged into `main`;
+`@brio-js/xr` stays private until its first beta, after this release):
 - F-03 follow-up: the benchmark site (`benchmarks/site`, deployed at bm.briojs.gregorium.com, kept out of the npm
   package).
 - R-01 slices 2 and 3: render contract v2 on WebGL2 and render targets.

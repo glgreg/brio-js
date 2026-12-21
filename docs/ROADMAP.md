@@ -17,7 +17,7 @@ The "Planned next" and "Later" lists below predate the current plan; the plan's 
 the maintainers choose the scope of the next version. Items merged into `develop` after a release are listed under
 "Done on `develop`".
 
-Last updated: 2026-12-16 (v0.3.0).
+Last updated: 2026-12-21 (v0.4.0).
 
 ## Known issues
 
@@ -59,7 +59,7 @@ Last updated: 2026-12-16 (v0.3.0).
 
 ## Later
 
-- Image-based lighting, cascaded shadow maps and shadows from point and spot lights, and GPU sprite batching.
+- Image-based lighting, cascaded shadow maps and shadows from point and spot lights.
 - glTF skinning and animation (`BrioAnimator3D`) and animation state machines.
 - Mesh colliders and joints (P-04).
 - Particles and scene transitions.
@@ -71,6 +71,23 @@ Last updated: 2026-12-16 (v0.3.0).
 ## Done on `develop` (unreleased)
 
 Nothing yet: the details of each change go under `[Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md).
+
+## Done in v0.4.0
+
+The details are under `[0.4.0]` in [`CHANGELOG.md`](../CHANGELOG.md).
+
+- Render core: render contract v2 (`beginPass`, `submit`, `endPass`, `present`, `capabilities`, `stats`,
+  `release`, `finish`), with one composite per source instead of one per pass, and render targets
+  (`BrioRenderTarget`). Backends written against the first contract keep running as `LegacyRenderBackend`.
+- 2D on the GPU: sprites of `"dynamic"` and `"ui"` layers draw as instanced quads on WebGL2 (`renderer2D`, `"auto"`
+  by default).
+- Scale: automatic instancing (`game.rendering.autoInstancing`, on by default), `BrioInstancedMesh` with per-instance
+  tints and grid culling, and `BrioStaticBatch` for props placed once.
+- Assets: glTF files compressed with meshoptimizer through the `@brio-js/core/meshopt` entry point.
+- Hooks for immersive rendering: `game.frameDriver`, camera `views` with one shadow map per frame for all views, and
+  `WebGL2Backend.setPresentationTarget()`, used by the `@brio-js/xr` package (not published yet).
+- Fixes: culling of sheared objects, shadows of casters out of view, a second press before the next frame in
+  `BrioInputMap`, and allocations of a moving camera and of the shadow pass.
 
 ## Done in v0.3.0
 
