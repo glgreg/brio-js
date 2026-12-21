@@ -8,7 +8,7 @@ import {
     BrioShader,
     type BrioCamera3D,
     type CSSColor,
-} from "@brio-js/core";
+} from "../brio";
 import type { ScenarioSettings } from "./types";
 
 export interface Vec3 {

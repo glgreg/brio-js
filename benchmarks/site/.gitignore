@@ -1,0 +1,3 @@
+# Built by scripts/engines.mjs from the npm registry on every dev server start and build
+.engines/
+src/engines.generated.ts

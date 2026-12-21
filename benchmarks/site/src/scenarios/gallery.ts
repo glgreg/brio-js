@@ -1,5 +1,5 @@
 // Development aid (not listed in the suite): a row of tiles to check orientations.
-import { BrioCamera3D, BrioLight, type BrioObject3D } from "@brio-js/core";
+import { BrioCamera3D, BrioLight, type BrioObject3D } from "../brio";
 import { ModelLibrary, createGame, hexToWorld, place } from "./common";
 import type { ScenarioDefinition } from "./types";
 
@@ -18,6 +18,7 @@ export const gallery: ScenarioDefinition = {
     warmup: 0.5,
     segments: [{ name: "All", start: 0 }],
     spec: {},
+    requires: { version: "0.3.0", features: '"standard" shading, shadow maps and tone mapping' },
     credits: [],
     async build(settings) {
         const game = createGame(settings, 200);

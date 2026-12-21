@@ -108,6 +108,11 @@ Versions with a prerelease suffix (`0.3.0-beta.1`) are published under the `next
 publishes (`@brio-js/core` and `@brio-js/xr`; a token limited to `@brio-js/core` cannot publish the first version of
 `@brio-js/xr`, so give it the `@brio-js` scope).
 
+After a push that published a new core version, the `bench-site` job of the same workflow rebuilds the benchmark site
+(`benchmarks/site`), which then lists the new release. It calls the Vercel Deploy Hook stored in the
+`BENCH_SITE_DEPLOY_HOOK` repository secret and only leaves a notice when the secret is missing (see "Deployment" in
+`benchmarks/site/README.md`).
+
 ### Releasing `@brio-js/xr`
 
 `packages/xr` has its own versions, in `packages/xr/package.json`, and its own `packages/xr/CHANGELOG.md`. The `xr`

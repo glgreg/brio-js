@@ -1,7 +1,7 @@
 // People of the scenes: KayKit Adventurers baked into posed meshes (scripts/bake-characters.mjs). A person swaps its
 // mesh through the frames of a pose (a mesh flipbook) because BrioJS has no skinning yet (package A-03). One draw
 // call per person, about 4,000 to 5,300 triangles each, which is what a skinned crowd would also cost in draws.
-import { BrioModel, BrioObject3D } from "@brio-js/core";
+import { BrioModel, BrioObject3D } from "../brio";
 import { uid, type Vec3 } from "./common";
 
 export const CHARACTERS = ["knight", "barbarian", "mage", "rogue", "hooded"] as const;

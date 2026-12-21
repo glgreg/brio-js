@@ -2,7 +2,7 @@
 // same 8-second camera loop is flown four times while the effects grow: GPU flames and dust, then CPU sparks and
 // smoke (one draw per particle, the way hand-written effects work), then the portal (a heavy procedural shader and
 // 20,000 GPU particles), then large smoke billboards that fill the screen (overdraw).
-import { BrioCamera3D, BrioLight, BrioMaterial, BrioMesh, BrioObject3D, BrioShader, type CSSColor } from "@brio-js/core";
+import { BrioCamera3D, BrioLight, BrioMaterial, BrioMesh, BrioObject3D, BrioShader, type CSSColor } from "../brio";
 import {
     BILLBOARD_VERTEX,
     GPU_PARTICLE_VERTEX,
@@ -106,6 +106,7 @@ export const vault: ScenarioDefinition = {
         camera: "the same 8 s loop in every segment",
         toneMapping: "AgX, linear fog 10–60 m",
     },
+    requires: { version: "0.3.0", features: "BrioShader GPU particles, point lights, shadow maps and tone mapping" },
     credits: [{ what: "Dungeon Remastered Pack", author: "Kay Lousberg (KayKit)", url: "https://kaylousberg.itch.io/kaykit-dungeon-remastered", license: KAYKIT_LICENSE }],
 
     async build(settings) {

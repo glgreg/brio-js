@@ -63,6 +63,11 @@ export interface ScenarioDefinition {
     segments: Segment[];
     /** The workload in numbers, for reproduction in other engines. */
     spec: Record<string, string | number>;
+    /**
+     * The oldest BrioJS release that runs this exact workload, and the engine features that set it. Releases before
+     * it show the scenario as not supported instead of building a different scene (see the README, "Engine versions").
+     */
+    requires: { version: string; features: string };
     credits: Credit[];
     build(settings: ScenarioSettings): Promise<ScenarioInstance>;
 }

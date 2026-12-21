@@ -5,22 +5,57 @@
 //               includes waiting for the display; the browser caps the rate at the refresh rate.
 //   "unlocked": frames back to back in tasks (MessageChannel), each followed by a 1-pixel readPixels that waits for
 //               the GPU. Frame time = CPU + GPU cost of the frame, uncapped. Good for throughput and the score.
+//
+// The runner measures every engine build the site bundles (src/engines.ts). It reads only what every release has, and
+// falls back where older releases differ: no profiler sections before 0.3.0 (update and render times are then null),
+// no 3D counters in `renderStats` before 0.3.0 (counted as 0), and no `RenderBackend.finish()` before 0.4.0 (the
+// unlocked mode then reads one pixel of the WebGL2 context the engine created, as finish() does).
 import type { ScenarioDefinition, ScenarioInstance, ScenarioSettings } from "../scenarios/types";
+import { captureWebGL2Contexts, takeWebGL2Context } from "./gl";
 import { distribution, fpsSummary, pacingSummary, type Distribution, type FpsSummary, type PacingSummary } from "./stats";
+
+/** The `renderStats` counters the runner reads; releases before 0.3.0 lack the 3D ones. */
+interface FrameStats {
+    drawCalls3D?: number;
+    triangles3D?: number;
+    objects3DDrawn?: number;
+    objects3DCulled?: number;
+    objectsDrawn?: number;
+    objectsCulled?: number;
+    tileChunksDrawn?: number;
+}
 
 /**
  * Draw calls of the frame: GPU draws of the 3D passes plus one Canvas2D draw per 2D object and tile chunk (the 2D path
  * issues one `drawImage` per object, so it is counted as a draw call).
  */
-function drawCallsOf(stats: { drawCalls3D: number; objectsDrawn: number; tileChunksDrawn: number }): number {
-    return stats.drawCalls3D + stats.objectsDrawn + stats.tileChunksDrawn;
+function drawCallsOf(stats: FrameStats): number {
+    return (stats.drawCalls3D ?? 0) + (stats.objectsDrawn ?? 0) + (stats.tileChunksDrawn ?? 0);
 }
+
+/** The profiler of `game.debugging` (0.3.0 and later). */
+interface Profile {
+    smoothing: number;
+    enabled: boolean;
+    section(name: string): number;
+    readonly gpu: number | undefined;
+}
+
+/**
+ * How the unlocked mode waits for the GPU after a frame: `"finish"` through `RenderBackend.finish()`, `"readPixels"`
+ * through a 1-pixel read of the engine's WebGL2 context (releases without finish()), `"none"` for frames drawn only on
+ * the 2D canvas (Canvas2D work is not waited for, since a readback can drop the canvas out of acceleration). Always
+ * `"none"` in the display-synced mode.
+ */
+export type GpuWait = "finish" | "readPixels" | "none";
 
 export type LoopMode = "vsync" | "unlocked";
 
 export interface RunOptions {
     mode: LoopMode;
     settings: ScenarioSettings;
+    /** Time spent loading the engine build before this run (ms), reported in `load.engineMs`. */
+    engineMs?: number;
     /** Called about four times per second while measuring. */
     onProgress?(progress: RunProgress): void;
     signal?: AbortSignal;
@@ -69,8 +104,11 @@ export interface ScenarioResult {
     title: string;
     mode: LoopMode;
     completed: boolean;
+    gpuWait: GpuWait;
     spec: Record<string, string | number>;
     load: {
+        /** Loading the engine build (its chunk), before the scene (ms; 0 when it was already loaded). */
+        engineMs: number;
         /** Building the scene: downloads, decoding, parsing (ms). */
         buildMs: number;
         /** The first rendered frame, which compiles most shaders and uploads buffers (ms). */
@@ -83,7 +121,8 @@ export interface ScenarioResult {
     fps: FpsSummary;
     frameMs: Distribution;
     pacing: PacingSummary;
-    cpu: { stepMs: Distribution; updateMs: Distribution; renderMs: Distribution };
+    /** `updateMs` and `renderMs` come from the engine profiler: null on releases without one (before 0.3.0). */
+    cpu: { stepMs: Distribution; updateMs: Distribution | null; renderMs: Distribution | null };
     gpuMs: Distribution | null;
     rendering: {
         drawCalls: { mean: number; max: number };
@@ -152,24 +191,37 @@ function scheduler(mode: LoopMode): { next(callback: (time: number) => void): vo
 }
 
 export async function runScenario(def: ScenarioDefinition, options: RunOptions): Promise<ScenarioResult> {
-    const { mode, settings, onProgress, signal } = options;
+    const { mode, settings, onProgress, signal, engineMs = 0 } = options;
     onProgress?.({ phase: "loading", progress: 0, segment: "Loading", fps: 0, frameMs: 0, cpuMs: 0, drawCalls: 0, triangles: 0, recent: [] });
 
+    captureWebGL2Contexts();
+    takeWebGL2Context();
     const buildStart = performance.now();
     const instance: ScenarioInstance = await def.build(settings);
     const buildMs = performance.now() - buildStart;
     const game = instance.game;
-    const profile = game.debugging.profile;
-    profile.smoothing = 1;
-    profile.enabled = true;
+    const profile = ((game.debugging as { profile?: Profile }).profile ?? null) as Profile | null;
+    if (profile) {
+        profile.smoothing = 1;
+        profile.enabled = true;
+    }
 
     // The WebGL2 backend renders into its own canvas, so the GPU work is waited for through the backend
     // (RenderBackend.finish(); a 2D canvas readback could drop the game canvas out of acceleration)
-    const backend = game.renderBackend;
+    const backend = game.renderBackend as { finish?: () => void; context?: WebGL2RenderingContext | null } | undefined;
     // Kept to release the context right after the run (browsers cap live contexts; dispose() leaves it to the GC)
-    const context = (backend as { context?: WebGL2RenderingContext | null } | undefined)?.context ?? null;
+    const context = backend?.context ?? takeWebGL2Context();
+    const pixel = new Uint8Array(4);
+    const gpuWait: GpuWait = mode !== "unlocked" ? "none" : typeof backend?.finish === "function" ? "finish" : context ? "readPixels" : "none";
     const sync = (): void => {
-        if (mode === "unlocked") backend?.finish();
+        if (gpuWait === "finish") backend!.finish!();
+        else if (gpuWait === "readPixels" && !context!.isContextLost()) {
+            const gl = context!;
+            const bound = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+            if (bound) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+            if (bound) gl.bindFramebuffer(gl.FRAMEBUFFER, bound);
+        }
     };
 
     const warmupFrames = Math.round(def.warmup / DT);
@@ -179,8 +231,8 @@ export async function runScenario(def: ScenarioDefinition, options: RunOptions):
     // Preallocated per-frame records: the measured loop allocates nothing of its own
     const frameMs = new Float64Array(measuredFrames);
     const cpuMs = new Float64Array(measuredFrames);
-    const updateMs = new Float64Array(measuredFrames);
-    const renderMs = new Float64Array(measuredFrames);
+    const updateMs = new Float64Array(measuredFrames).fill(NaN);
+    const renderMs = new Float64Array(measuredFrames).fill(NaN);
     const gpuMs = new Float64Array(measuredFrames).fill(NaN);
     const drawCalls = new Float64Array(measuredFrames);
     const triangles = new Float64Array(measuredFrames);
@@ -239,15 +291,17 @@ export async function runScenario(def: ScenarioDefinition, options: RunOptions):
                 // vsync: the interval between this frame and the previous one; unlocked: the frame's own cost
                 frameMs[i] = mode === "vsync" ? time - lastTime : cost;
                 cpuMs[i] = cost;
-                updateMs[i] = profile.section("update") + profile.section("fixed") + profile.section("collisions");
-                renderMs[i] = profile.section("render");
-                const gpu = profile.gpu;
-                gpuMs[i] = gpu === undefined ? NaN : gpu;
-                const stats = game.renderStats;
+                if (profile) {
+                    updateMs[i] = profile.section("update") + profile.section("fixed") + profile.section("collisions");
+                    renderMs[i] = profile.section("render");
+                    const gpu = profile.gpu;
+                    gpuMs[i] = gpu === undefined ? NaN : gpu;
+                }
+                const stats = game.renderStats as FrameStats;
                 drawCalls[i] = drawCallsOf(stats);
-                triangles[i] = stats.triangles3D;
-                drawn[i] = stats.objects3DDrawn + stats.objectsDrawn;
-                culled[i] = stats.objects3DCulled + stats.objectsCulled;
+                triangles[i] = stats.triangles3D ?? 0;
+                drawn[i] = (stats.objects3DDrawn ?? 0) + (stats.objectsDrawn ?? 0);
+                culled[i] = (stats.objects3DCulled ?? 0) + (stats.objectsCulled ?? 0);
                 if (counters.length) {
                     const values = instance.counters!();
                     for (let c = 0; c < counterNames.length; c++) counters[c][i] = values[counterNames[c]] ?? 0;
@@ -265,7 +319,7 @@ export async function runScenario(def: ScenarioDefinition, options: RunOptions):
                 const recent = frame > warmupFrames ? Array.from(frameMs.subarray(from, i + 1)) : [];
                 const last = recent.length ? recent[recent.length - 1] : cost;
                 const avg = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : cost;
-                const stats = game.renderStats;
+                const stats = game.renderStats as FrameStats;
                 onProgress({
                     phase: frame <= warmupFrames ? "warmup" : "measuring",
                     progress: frame / total,
@@ -274,7 +328,7 @@ export async function runScenario(def: ScenarioDefinition, options: RunOptions):
                     frameMs: last,
                     cpuMs: cost,
                     drawCalls: drawCallsOf(stats),
-                    triangles: stats.triangles3D,
+                    triangles: stats.triangles3D ?? 0,
                     recent,
                 });
             }
@@ -317,8 +371,9 @@ export async function runScenario(def: ScenarioDefinition, options: RunOptions):
         title: def.title,
         mode,
         completed: completed && measured === measuredFrames,
+        gpuWait,
         spec: def.spec,
-        load: { buildMs, firstFrameMs, warmupMaxMs },
+        load: { engineMs, buildMs, firstFrameMs, warmupMaxMs },
         frames: measured,
         wallMs,
         fps: fpsSummary(fm, wallMs),
@@ -326,8 +381,8 @@ export async function runScenario(def: ScenarioDefinition, options: RunOptions):
         pacing: pacingSummary(fm),
         cpu: {
             stepMs: distribution(cut(cpuMs)),
-            updateMs: distribution(cut(updateMs)),
-            renderMs: distribution(cut(renderMs)),
+            updateMs: profile ? distribution(cut(updateMs)) : null,
+            renderMs: profile ? distribution(cut(renderMs)) : null,
         },
         gpuMs: gpuValid.length ? distribution(gpuValid) : null,
         rendering: {

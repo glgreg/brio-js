@@ -6,6 +6,18 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- The benchmark site (`benchmarks/site`) runs every published release of `@brio-js/core` as well as the development
+  build, and compares them side by side: pick several builds, and each scenario runs on each build in its own page;
+  the comparison shows one column per build, deltas against a chosen baseline, overlaid frame-time charts, and a
+  score over the scenarios every build completed. Releases are read from npm at build time and bundled from their
+  integrity-checked tarballs. A scenario declares the oldest release that runs its exact workload and shows "not
+  supported in this version" on older ones (the 3D scenes need 0.3.0; `sprites` runs on every release). Reports carry
+  the engine build, the site commit and the skipped scenarios (schema `brio-bench/2`; `brio-bench/1` files still
+  open). The new `bench-site` job of `release.yml` rebuilds the site after each core release through a Vercel Deploy
+  Hook (repository secret `BENCH_SITE_DEPLOY_HOOK`).
+
 ## [0.4.0] - 2026-12-21
 
 ### Added

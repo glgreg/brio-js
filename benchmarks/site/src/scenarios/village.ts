@@ -2,7 +2,7 @@
 // church, market, castle, windmill and watermill with turning parts, a river with bridges, forests and mountains,
 // villagers walking the roads, a crowd cheering around a bonfire, chimney smoke, flames, embers, fireflies, clouds,
 // animated sea, a sky with procedural clouds, a shadow-casting sun and eight lanterns that light up at dusk.
-import { BrioCamera3D, BrioLight, BrioMaterial, BrioMesh, BrioObject3D, BrioShader } from "@brio-js/core";
+import { BrioCamera3D, BrioLight, BrioMaterial, BrioMesh, BrioObject3D, BrioShader } from "../brio";
 import {
     BILLBOARD_VERTEX,
     CameraPath,
@@ -136,6 +136,7 @@ export const village: ScenarioDefinition = {
         camera: "scripted spline, 50 s at 1/60 s steps",
         toneMapping: "AgX, exponential² fog",
     },
+    requires: { version: "0.3.0", features: 'point lights, shadow maps, BrioShader hooks, emissive "standard" materials, tone mapping and exposure' },
     credits: [
         { what: "Medieval Hexagon Pack", author: "Kay Lousberg (KayKit)", url: "https://kaylousberg.itch.io/kaykit-medieval-hexagon", license: KAYKIT_LICENSE },
         { what: "Adventurers Character Pack", author: "Kay Lousberg (KayKit)", url: "https://kaylousberg.itch.io/kaykit-adventurers", license: KAYKIT_LICENSE },

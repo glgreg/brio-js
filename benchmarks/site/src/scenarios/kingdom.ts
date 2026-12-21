@@ -2,7 +2,7 @@
 // individual draws (BrioJS has no instancing yet, package R-08). Stresses scene traversal, frustum culling, draw call
 // submission and the shadow pass, the "lots of objects" case of engine benchmarks (Godot's culling and
 // lights_and_meshes scenes, Unity's draw call tests).
-import { BrioCamera3D, BrioLight, BrioMaterial, BrioMesh, BrioObject3D, BrioShader } from "@brio-js/core";
+import { BrioCamera3D, BrioLight, BrioMaterial, BrioMesh, BrioObject3D, BrioShader } from "../brio";
 import { CameraPath, ModelLibrary, createGame, hexDistance, hexRange, hexToWorld, place, random, skyAssets, skyDome, v3 } from "./common";
 import { WATER_FRAGMENT, WATER_VERTEX } from "./shaders";
 import { KAYKIT_LICENSE, type ScenarioDefinition } from "./types";
@@ -45,6 +45,7 @@ export const kingdom: ScenarioDefinition = {
         lights: "1 directional sun with 2048² shadow map (box ±60 m) + hemisphere",
         camera: "scripted spline, 36 s",
     },
+    requires: { version: "0.3.0", features: '"standard" shading, shadow maps, a BrioShader sky and tone mapping' },
     credits: [{ what: "Medieval Hexagon Pack", author: "Kay Lousberg (KayKit)", url: "https://kaylousberg.itch.io/kaykit-medieval-hexagon", license: KAYKIT_LICENSE }],
 
     async build(settings) {

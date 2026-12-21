@@ -10,6 +10,12 @@ name: Release
 # The job "xr" does the same for @brio-js/xr (packages/xr/package.json and packages/xr/CHANGELOG.md, tag xr-vx.y.z),
 # after core, so a core version released by the same push is on npm before the XR package that needs it. It skips a
 # private manifest, and it refuses to publish while no released core version satisfies the XR peer range.
+#
+# The job "bench-site" then rebuilds the benchmark site (benchmarks/site, bm.briojs.gregorium.com), which bundles every
+# release of @brio-js/core found on npm at build time, so a new version becomes selectable there without any edit. It
+# calls the Vercel Deploy Hook in the BENCH_SITE_DEPLOY_HOOK repository secret and does nothing when it is not set.
+# A workflow triggered by the tag or the GitHub release would not run: they are created with GITHUB_TOKEN, whose
+# events start no workflows.
 
 on:
   push:
@@ -28,6 +34,9 @@ jobs:
   release:
     name: Publish the package.json version
     runs-on: ubuntu-latest
+    outputs:
+      published: ${{ steps.version.outputs.publish }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -245,3 +254,28 @@ jobs:
             --title "@brio-js/xr ${{ steps.version.outputs.version }}" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
             ${{ steps.version.outputs.prerelease }}
+
+  bench-site:
+    name: Refresh the benchmark site
+    needs: release
+    # Only after a push that published a new core version: the site builds every release found on npm
+    if: needs.release.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Call the Vercel Deploy Hook of the benchmark site
+        env:
+          HOOK: ${{ secrets.BENCH_SITE_DEPLOY_HOOK }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::notice::BENCH_SITE_DEPLOY_HOOK is not set: redeploy the benchmark site by hand to list the new version."
+            exit 0
+          fi
+          # The site build reads the registry document, which can lag behind the publish for a short while
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent https://registry.npmjs.org/@brio-js/core | grep -q "\"$VERSION\":"; then break; fi
+            sleep 10
+          done
+          curl --fail --silent --show-error --retry 3 --retry-delay 10 -X POST "$HOOK" > /dev/null
+          echo "The benchmark site is rebuilding with the new release."

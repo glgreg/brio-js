@@ -2,7 +2,7 @@
 // Phaser, Godot, Unity and others). Bouncing sprites with gravity are added in steps; each segment holds one count,
 // so the results read as frames per second at 1,000, 5,000, 10,000, 20,000 and 30,000 sprites. Everything is seeded,
 // so every run moves the same sprites the same way.
-import { BrioGame, BrioObject2D, BrioSprite } from "@brio-js/core";
+import { BrioGame, BrioObject2D, BrioSprite } from "../brio";
 import { random } from "./common";
 import type { ScenarioDefinition } from "./types";
 
@@ -35,6 +35,7 @@ export const sprites: ScenarioDefinition = {
         background: "1 full-screen image",
         dimension: "BrioJS 2D (BrioObject2D + BrioSprite)",
     },
+    requires: { version: "0.1.0", features: "2D sprites on layers and game.step(), in every release" },
     credits: [{ what: "Starter Kit Match-3 sprites", author: "Kenney", url: "https://github.com/KenneyNL/Starter-Kit-Match-3", license: "CC0 1.0" }],
 
     async build(settings) {

@@ -5,11 +5,12 @@
     "type": "module",
     "description": "BrioJS benchmark website: real-asset scenes measured in the browser, results exported as JSON.",
     "scripts": {
-        "dev": "vite",
-        "build": "node scripts/engine-types.mjs && tsc --noEmit && vite build",
-        "typecheck": "node scripts/engine-types.mjs && tsc --noEmit",
+        "dev": "node scripts/engines.mjs && vite",
+        "build": "node scripts/engines.mjs && node scripts/engine-types.mjs && tsc --noEmit && vite build",
+        "typecheck": "node scripts/engines.mjs && node scripts/engine-types.mjs && tsc --noEmit",
         "preview": "vite preview",
-        "shots": "node scripts/capture.mjs"
+        "shots": "node scripts/capture.mjs",
+        "engines": "node scripts/engines.mjs"
     },
     "devDependencies": {
         "typescript": "~5.9.3",

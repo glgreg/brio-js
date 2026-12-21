@@ -2,7 +2,7 @@
 // rendered four times while the lighting grows, so every segment sees identical geometry and only the lighting cost
 // changes: moon and sky only, then eight lanterns and spotlights, then moon shadows, then 4096² shadows with swinging
 // lanterns and sweeping spotlights. The difference between segments is the price of each lighting feature.
-import { BrioCamera3D, BrioLight, BrioMaterial, BrioMesh, BrioObject3D, BrioShader, type CSSColor } from "@brio-js/core";
+import { BrioCamera3D, BrioLight, BrioMaterial, BrioMesh, BrioObject3D, BrioShader, type CSSColor } from "../brio";
 import { GPU_PARTICLE_VERTEX, ModelLibrary, createGame, flatten, particleMesh, place, random, skyAssets, skyDome, uid, v3, type Vec3 } from "./common";
 import { MOTE_FRAGMENT, MOTE_PARTICLE } from "./shaders";
 import { KAYKIT_LICENSE, type ScenarioDefinition } from "./types";
@@ -84,6 +84,7 @@ export const graveyard: ScenarioDefinition = {
         camera: "the same 8 s loop in every segment (periodic arc around the crypt)",
         toneMapping: "AgX, linear fog 18–150 m",
     },
+    requires: { version: "0.3.0", features: "point and spot lights, shadow maps, BrioShader hooks, emissive materials and tone mapping" },
     credits: [{ what: "Halloween Bits", author: "Kay Lousberg (KayKit)", url: "https://kaylousberg.itch.io/halloween-bits", license: KAYKIT_LICENSE }],
 
     async build(settings) {

@@ -2,7 +2,7 @@
 // 400 × 400 grid of ocean with Gerstner waves (three wave evaluations per vertex for the normal) and rippled water, a
 // procedural terrain shader (fbm sand, grass and rock with a tide line), 90,000 grass blades bent by wind gusts in the
 // vertex shader and a sky with fbm clouds over the whole screen. Three shots put each workload in front of the camera.
-import { BrioCamera3D, BrioLight, BrioMaterial, BrioMesh, BrioObject3D, BrioShader } from "@brio-js/core";
+import { BrioCamera3D, BrioLight, BrioMaterial, BrioMesh, BrioObject3D, BrioShader } from "../brio";
 import { CameraPath, ModelLibrary, createGame, flatten, place, random, skyAssets, skyDome, v3 } from "./common";
 import { GRASS_FRAGMENT, GRASS_VERTEX, TERRAIN_FRAGMENT, WATER_FRAGMENT, WATER_VERTEX } from "./shaders";
 import { KAYKIT_LICENSE, type ScenarioDefinition } from "./types";
@@ -178,6 +178,7 @@ export const tidewater: ScenarioDefinition = {
         camera: "scripted spline, 30 s",
         toneMapping: "AgX, linear fog 140–650 m",
     },
+    requires: { version: "0.3.0", features: 'BrioShader hooks for the ocean, terrain, grass and sky, "standard" shading, shadow maps and tone mapping' },
     credits: [{ what: "Medieval Hexagon Pack", author: "Kay Lousberg (KayKit)", url: "https://kaylousberg.itch.io/kaykit-medieval-hexagon", license: KAYKIT_LICENSE }],
 
     async build(settings) {
