@@ -33,7 +33,8 @@ architecture, not of the current implementation. `docs/architecture/TARGET_ARCHI
   (Node 22 and 24: typecheck, tests, build, package content check; separate jobs run the Playwright suite and the
   benchmarks in Chromium, the latter keeping its JSON as an artifact); every push to `main` publishes the
   `package.json` version to npm with provenance and creates its `v<version>` tag and GitHub release, once
-  (`.github/workflows/release.yml`).
+  (`.github/workflows/release.yml`); its `xr` job does the same afterwards for `packages/xr` (`@brio-js/xr`, tag
+  `xr-v<version>`).
 
 ## 3. Structure and Patterns
 
