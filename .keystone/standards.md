@@ -50,15 +50,14 @@
   `GLOSSARY.md` (`trigger`, never `sensor`; `BrioAtlas`, never `BrioSpriteAtlas`; `BrioConsole`, never `BrioLogger`).
 - **Formatting**: Prettier (`.prettierrc`: 4 spaces, width 100, semicolons).
 - **Types**: strict TypeScript; template literal types, discriminated unions and generics where they improve
-  autocompletion. Code never escapes the checker, in `src/`, `tests/`, `e2e/` or `showcase/`: no `any` (written or
+  autocompletion. Code never escapes the checker, in `src/`, `tests/` or `e2e/`: no `any` (written or
   inferred: a `JSON.parse` result or other `any` value is annotated `unknown` and narrowed), no non-null assertions
   (`value!`: check the value or throw), no double assertions (`x as unknown as T`), no `Function` or `Object` types
   and no `@ts-ignore`, `@ts-expect-error` or `@ts-nocheck` (type tests use `expectTypeOf`). Tests name a test double
   or a deliberately invalid input only through `fake()` / `invalid()` in `tests/helpers/fake.ts`, and unwrap an
   optional value with `must()`. A single `as` is kept for a value whose type the code cannot check (a generic
   storage read, a module served as plain JavaScript) and says why next to it. `npm run typecheck` runs
-  `scripts/check-type-escapes.mjs` after both TypeScript projects (`tsconfig.json`, `tsconfig.tests.json`), and the
-  showcase build runs it on `showcase/tsconfig.json`.
+  `scripts/check-type-escapes.mjs` after both TypeScript projects (`tsconfig.json`, `tsconfig.tests.json`).
 - **Performance**: zero allocation in the game loop; dense arrays and module-level comparators in hot paths.
 - **Numbers in hot paths**: numeric private fields have an initializer (`#x: number = 0`), because a field declared
   without one starts as `undefined` and V8 then boxes every floating-point write to it. Code that runs per object

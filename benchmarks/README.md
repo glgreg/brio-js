@@ -5,7 +5,7 @@ Scripted scenes that measure the engine the same way on every run (package F-03 
 request cites a result file produced here.
 
 For measurements on a player's own machine, with complete scenes built from real assets, see the benchmark website
-in [`site/`](./site/README.md) (deployed at <https://bm.briojs.gregorium.com>).
+<https://bm.briojs.gregorium.com> ([`brio-js/benchmark`](https://github.com/brio-js/benchmark)).
 
 ## Running
 

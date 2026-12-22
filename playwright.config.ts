@@ -38,6 +38,8 @@ export default defineConfig({
                 viewport,
                 deviceScaleFactor: 1,
                 launchOptions: {
+                    // A browser that is already installed, instead of the one of this Playwright version
+                    executablePath: process.env.BRIO_E2E_CHROMIUM || undefined,
                     // SwiftShader (CPU) WebGL2: identical pixels on any host, no GPU required in CI
                     args: [
                         "--use-gl=angle",

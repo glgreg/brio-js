@@ -7,7 +7,7 @@ conventions the codebase follows. The detailed engineering conventions live in
 ## Setup
 
 ```sh
-git clone https://github.com/glgreg/brio-js.git
+git clone https://github.com/brio-js/brio-js.git
 cd brio-js
 npm install
 ```
@@ -97,41 +97,36 @@ nothing. To release:
 2. Open a pull request from `develop` into `main` and merge it when CI is green.
 
 Every merge into `main` is a release, so `main` accepts changes only through pull requests, and a pull request into
-`main` must bring a new version: the "Release version" CI job (`scripts/check-release-version.mjs`) fails when the
+`main` must bring a new version: the "Release version" CI job fails when the
 version in `package.json` is not greater than the one on `main`, when its tag exists, when `CHANGELOG.md` has no
 `## [<x.y.z>]` section and link, or when `[Unreleased]` still has entries. While the major version is `0`, a version
 with new features or breaking changes bumps the minor number (`0.2.0` to `0.3.0`) and a version with fixes only bumps
 the patch number.
 
-Versions with a prerelease suffix (`0.3.0-beta.1`) are published under the `next` dist-tag. The workflow needs the
-`NPM_TOKEN` repository secret: an npm granular access token with publish rights on every package the workflow
-publishes (`@brio-js/core` and `@brio-js/xr`; a token limited to `@brio-js/core` cannot publish the first version of
-`@brio-js/xr`, so give it the `@brio-js` scope).
+Versions with a prerelease suffix (`0.3.0-beta.1`) are published under the `next` dist-tag. A merge into `develop`
+also publishes: a prerelease `<x.y.z>-next.<run>` of the next patch version, on the `next` dist-tag, without a tag or a
+GitHub release. Both come from the reusable workflow of [`brio-js/.github`](https://github.com/brio-js/.github#releasing-a-package),
+which publishes through npm trusted publishing and falls back to the `NPM_TOKEN` repository secret while
+`@brio-js/core` has no trusted publisher.
 
-### Releasing `@brio-js/xr`
+## The other repositories
 
-`packages/xr` has its own versions, in `packages/xr/package.json`, and its own `packages/xr/CHANGELOG.md`. The `xr`
-job of the same workflow runs after the core job on every push to `main` and publishes the XR version when it is not on
-npm yet, with the tag `xr-v<version>` and a GitHub release. It does nothing while the manifest is `private`, and it
-fails while no released core satisfies the XR peer range (`peerDependencies`), so a core that XR needs must be released
-first or in the same merge.
+`@brio-js/xr`, `@brio-js/mcp`, the playground, the website and the benchmark site live in their own repositories
+([ADR 0009](./docs/adr/0009-one-repository-per-deliverable.md)). The `Downstream` jobs of the CI install the core of
+your pull request in each of them and run their checks. `xr` and `mcp` must pass; the websites only report.
 
-1. On `develop`, set the version in `packages/xr/package.json` (and `BRIO_XR_VERSION` in `packages/xr/src/version.ts`,
-   which a test keeps equal) and rename `## [Unreleased]` of `packages/xr/CHANGELOG.md` to
-   `## [<x.y.z>] - <date>`, with a link at the bottom. When the XR package needs a new core, raise the peer range and
-   `BRIO_XR_CORE_RANGE` together.
-2. Merge into `main` as for core. A pull request into `main` may release core, XR or both: the "Release version" job
-   accepts any of them and checks the changelog of each package it releases. To release core alone while XR has
-   unreleased changes, leave the XR version as it is on `main`; before the first XR release, when `main` has no public
-   XR version, set `"private": true` in `packages/xr/package.json` for that merge.
+When a change needs both sides, use the same branch name in both repositories: the downstream check then tests your
+branch instead of `develop`. Merge core first. `packages/xr` is a frozen copy that leaves this repository after the
+first release of `@brio-js/xr`; send XR changes to [`brio-js/xr`](https://github.com/brio-js/xr).
 
 ## Running on a headset
 
 WebXR needs a secure context, which `localhost` is. To try a local build on a Meta Quest, enable developer mode,
 connect the headset over USB, run `adb reverse tcp:8080 tcp:8080` and open `http://localhost:8080/...` (for example
 `examples/3d-vr-gallery/`) in the headset browser, with the repository served on port 8080. Desktop Chromium's
-`chrome://inspect` shows the headset's tabs and console. `/xr-check/` on the showcase deployment reports the headset's
-WebXR capabilities and frame times without a local server (`showcase/public/xr-check/`).
+`chrome://inspect` shows the headset's tabs and console. The
+[VR check page](https://playground.briojs.gregorium.com/xr-check/) of the playground reports the headset's WebXR
+capabilities and frame times without a local server.
 
 ## Architecture Context (Keystone)
 
