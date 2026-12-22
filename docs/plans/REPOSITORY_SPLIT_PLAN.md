@@ -108,7 +108,7 @@ Each phase ends in a working state and can be the last one.
 
 - [ ] Move `release.yml` to trusted publishing and prove it with a `next` version. **Before January 2027.** The workflow is ready: it uses the trusted publisher when npm has one and falls back to `NPM_TOKEN`. A maintainer registers the publisher on npm (repository `brio-js/brio-js`, workflow `release.yml`), then deletes `NPM_TOKEN` and the `secrets` block of `release.yml`.
 - [x] Deploy the playground from its own repository (this replaces reconnecting `brio-js-preview` to this one). Lumen Vigil runs with the fallback materials: its licensed `vendor/` sheets are not in git and reach production only through a CLI deployment.
-- [ ] Protect `main`: pull requests only, CI required.
+- [ ] Protect `main` in the seven repositories: pull requests only, CI required. Needs an administrator: cloud sessions cannot change branch protection.
 - [x] Replace the remaining `glgreg/brio-js` links.
 - [x] Let `playwright.config.ts` read an optional browser path from an environment variable (`BRIO_E2E_CHROMIUM`), so cloud sessions run `npm run test:e2e` without a second browser.
 
@@ -117,7 +117,7 @@ Each phase ends in a working state and can be the last one.
 - [x] Confirm section 2 and write ADR 0009.
 - [x] Create the six repositories, public, with `develop` and `main`.
 - [x] Write the reusable workflows and move the CI of core to them.
-- [ ] Publish `next` versions of core from `develop`. The workflow runs on every push to `develop`; check the first run.
+- [x] Publish `next` versions of core from `develop`. The first one, `0.4.1-next.7`, came from the merge of the split, still with `NPM_TOKEN`.
 
 ### Phase 2: benchmark site
 
