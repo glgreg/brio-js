@@ -23,8 +23,8 @@ While the major version is `0`, minor releases may include breaking changes.
   that view's matrices, viewport and frustum culling.
 - `WebGL2Backend.setPresentationTarget()` (`WebGL2PresentationTarget`) and `WebGL2Backend.context`: draw straight into
   an external framebuffer instead of compositing onto the 2D canvas.
-- `@brio-js/xr` (`packages/xr`, a separate package with its own versions and
-  [changelog](./packages/xr/CHANGELOG.md); first release planned as `0.1.0-beta.0` on the `next` dist-tag, after this
+- `@brio-js/xr` (a separate package with its own versions and
+  [changelog](https://github.com/brio-js/xr/blob/main/CHANGELOG.md); first release planned as `0.1.0-beta.0` on the `next` dist-tag, after this
   core version): `BrioXR` enters an `immersive-vr` WebXR session, renders a `BrioCamera3D` in stereo through the three
   hooks above, and exposes the player `origin`, `worldScale`, the `head` pose and session events. Tested with a fake
   session and an emulated WebXR runtime in Playwright, and run on a Meta Quest 3S.
