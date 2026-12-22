@@ -28,7 +28,6 @@ on:
     paths:
       - "src/**"
       - "benchmarks/**"
-      - "!benchmarks/site/**"
       - "package.json"
       - "package-lock.json"
 

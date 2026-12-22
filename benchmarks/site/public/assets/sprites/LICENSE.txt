@@ -1,7 +1,0 @@
-Sprites from "Starter Kit Match-3" by Kenney (https://github.com/KenneyNL/Starter-Kit-Match-3).
-The kit's README states: "2D Sprites (CC0 licensed)". Creative Commons Zero, CC0 1.0:
-https://creativecommons.org/publicdomain/zero/1.0/
-
-Files: background.png (sprites/backgrounds/background.png), gem.png (sprites/tiles/tile-gem.png),
-grass.png (sprites/tiles/tile-grass.png), gear.png (sprites/tiles/tile-spikes.png),
-alien.png (sprites/tiles/tile-kenney.png), sparkle.png (sprites/particles/sparkle.png).

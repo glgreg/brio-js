@@ -489,7 +489,7 @@ must, M. Depends on WP-21, WP-35. Stone: `shaders`.
 
 - `canvas` domain with Godot's built-ins: `UV, COLOR, TEXTURE, SCREEN_UV, NORMAL_MAP, TIME`, optional `light()`.
 - The 2D API matches the 3D one: `object.material = "mat_outline"`, with `BrioObject2D` referencing a material by name, and `game.preload` loading the `.glsl` file. A batch breaks on shader change.
-- `examples/shader-lab`: an editor, live recompile, error list with line links, and parameter sliders generated from uniforms and annotations. The `showcase/` playground already integrates Monaco, so check it before writing a new editor.
+- `examples/shader-lab`: an editor, live recompile, error list with line links, and parameter sliders generated from uniforms and annotations. The playground (`brio-js/playground`) already integrates Monaco, so check it before writing a new editor.
 
 Accept: the lab survives invalid input, shows the correct line, and keeps drawing the last good program.
 

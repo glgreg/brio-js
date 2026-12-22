@@ -12,7 +12,7 @@
 
 <p align="center">
     <a href="https://www.npmjs.com/package/@brio-js/core"><img src="https://img.shields.io/npm/v/@brio-js/core.svg" alt="npm"></a>
-    <a href="https://github.com/glgreg/brio-js/actions/workflows/ci.yml"><img src="https://github.com/glgreg/brio-js/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="https://github.com/brio-js/brio-js/actions/workflows/ci.yml"><img src="https://github.com/brio-js/brio-js/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
     <a href="./LICENSE.txt"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
@@ -77,7 +77,8 @@ full source:
 | **Prism Stack** | 3D neon glass stacker with PBR and point lights | [Play](https://playground.briojs.gregorium.com/play?game=prism-stack) | [Open in playground](https://playground.briojs.gregorium.com/playground?template=prism-stack) |
 | **Comet Garden** | 2D risograph-style gravity puzzle | [Play](https://playground.briojs.gregorium.com/play?game=comet-garden) | [Open in playground](https://playground.briojs.gregorium.com/playground?template=comet-garden) |
 
-The website source lives in [`showcase/`](./showcase/README.md).
+The games and the playground live in [`brio-js/playground`](https://github.com/brio-js/playground), and the website in
+[`brio-js/website`](https://github.com/brio-js/website).
 
 ## Installation
 
@@ -181,7 +182,7 @@ The [`examples/`](./examples/README.md) folder has five complete, runnable proje
 To run them locally:
 
 ```bash
-git clone https://github.com/glgreg/brio-js.git && cd brio-js
+git clone https://github.com/brio-js/brio-js.git && cd brio-js
 npm install && npm run build
 node e2e/serve.mjs 8080   # zero-dependency static server; then open http://localhost:8080/examples/2d-star-catcher/
 ```
@@ -272,7 +273,7 @@ Known issues and the roadmap are tracked in [`docs/ROADMAP.md`](./docs/ROADMAP.m
 
 - [Roadmap and known issues](./docs/ROADMAP.md)
 - [Domain glossary](./GLOSSARY.md): the engine's ubiquitous language.
-- [Examples](./examples/README.md) and the [website and playground](./showcase/README.md).
+- [Examples](./examples/README.md) and the [playground](https://playground.briojs.gregorium.com/playground).
 
 **Architecture**
 
@@ -280,7 +281,7 @@ Known issues and the roadmap are tracked in [`docs/ROADMAP.md`](./docs/ROADMAP.m
 - [Rendering study](./docs/architecture/RENDERING_STUDY_THREEJS.md): techniques studied from three.js and the WebGPU plan.
 - [MCP game authoring](./docs/architecture/MCP_GAME_AUTHORING.md): the proposed MCP server for agentic game creation.
 - [Game lifecycle plan](./docs/plans/GAME_LIFECYCLE_PLAN.md) (the current plan) and its [study](./docs/architecture/GAME_LIFECYCLE_STUDY.md): what a complete 2D and 3D game still needs from the engine.
-- [Render quality and WebGPU study](./docs/architecture/RENDER_QUALITY_AND_WEBGPU_STUDY.md) and [MCP package plan](./docs/plans/MCP_PACKAGE_PLAN.md).
+- [Render quality and WebGPU study](./docs/architecture/RENDER_QUALITY_AND_WEBGPU_STUDY.md) and [MCP package plan](https://github.com/brio-js/mcp/blob/main/docs/PLAN.md).
 
 **Architecture decision records**
 
@@ -294,6 +295,7 @@ Known issues and the roadmap are tracked in [`docs/ROADMAP.md`](./docs/ROADMAP.m
 | [0006](./docs/adr/0006-mcp-agentic-game-authoring.md) | MCP agentic game authoring |
 | [0007](./docs/adr/0007-third-party-code-policy.md) | Third-party code policy |
 | [0008](./docs/adr/0008-two-tier-interface-and-react-package.md) | Two-tier interface (canvas widgets and DOM roots) and the React package |
+| [0009](./docs/adr/0009-one-repository-per-deliverable.md) | One repository per deliverable, with a downstream check in core |
 
 ## Contributing
 
@@ -304,7 +306,7 @@ npm run test:e2e   # the examples in a real browser (Playwright, Chromium)
 npm run test:watch
 ```
 
-Issues and pull requests are welcome at [github.com/glgreg/brio-js](https://github.com/glgreg/brio-js/issues); see
+Issues and pull requests are welcome at [github.com/brio-js/brio-js](https://github.com/brio-js/brio-js/issues); see
 [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the setup, branch and commit conventions. The detailed engineering
 checklist is [`TODO.md`](./TODO.md).
 

@@ -8,7 +8,8 @@ Evidence and reasons:
 
 - [`GAME_LIFECYCLE_STUDY.md`](../architecture/GAME_LIFECYCLE_STUDY.md): state of the engine, target capability classes, engine and developer responsibility, decisions DL-01 to DL-11, third-party sources.
 - [`RENDER_QUALITY_AND_WEBGPU_STUDY.md`](../architecture/RENDER_QUALITY_AND_WEBGPU_STUDY.md): WebGPU, shader languages, upscaling, optimization order, low-fidelity rendering.
-- [`MCP_PACKAGE_PLAN.md`](./MCP_PACKAGE_PLAN.md): the `@brio-js/mcp` package, track M.
+- [`docs/PLAN.md` of `brio-js/mcp`](https://github.com/brio-js/mcp/blob/main/docs/PLAN.md): the `@brio-js/mcp` package, track M.
+- [`REPOSITORY_SPLIT_PLAN.md`](./REPOSITORY_SPLIT_PLAN.md): one repository per deliverable (ADR 0009), with the steps that are still open.
 - [`XR_STUDY_PLAN.md`](./XR_STUDY_PLAN.md): the study of virtual and mixed reality through WebXR, track V (decision DL-11).
 - [`ENGINE_COMPLETION_PLAN.md`](./ENGINE_COMPLETION_PLAN.md): the detailed design of the work packages WP-00 to WP-54. This plan **does not repeat those designs**. A package here that says "Design: WP-25" is implemented from that section, with the scope and changes written here.
 
@@ -104,7 +105,7 @@ L6 Scale            R-08 R-09 R-10 R-12 R-11 Q-02
 L7 Authoring        A-06 A-07 A-08 A-09 A-10 A-11 C-06
 L8 WebGPU           G-01 G-02 G-03 G-04 G-05 Q-04
 L9 Delivery         X-01 X-02 X-03 X-04 X-05 P-04 P-05 C-03 C-07 U-07
-MCP                 M-01 to M-09, in parallel from L0 (see MCP_PACKAGE_PLAN.md)
+MCP                 M-01 to M-09, in parallel from L0 (see docs/PLAN.md of brio-js/mcp)
 XR                  V-00 study, phases 0 to 3 in parallel from L0; V-01 onward after DL-11 (R-01 slice 2 went first, see R-01)
 ```
 
@@ -121,13 +122,17 @@ Notes on the order:
   - Touch games and visual novels: U-01, U-03, U-04, U-05, U-06, C-04, C-05, C-03.
 - **Releases.** Which packages make each version is the maintainers' decision. The v0.3 list in `docs/ROADMAP.md` predates this plan and names a WebGPU backend, which this plan places after the shared layer (L8). A suggestion, to be confirmed: v0.3 as L0 and L1, the interface contract with DOM roots and the React package (U-01, U-03, U-04), and the first MCP release (M-01 to M-04).
 
-### Where work stands (updated 2026-12-21)
+### Where work stands (updated 2026-12-22)
 
 Read this first in a new session; the package entries below hold the details.
 
+The repository was split on 2026-12-22 (ADR 0009): `xr`, `mcp`, `playground`, `website` and `benchmark` are repositories
+of the `brio-js` organization, and this one keeps `@brio-js/core`. M-01 is done in `brio-js/mcp`. `packages/xr` stays
+here, frozen, until `@brio-js/xr` has its first release.
+
 Released in `@brio-js/core` 0.4.0 (cut on `develop` on 2026-12-21, published when `develop` is merged into `main`;
 `@brio-js/xr` stays private until its first beta, after this release):
-- F-03 follow-up: the benchmark site (`benchmarks/site`, deployed at bm.briojs.gregorium.com, kept out of the npm
+- F-03 follow-up: the benchmark site (`brio-js/benchmark` since 2026-12-22, deployed at bm.briojs.gregorium.com, kept out of the npm
   package).
 - R-01 slices 2 and 3: render contract v2 on WebGL2 and render targets.
 - T-01 slice 1: the instanced sprite batcher (`renderer2D`).
@@ -1308,7 +1313,7 @@ P2, M. No dependencies; needs a headset (the maintainer's Meta Quest 3S). Plan: 
 - Phases 0 to 3 first: development loop on the device, capability probe, raw WebGL2 budget spike, engine spike on a throwaway branch. Report to the maintainers with the proposed core hooks and review notes on R-01.
 - Then the remaining phases, as the packages they depend on exist.
 
-Accept: `docs/architecture/XR_STUDY.md` with measured capabilities and budgets of the device, ADR 0009 proposed, and track V filled with packages that replace the draft of the study plan, section 6.
+Accept: `docs/architecture/XR_STUDY.md` with measured capabilities and budgets of the device, an ADR for the core hooks proposed, and track V filled with packages that replace the draft of the study plan, section 6.
 
 Progress (2026-12-16, on the maintainer's request to build the module before the device phases): phase 3 and phase 9 were done against an emulated WebXR runtime, not on the Quest 3S. Since 2026-12-18 the capability probe of phase 1 has first results on the device (`/xr-check/`, XR study plan, phase 1): frame rates, `OVR_multiview2`, and frame times of the engine at three loads. Phase 0 is written up in `CONTRIBUTING.md` ("Running on a headset"); phase 2 (the raw WebGL2 budget spike) is still open.
 
@@ -1317,6 +1322,7 @@ Progress (2026-12-16, on the maintainer's request to build the module before the
 - Tests: unit tests with a fake session (`packages/xr/tests`), the core hooks (`tests/game/XRHooks.test.ts`) and `e2e/xr.spec.ts`, which installs a small hand-written WebXR emulation (`e2e/tools/fakeXR.ts`, no dependency) and checks the stereo image: eye disparity, head rotation, origin movement and exit back to the page.
 - R-01 review notes: each view is a full compositor pass, so culling, the render list sort and the shadow map run once per eye. Slice 2 should let views of one camera share the shadow map and the culled list (union frustum), and multiview stays a later option.
 - Not done: controllers and hands (phase 4), interface in the world, audio listener from the head pose (S-04 hook exists in the plan), mixed reality and WebGPU.
+- Since 2026-12-22 XR is developed and released in `brio-js/xr` (ADR 0009), with its own CI and version check. The next item describes the earlier setup in this repository, which no longer exists.
 - Publishing (2026-12-21, on the maintainer's request): `packages/xr` is no longer private and is set up for a first beta, `0.1.0-beta.0` on the npm dist-tag `next`, with its own `CHANGELOG.md`, license and metadata. The `xr` job of `release.yml` publishes it after core, with the tag `xr-v<version>`, and only once a released core satisfies its peer range (`>=0.4.0 <0.5.0`), so core 0.4.0 goes first. `scripts/check-release-version.mjs` accepts a merge into `main` that releases core, XR or both. `enterVR()` fails with one message naming both packages when the installed core lacks the hooks. The package has no dependencies, so it keeps the root lockfile and CI instead of the separate ones DL-07 describes for `packages/mcp`. For the merge that releases core 0.4.0 the manifest is held `"private": true` (maintainer's choice on 2026-12-21: core first, in its own merge); the beta ships with the next merge into `main` that removes the flag and cuts `packages/xr/CHANGELOG.md`.
 
 ## 6. Stones and glossary
