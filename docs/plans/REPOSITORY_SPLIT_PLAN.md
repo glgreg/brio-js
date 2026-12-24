@@ -24,14 +24,14 @@ Three problems exist today, whatever is decided about the split:
 
 The split reverses recorded decisions: DL-07 and ADR 0006 put `@brio-js/mcp` in this repository, and DL-11 gives `@brio-js/xr` the same layout. The reason recorded was that the bridge protocol and introspection change together with core, and one pull request should change both sides with one CI run. Section 5 replaces that guarantee with a downstream check. ADR 0009 supersedes the "Layout" item of ADR 0006 and the layout part of DL-07 and DL-11.
 
-| Id   | Decision                                   | Recommendation                                                                                                                                     |
-| ---- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| RS-1 | One repository per deliverable             | Yes, with the downstream check of section 5 in place before any code moves                                                                         |
-| RS-2 | Name of the core repository                | Keep `brio-js/brio-js`. Renaming it breaks links, npm provenance and the Vercel links for no gain                                                  |
-| RS-3 | Where games, templates and the player live | With the playground: it copies game files from its own origin                                                                                      |
-| RS-4 | Domains                                    | Playground keeps `playground.briojs.gregorium.com`; the landing page gets `briojs.gregorium.com`, which reaches Vercel today but has no deployment |
-| RS-5 | Engine version used by the sites           | A pinned npm version in production, the `next` version in previews                                                                                 |
-| RS-6 | Visibility                                 | Public, like this repository: provenance needs a public source, and the downstream check needs no token                                            |
+| Id   | Decision                                   | Recommendation                                                                                                                                                                                 |
+| ---- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RS-1 | One repository per deliverable             | Yes, with the downstream check of section 5 in place before any code moves                                                                                                                     |
+| RS-2 | Name of the core repository                | Rename `brio-js/brio-js` to `brio-js/core` once every module has left it, to match `@brio-js/core` (phase 6). Changed by the maintainer on 2026-12-24; the first decision was to keep the name |
+| RS-3 | Where games, templates and the player live | With the playground: it copies game files from its own origin                                                                                                                                  |
+| RS-4 | Domains                                    | Playground keeps `playground.briojs.gregorium.com`; the landing page gets `briojs.gregorium.com`, which reaches Vercel today but has no deployment                                             |
+| RS-5 | Engine version used by the sites           | A pinned npm version in production, the `next` version in previews                                                                                                                             |
+| RS-6 | Visibility                                 | Public, like this repository: provenance needs a public source, and the downstream check needs no token                                                                                        |
 
 Alternative considered: keep one repository and give each part its own workflow and Vercel root directory. It is less work and keeps atomic changes, but every part shares one `main`, one release gate and one issue list, which is what this plan is meant to remove.
 
@@ -107,9 +107,9 @@ Each phase ends in a working state and can be the last one.
 ### Phase 0: repairs in this repository
 
 - [x] Move `release.yml` to trusted publishing and prove it with a `next` version. Done on 2026-12-24: `0.4.1-next.8` was published by the trusted publisher (repository `brio-js/brio-js`, workflow `release.yml`), with no token in the workflow.
-- [ ] Delete the `NPM_TOKEN` repository secret, revoke the token on npm, and set the package to disallow tokens. Needs a maintainer.
+- [x] Delete the `NPM_TOKEN` repository secret and revoke the token on npm (2026-12-24, by a maintainer).
 - [x] Deploy the playground from its own repository (this replaces reconnecting `brio-js-preview` to this one). Lumen Vigil runs with the fallback materials: its licensed `vendor/` sheets are not in git and reach production only through a CLI deployment.
-- [ ] Protect `main` in the seven repositories: pull requests only, CI required. Needs an administrator: cloud sessions cannot change branch protection.
+- [x] Protect `main` in the seven repositories: pull requests only, CI required (2026-12-24, ruleset "Protect main" in each repository). The ruleset names the required checks, so renaming a CI job means updating it, or pull requests into `main` wait for a check that never runs.
 - [x] Replace the remaining `glgreg/brio-js` links.
 - [x] Let `playwright.config.ts` read an optional browser path from an environment variable (`BRIO_E2E_CHROMIUM`), so cloud sessions run `npm run test:e2e` without a second browser.
 
@@ -129,8 +129,8 @@ Each phase ends in a working state and can be the last one.
 ### Phase 3: XR
 
 - [x] Extract the files of section 3 with their history and add the downstream check to core.
-- [ ] Publish `0.1.0-beta.0` on the `next` dist-tag from `brio-js/xr`, then configure its trusted publisher.
-- [ ] Remove `packages/xr`, the VR example and the XR browser tests from core. It waits for the publication (section 8). The `xr` job of `release.yml` and the XR part of the version check are already gone, so only `brio-js/xr` can publish the package.
+- [x] Publish `0.1.0-beta.0` on the `next` dist-tag from `brio-js/xr`, then configure its trusted publisher. Done on 2026-12-24: a maintainer published the first version, and `0.1.0-next.3` came from the trusted publisher.
+- [x] Remove `packages/xr`, the VR example and the XR browser tests from core. The `xr` job of `release.yml` and the XR part of the version check are already gone, so only `brio-js/xr` can publish the package.
 
 ### Phase 4: playground and landing page
 
@@ -144,7 +144,16 @@ Each phase ends in a working state and can be the last one.
 - [x] Start M-01 in `brio-js/mcp`. M-02 (the agent surface) stays in core and blocks most of the later packages.
 - [ ] Publish the first version of `@brio-js/mcp`, then configure its trusted publisher.
 
-Phases 2 to 4 are independent of each other after phase 1.
+### Phase 6: rename the core repository
+
+Last step, after every module has its own repository and first release (phases 2 to 5). The name then matches the package, as in `brio-js/xr` and `brio-js/mcp`.
+
+- [ ] Rename `brio-js/brio-js` to `brio-js/core` on GitHub (Settings, General). Needs an administrator. GitHub redirects the old address while no other repository takes the name `brio-js/brio-js`, so do not reuse it.
+- [ ] In the same step, register the trusted publisher of `@brio-js/core` again with the repository `core`, and change `repository.url`, `homepage` and `bugs` in `package.json`: npm compares both with the repository that publishes, so no release works between the rename and this change. Prove it with a `next` version.
+- [ ] Update the links and mentions of `brio-js/brio-js` in this repository, `xr`, `mcp`, the websites and `.github`, including the changelog compare links and the README badges.
+- [ ] Check what is tied to the repository name: branch protection, the Claude GitHub App, and the environments of cloud sessions.
+
+Phases 2 to 4 are independent of each other after phase 1. Phase 6 waits for all of them.
 
 ## 8. Moving code safely
 

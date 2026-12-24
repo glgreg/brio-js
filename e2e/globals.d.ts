@@ -1,5 +1,4 @@
 import type { BrioStorage, BrioTextReveal } from "../src/index";
-import type { BrioXR } from "../packages/xr/src/index";
 
 /**
  * Values the e2e pages and page scripts put on `window`, so the specs read them with their types. Each page sets only
@@ -21,10 +20,6 @@ declare global {
         __brioLoseContext?: WEBGL_lose_context;
         /** Runs `n` frames of the heap scenario. */
         __run?: (n: number) => void;
-        /** The XR controller of the XR spec. */
-        brioXR?: BrioXR;
-        /** Number of `update()` calls of the XR spec's game. */
-        brioUpdates?: () => number;
     }
 }
 

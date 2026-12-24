@@ -128,8 +128,7 @@ Notes on the order:
 Read this first in a new session; the package entries below hold the details.
 
 The repository was split on 2026-12-22 (ADR 0009): `xr`, `mcp`, `playground`, `website` and `benchmark` are repositories
-of the `brio-js` organization, and this one keeps `@brio-js/core`. M-01 is done in `brio-js/mcp`. `packages/xr` stays
-here, frozen, until `@brio-js/xr` has its first release.
+of the `brio-js` organization, and this one keeps `@brio-js/core`. M-01 is done in `brio-js/mcp`.
 
 Released in `@brio-js/core` 0.4.0 (cut on `develop` on 2026-12-21, published when `develop` is merged into `main`;
 `@brio-js/xr` stays private until its first beta, after this release):
