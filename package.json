@@ -1,7 +1,7 @@
 {
     "name": "@brio-js/core",
     "version": "0.4.0",
-    "description": "Zero-dependency 2D and 3D web game engine in TypeScript: an approachable object-oriented API over a data-oriented ECS core, with WebGPU and WebGL2 rendering, Canvas2D fallback, Web Audio, scenes, and binary save states.",
+    "description": "Zero-dependency 2D and 3D web game engine in TypeScript: a friendly API over an ECS core, with WebGPU, WebGL2, audio, input and save states.",
     "keywords": [
         "game-engine",
         "gamedev",
@@ -21,13 +21,13 @@
         "zero-dependency",
         "education"
     ],
-    "homepage": "https://github.com/brio-js/brio-js#readme",
+    "homepage": "https://github.com/brio-js/core#readme",
     "bugs": {
-        "url": "https://github.com/brio-js/brio-js/issues"
+        "url": "https://github.com/brio-js/core/issues"
     },
     "repository": {
         "type": "git",
-        "url": "git+https://github.com/brio-js/brio-js.git"
+        "url": "git+https://github.com/brio-js/core.git"
     },
     "license": "MIT",
     "author": {

@@ -142,16 +142,17 @@ Each phase ends in a working state and can be the last one.
 ### Phase 5: MCP
 
 - [x] Start M-01 in `brio-js/mcp`. M-02 (the agent surface) stays in core and blocks most of the later packages.
-- [ ] Publish the first version of `@brio-js/mcp`, then configure its trusted publisher.
+- [x] Publish the first version of `@brio-js/mcp`, then configure its trusted publisher. Done on 2026-12-24: a maintainer published `0.1.0-beta.0`, and `0.1.0-next.3` came from the trusted publisher.
 
 ### Phase 6: rename the core repository
 
 Last step, after every module has its own repository and first release (phases 2 to 5). The name then matches the package, as in `brio-js/xr` and `brio-js/mcp`.
 
-- [ ] Rename `brio-js/brio-js` to `brio-js/core` on GitHub (Settings, General). Needs an administrator. GitHub redirects the old address while no other repository takes the name `brio-js/brio-js`, so do not reuse it.
-- [ ] In the same step, register the trusted publisher of `@brio-js/core` again with the repository `core`, and change `repository.url`, `homepage` and `bugs` in `package.json`: npm compares both with the repository that publishes, so no release works between the rename and this change. Prove it with a `next` version.
-- [ ] Update the links and mentions of `brio-js/brio-js` in this repository, `xr`, `mcp`, the websites and `.github`, including the changelog compare links and the README badges.
-- [ ] Check what is tied to the repository name: branch protection, the Claude GitHub App, and the environments of cloud sessions.
+- [x] Rename `brio-js/brio-js` to `brio-js/core` on GitHub (2026-12-24, by a maintainer). GitHub redirects the old address while no other repository takes the name `brio-js/brio-js`, so do not reuse it.
+- [x] In the same step, register the trusted publisher of `@brio-js/core` again with the repository `core`, and change `repository.url`, `homepage` and `bugs` in `package.json`: npm compares both with the repository that publishes, so no release works between the rename and this change. Proven by `0.4.1-next.10`.
+- [x] Update the links in this repository, including the changelog compare links and the README badges.
+- [x] Update the links and mentions in `xr`, `mcp`, the websites and `.github`. The redirects keep the old links working.
+- [x] Check what is tied to the repository name: the ruleset of `main` and the access of the Claude GitHub App survived the rename. A cloud session that was started with an older name keeps using that name.
 
 Phases 2 to 4 are independent of each other after phase 1. Phase 6 waits for all of them.
 

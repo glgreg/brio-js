@@ -1,7 +1,5 @@
 <p align="center">
-    <a href="https://playground.briojs.gregorium.com/">
-        <img src="./docs/assets/readme-cover.png" alt="BrioJS: make games with brio. A low-poly floating island rendered live by BrioJS, above the four demo games Lumen Vigil, Araucária Run, Prism Stack and Comet Garden." width="100%">
-    </a>
+    <a href="https://briojs.gregorium.com/"><img src="https://raw.githubusercontent.com/brio-js/.github/main/brand/covers/core.jpg" alt="2D, 3D and zero dependencies. BrioJS next to its four demo games: Lumen Vigil, Araucária Run, Prism Stack and Comet Garden." width="100%"></a>
 </p>
 
 <h1 align="center">BrioJS</h1>
@@ -11,15 +9,16 @@
 </p>
 
 <p align="center">
-    <a href="https://www.npmjs.com/package/@brio-js/core"><img src="https://img.shields.io/npm/v/@brio-js/core.svg" alt="npm"></a>
-    <a href="https://github.com/brio-js/brio-js/actions/workflows/ci.yml"><img src="https://github.com/brio-js/brio-js/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-    <a href="./LICENSE.txt"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+    <a href="https://www.npmjs.com/package/@brio-js/core"><img src="https://img.shields.io/npm/v/@brio-js/core/latest?label=npm&labelColor=241c15&color=f19a32" alt="npm version"></a>
+    <a href="https://github.com/brio-js/core/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/brio-js/core/ci.yml?branch=main&label=CI&labelColor=241c15" alt="CI"></a>
+    <a href="https://www.npmjs.com/package/@brio-js/core?activeTab=dependencies"><img src="https://img.shields.io/badge/dependencies-0-f19a32?labelColor=241c15" alt="Zero dependencies"></a>
+    <a href="https://github.com/brio-js/core/blob/main/LICENSE.txt"><img src="https://img.shields.io/badge/license-MIT-f19a32?labelColor=241c15" alt="License: MIT"></a>
 </p>
 
 <p align="center">
-    <a href="https://playground.briojs.gregorium.com/"><strong>Website</strong></a> ·
+    <a href="https://briojs.gregorium.com/"><strong>Website</strong></a> ·
     <a href="https://playground.briojs.gregorium.com/playground"><strong>Playground</strong></a> ·
-    <a href="https://playground.briojs.gregorium.com/#games"><strong>Demo games</strong></a> ·
+    <a href="https://briojs.gregorium.com/#games"><strong>Demo games</strong></a> ·
     <a href="#documentation"><strong>Docs</strong></a> ·
     <a href="./CHANGELOG.md"><strong>Changelog</strong></a>
 </p>
@@ -44,6 +43,7 @@ heavyweight engines such as Unity or Unreal.
 - [Status](#status)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
+- [The BrioJS family](#the-briojs-family)
 - [License](#license)
 
 ## Highlights
@@ -59,7 +59,7 @@ heavyweight engines such as Unity or Unreal.
 
 ## Try it in the browser
 
-The [BrioJS website](https://playground.briojs.gregorium.com/) has a **playground**: an in-browser IDE with the full
+The [playground](https://playground.briojs.gregorium.com/playground) is an in-browser IDE with the full
 type definitions, drag and drop assets, a console, and zip export. Projects stay in your own browser, with no account
 and nothing to install.
 
@@ -70,12 +70,32 @@ and nothing to install.
 Four demo games show what the engine can do. Each one is a normal BrioJS project and opens in the playground with its
 full source:
 
-| Game | Look | Play | Source |
-| --- | --- | --- | --- |
-| **Lumen Vigil** | 2D pixel art drawn as lit GPU quads | [Play](https://playground.briojs.gregorium.com/play?game=lumen-vigil) | [Open in playground](https://playground.briojs.gregorium.com/playground?template=lumen-vigil) |
-| **Araucária Run** | 3D low-poly glTF runner with shadows and fog | [Play](https://playground.briojs.gregorium.com/play?game=araucaria-run) | [Open in playground](https://playground.briojs.gregorium.com/playground?template=araucaria-run) |
-| **Prism Stack** | 3D neon glass stacker with PBR and point lights | [Play](https://playground.briojs.gregorium.com/play?game=prism-stack) | [Open in playground](https://playground.briojs.gregorium.com/playground?template=prism-stack) |
-| **Comet Garden** | 2D risograph-style gravity puzzle | [Play](https://playground.briojs.gregorium.com/play?game=comet-garden) | [Open in playground](https://playground.briojs.gregorium.com/playground?template=comet-garden) |
+<table>
+    <tr>
+        <td width="50%" valign="top">
+            <a href="https://playground.briojs.gregorium.com/play?game=lumen-vigil"><img src="https://raw.githubusercontent.com/brio-js/.github/main/brand/captures/game-lumen-vigil.webp" alt="Lumen Vigil" width="100%"></a><br>
+            <strong>Lumen Vigil</strong>: 2D pixel art drawn as lit GPU quads<br>
+            <a href="https://playground.briojs.gregorium.com/play?game=lumen-vigil">Play</a> · <a href="https://playground.briojs.gregorium.com/playground?template=lumen-vigil">Open the source in the playground</a>
+        </td>
+        <td width="50%" valign="top">
+            <a href="https://playground.briojs.gregorium.com/play?game=araucaria-run"><img src="https://raw.githubusercontent.com/brio-js/.github/main/brand/captures/game-araucaria-run.webp" alt="Araucária Run" width="100%"></a><br>
+            <strong>Araucária Run</strong>: 3D low-poly glTF runner with shadows and fog<br>
+            <a href="https://playground.briojs.gregorium.com/play?game=araucaria-run">Play</a> · <a href="https://playground.briojs.gregorium.com/playground?template=araucaria-run">Open the source in the playground</a>
+        </td>
+    </tr>
+    <tr>
+        <td width="50%" valign="top">
+            <a href="https://playground.briojs.gregorium.com/play?game=prism-stack"><img src="https://raw.githubusercontent.com/brio-js/.github/main/brand/captures/game-prism-stack.webp" alt="Prism Stack" width="100%"></a><br>
+            <strong>Prism Stack</strong>: 3D neon glass stacker with PBR and point lights<br>
+            <a href="https://playground.briojs.gregorium.com/play?game=prism-stack">Play</a> · <a href="https://playground.briojs.gregorium.com/playground?template=prism-stack">Open the source in the playground</a>
+        </td>
+        <td width="50%" valign="top">
+            <a href="https://playground.briojs.gregorium.com/play?game=comet-garden"><img src="https://raw.githubusercontent.com/brio-js/.github/main/brand/captures/game-comet-garden.webp" alt="Comet Garden" width="100%"></a><br>
+            <strong>Comet Garden</strong>: 2D risograph-style gravity puzzle<br>
+            <a href="https://playground.briojs.gregorium.com/play?game=comet-garden">Play</a> · <a href="https://playground.briojs.gregorium.com/playground?template=comet-garden">Open the source in the playground</a>
+        </td>
+    </tr>
+</table>
 
 The games and the playground live in [`brio-js/playground`](https://github.com/brio-js/playground), and the website in
 [`brio-js/website`](https://github.com/brio-js/website).
@@ -91,7 +111,7 @@ Safari) and works with any bundler (Vite, esbuild, webpack, Rollup) or directly 
 
 ```html
 <script type="module">
-    import { BrioGame } from "https://cdn.jsdelivr.net/npm/@brio-js/core@0.2/dist/index.js";
+    import { BrioGame } from "https://cdn.jsdelivr.net/npm/@brio-js/core@0.4/dist/index.js";
 </script>
 ```
 
@@ -182,7 +202,7 @@ The [`examples/`](./examples/README.md) folder has five complete, runnable proje
 To run them locally:
 
 ```bash
-git clone https://github.com/brio-js/brio-js.git && cd brio-js
+git clone https://github.com/brio-js/core.git && cd core
 npm install && npm run build
 node e2e/serve.mjs 8080   # zero-dependency static server; then open http://localhost:8080/examples/2d-star-catcher/
 ```
@@ -222,7 +242,7 @@ node e2e/serve.mjs 8080   # zero-dependency static server; then open http://loca
 | **Screen** | `pixelRatio` keeps the game sharp on high-DPI screens; `game.useFullScreen("fit")` scales a fixed logical resolution to the window. |
 | **Layers and cameras** | `BrioLayer` planes (`static` cached, `parallax`, `dynamic` culled, `ui` in screen space); one pass per `BrioCamera2D` / `BrioCamera3D` viewport for split-screen and minimaps. |
 | **Rendering backends** | The cascade picks WebGPU when available, then WebGL2, and moves to the next backend if one fails to initialize, ending with the Canvas2D rasterizer. `renderBackend` chooses where it starts. |
-| **Lights** | `BrioLight` (`directional`, `ambient`, `hemisphere`, and `point` and `spot` on `develop`) per game or scene; without lights a default sky-and-sun rig is used. |
+| **Lights** | `BrioLight` (`directional`, `ambient`, `hemisphere`, `point` and `spot`) per game or scene; without lights a default sky-and-sun rig is used. |
 | **Models** | `BrioModel` loads GLB, glTF, and OBJ/MTL with textures; names are namespaced as `"<model>/<name>"`. |
 
 </details>
@@ -306,9 +326,21 @@ npm run test:e2e   # the examples in a real browser (Playwright, Chromium)
 npm run test:watch
 ```
 
-Issues and pull requests are welcome at [github.com/brio-js/brio-js](https://github.com/brio-js/brio-js/issues); see
+Issues and pull requests are welcome at [github.com/brio-js/core](https://github.com/brio-js/core/issues); see
 [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the setup, branch and commit conventions. The detailed engineering
 checklist is [`TODO.md`](./TODO.md).
+
+## The BrioJS family
+
+| Repository | What it is |
+| --- | --- |
+| [![core](https://img.shields.io/badge/core-f19a32?style=flat-square)](https://github.com/brio-js/core) | **The engine: 2D, 3D, ECS, WebGL2, audio, input and save states** (you are here) |
+| [![xr](https://img.shields.io/badge/xr-b8436b?style=flat-square)](https://github.com/brio-js/xr) | Virtual reality through WebXR |
+| [![mcp](https://img.shields.io/badge/mcp-2f5c40?style=flat-square)](https://github.com/brio-js/mcp) | The Model Context Protocol server, which connects AI agents to a game |
+| [![playground](https://img.shields.io/badge/playground-2c7a7b?style=flat-square)](https://github.com/brio-js/playground) | The IDE in the browser, the player and the demo games |
+| [![website](https://img.shields.io/badge/website-dc5a2a?style=flat-square)](https://github.com/brio-js/website) | The landing page |
+| [![benchmark](https://img.shields.io/badge/benchmark-7a4fa3?style=flat-square)](https://github.com/brio-js/benchmark) | Brio Bench: real game scenes, measured on your GPU |
+| [![.github](https://img.shields.io/badge/.github-7c6b5a?style=flat-square)](https://github.com/brio-js/.github) | Shared workflows, templates and brand |
 
 ## License
 

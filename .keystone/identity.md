@@ -21,7 +21,7 @@ targets modern browsers and is designed to run inside Electron and Capacitor she
 - **Users**: students moving from block-based programming to textual code; indie developers; LLM-assisted workflows
   that author games through the API (and, later, through an MCP server, see ADR 0006).
 - **Maintainers**: Gustavo L. Gregorio (`glgreg`, author) and Lucas Bigliardi Vicente.
-- **Review**: pull requests into `develop` and `main` on `github.com/brio-js/brio-js`, gated by CI.
+- **Review**: pull requests into `develop` and `main` on `github.com/brio-js/core`, gated by CI.
 
 ## 4. Lifecycle Stage
 
