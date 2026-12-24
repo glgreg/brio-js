@@ -1,9 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import {
-    MAX_INSTANCES_PER_DRAW,
-    WebGL2Backend,
-    buildShaderSources,
-} from "../../src/rendering/WebGL2Backend";
+import { WebGL2Backend, buildShaderSources } from "../../src/rendering/WebGL2Backend";
+import { MAX_INSTANCES_PER_DRAW } from "../../src/rendering/gpu/InstancePacking";
 import { RenderSubmission } from "../../src/rendering/gpu/RenderSubmission";
 import {
     SHADOW_CAST,

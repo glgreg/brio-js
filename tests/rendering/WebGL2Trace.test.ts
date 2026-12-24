@@ -3,11 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     buildShaderSources,
     ERROR_MATERIAL_SHADERS,
-    SHADER_FEATURE_COMBINATIONS,
     SHADOW_DEPTH_INSTANCED_SHADERS,
     SHADOW_DEPTH_SHADERS,
     WebGL2Backend,
 } from "../../src/rendering/WebGL2Backend";
+import { SHADER_FEATURE_COMBINATIONS } from "../../src/rendering/gpu/MaterialFeatures";
 import { stubCanvasContext } from "../helpers/canvas";
 import { createFakeWebGL2, GL } from "../helpers/fakeWebGL2";
 import { createRecordingContext, type RecordedCall } from "../helpers/recordingContext";
