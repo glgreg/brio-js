@@ -12,7 +12,7 @@ import { adaptRenderBackend } from "./LegacyBackendAdapter";
  *
  * @example
  * ```ts
- * const backend = await BrioRenderer.initBackend(canvas); // WebGL2Backend when it initializes, else Canvas2DBackend
+ * const backend = await BrioRenderer.initBackend(canvas); // WebGPU, else WebGL2, else Canvas2D
  * ```
  */
 export class BrioRenderer {
@@ -21,6 +21,7 @@ export class BrioRenderer {
      * imported on demand, so a `"2d"` game that never initializes a 3D backend does not bundle them eagerly.
      */
     static readonly #factories = new Map<RenderBackendType, RenderBackendFactory>([
+        ["webgpu", loadWebGPUBackend],
         ["webgl2", loadWebGL2Backend],
         ["canvas2d", loadCanvas2DBackend],
     ]);
@@ -31,7 +32,7 @@ export class BrioRenderer {
      * @returns Implemented `RenderBackendType` identifiers
      * @example
      * ```ts
-     * BrioRenderer.implementedBackends(); // ["webgl2", "canvas2d"]
+     * BrioRenderer.implementedBackends(); // ["webgpu", "webgl2", "canvas2d"]
      * ```
      */
     public static implementedBackends(): RenderBackendType[] {
@@ -47,7 +48,7 @@ export class BrioRenderer {
      * @param factory Function creating (or resolving) an uninitialized backend, or `undefined` to unregister
      * @example
      * ```ts
-     * BrioRenderer.registerBackend("webgpu", () => new MyWebGPUBackend());
+     * BrioRenderer.registerBackend("webgl2", () => new MyWebGL2Backend());
      * ```
      */
     public static registerBackend(
@@ -82,7 +83,7 @@ export class BrioRenderer {
      * @returns Distinct `RenderBackendType` candidates in the order `initBackend()` tries them
      * @example
      * ```ts
-     * BrioRenderer.backendCandidates("auto"); // ["webgl2", "canvas2d"] in a browser with WebGL2
+     * BrioRenderer.backendCandidates("auto"); // ["webgpu", "webgl2", "canvas2d"] in a browser with WebGPU
      * ```
      */
     public static backendCandidates(
@@ -183,6 +184,12 @@ export type RenderBackendFactory = () =>
     | RenderBackend
     | LegacyRenderBackend
     | Promise<RenderBackend | LegacyRenderBackend>;
+
+/** Loads the WebGPU backend module on demand (code-split by bundlers). */
+async function loadWebGPUBackend(): Promise<RenderBackend> {
+    const { WebGPUBackend } = await import("./WebGPUBackend");
+    return new WebGPUBackend();
+}
 
 /** Loads the WebGL2 backend module on demand (code-split by bundlers). */
 async function loadWebGL2Backend(): Promise<RenderBackend> {

@@ -1,5 +1,6 @@
 import { BrioMaterial } from "../../assets/BrioMaterial";
 import { BrioMesh } from "../../assets/BrioMesh";
+import type { BrioShader } from "../../assets/BrioShader";
 import type { BrioTexture } from "../../assets/BrioTexture";
 import type { ToneMappingMode } from "../../cameras/BrioCamera3D";
 import { ViewportRect } from "../../core/BrioViewport";
@@ -170,8 +171,8 @@ export type RenderBackendType = "webgpu" | "webgl2" | "webgl1" | "canvas2d";
  * Rendering contract (`RenderBackend`) implemented by every BrioJS graphics backend (ADR-0001), so the same
  * compositor calls drive each API. Backends render the 3D passes only (2D layers are drawn by the game canvas
  * context). Output is equivalent in geometry, camera and draw order, not pixel-identical: `Canvas2DBackend`, for
- * example, has no texture sampling and shades one color per triangle (see `capabilities`). `WebGL2Backend` and
- * `Canvas2DBackend` are implemented; other types are plugged in with `BrioRenderer.registerBackend()`.
+ * example, has no texture sampling and shades one color per triangle (see `capabilities`). `WebGPUBackend`,
+ * `WebGL2Backend` and `Canvas2DBackend` are implemented; other types are plugged in with `BrioRenderer.registerBackend()`.
  *
  * A frame is a sequence of passes, `beginPass()`, `submit()`, `endPass()`, one per 3D camera view, followed by
  * `present()`, which brings everything drawn since the previous `present()` onto the visible canvas (render contract
@@ -383,6 +384,19 @@ export interface RenderBackend {
      * @deprecated Since 0.3 (render contract v2): use `release()`.
      */
     releaseTexture?(texture: BrioTexture): void;
+
+    /**
+     * Optional: set by `BrioGame`; a backend calls it once when its GPU device is gone for good (lost, and not created
+     * again), so the game moves on to the next backend of the cascade.
+     */
+    onDeviceLost?: () => void;
+
+    /**
+     * Optional: set by `BrioGame` when it may choose another backend (`renderBackend: "auto"`); a backend calls it when
+     * a material needs a `BrioShader` that has no variant in its shading language. Without it, the backend draws that
+     * material with the built-in shader and warns once.
+     */
+    onUnsupportedShader?: ((shader: BrioShader) => void) | undefined;
 
     /**
      * Releases all GPU/context resources associated with this backend.

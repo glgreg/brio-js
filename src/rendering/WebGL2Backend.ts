@@ -2675,6 +2675,7 @@ export class WebGL2Backend implements RenderBackend {
                     gl.uniformMatrix4fv(depth.uWorld, false, world);
                     gl.drawElements(gl.TRIANGLES, geometry.indexCount, geometry.indexType, 0);
                     this.#drawCalls++;
+                    this.#trianglesRendered += item.mesh.triangleCount;
                 }
             }
             i = end;
@@ -2713,6 +2714,7 @@ export class WebGL2Backend implements RenderBackend {
             gl.uniformMatrix4fv(depth.uWorld, false, data, k * INSTANCE_FLOATS, 16);
             gl.drawElements(gl.TRIANGLES, geometry.indexCount, geometry.indexType, 0);
             this.#drawCalls++;
+            this.#trianglesRendered += item.mesh.triangleCount;
         }
     }
 
