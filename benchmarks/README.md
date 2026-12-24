@@ -19,7 +19,7 @@ node benchmarks/run.mjs --scenes sprites-10k,meshes-2k-20 --runs 3 --frames 300
 
 `npm run bench` builds `dist/` first; `node benchmarks/run.mjs` expects it built. Options: `--scenes`, `--runs`
 (fresh page per run, default 5), `--frames` (measured frames per run, default 600), `--warmup` (default 120),
-`--out`, `--gpu` (use the machine's GPU instead of SwiftShader), `--browser-path` (another Chromium executable),
+`--out`, `--backend` (`auto`, `webgpu`, `webgl2` or `canvas2d`; the run fails if a scene gets another one), `--gpu` (use the machine's GPU instead of SwiftShader), `--browser-path` (another Chromium executable),
 `--no-bundles`.
 
 Results go to `benchmarks/results/<date>-<commit>.json` (ignored by Git). In CI the suite has its own workflow,
@@ -27,6 +27,18 @@ Results go to `benchmarks/results/<date>-<commit>.json` (ignored by Git). In CI 
 hand (Actions, Benchmarks, Run workflow, with a choice of scenes, runs and frames), on pull requests labelled
 `benchmark`, and on pushes to `main`, so every release keeps one result. The JSON is kept as the `benchmark-results`
 artifact for 90 days.
+
+To compare two backends, run each one with the same options and compare the files:
+
+```bash
+node benchmarks/run.mjs --backend webgl2 --out webgl2.json
+```
+
+```bash
+node benchmarks/run.mjs --backend webgpu --out webgpu.json
+```
+
+Without a WebGPU adapter in the browser, `auto` measures WebGL2; every scene of the result names its `backend`.
 
 ## What is measured
 
@@ -52,6 +64,8 @@ will make them measurable; nothing stands in for them.
   player's.
 - `frameMs` is CPU time of the main thread. WebGL work queued by a frame may finish later on the GPU process; the
   2D composite of the WebGL canvas makes most of it synchronous in practice, but not all.
+- That is why `frameMs` does not compare WebGPU with WebGL2: a WebGPU frame returns before the GPU has drawn it, and the
+  queue shows up as a high p95 instead. The benchmark website compares backends, with the wait included.
 - Allocation per frame is checked separately, with a stricter method, by `e2e/heap.spec.ts`.
 
 ## Scenes

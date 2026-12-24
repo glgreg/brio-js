@@ -13,6 +13,13 @@ const WIDTH = 1280;
 const HEIGHT = 720;
 
 /** Creates a game in `#game` with a fixed size and pixel ratio, so results do not depend on the window. */
+let renderBackend = "auto";
+
+/** Backend of the games created from now on (`BrioGameConfig.renderBackend`). */
+export function setBackend(backend) {
+    renderBackend = backend;
+}
+
 function createGame(B, dimension, maxEntities, renderer2D = "auto") {
     return new B.BrioGame({
         width: WIDTH,
@@ -22,6 +29,7 @@ function createGame(B, dimension, maxEntities, renderer2D = "auto") {
         pixelRatio: 1,
         maxEntities,
         renderer2D,
+        renderBackend,
         pauseWhenHidden: false,
         seed: 1,
     });
