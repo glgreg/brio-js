@@ -35,4 +35,3 @@ Each package and each website of BrioJS lives in its own repository of the [`bri
 - The websites no longer run the engine of the same commit. They get a core change when their pinned version is updated.
 - The core of a pull request is tested by code that lives in other repositories: a red downstream check can come from their `develop`, not from the change.
 - This repository keeps its history. The other repositories were extracted with theirs.
-- `packages/xr` stays here, frozen, until `@brio-js/xr` has its first release from its own repository. Changes to XR go to `brio-js/xr` only.

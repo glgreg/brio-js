@@ -116,14 +116,13 @@ Do not rename that file without registering the new name on npm.
 your pull request in each of them and run their checks. `xr` and `mcp` must pass; the websites only report.
 
 When a change needs both sides, use the same branch name in both repositories: the downstream check then tests your
-branch instead of `develop`. Merge core first. `packages/xr` is a frozen copy that leaves this repository after the
-first release of `@brio-js/xr`; send XR changes to [`brio-js/xr`](https://github.com/brio-js/xr).
+branch instead of `develop`. Merge core first.
 
 ## Running on a headset
 
 WebXR needs a secure context, which `localhost` is. To try a local build on a Meta Quest, enable developer mode,
 connect the headset over USB, run `adb reverse tcp:8080 tcp:8080` and open `http://localhost:8080/...` (for example
-`examples/3d-vr-gallery/`) in the headset browser, with the repository served on port 8080. Desktop Chromium's
+`examples/3d-vr-gallery/` of [`brio-js/xr`](https://github.com/brio-js/xr)) in the headset browser, with the repository served on port 8080. Desktop Chromium's
 `chrome://inspect` shows the headset's tabs and console. The
 [VR check page](https://playground.briojs.gregorium.com/xr-check/) of the playground reports the headset's WebXR
 capabilities and frame times without a local server.

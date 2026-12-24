@@ -130,7 +130,7 @@ Each phase ends in a working state and can be the last one.
 
 - [x] Extract the files of section 3 with their history and add the downstream check to core.
 - [ ] Publish `0.1.0-beta.0` on the `next` dist-tag from `brio-js/xr`, then configure its trusted publisher.
-- [ ] Remove `packages/xr`, the VR example and the XR browser tests from core. It waits for the publication (section 8). The `xr` job of `release.yml` and the XR part of the version check are already gone, so only `brio-js/xr` can publish the package.
+- [x] Remove `packages/xr`, the VR example and the XR browser tests from core. The `xr` job of `release.yml` and the XR part of the version check are already gone, so only `brio-js/xr` can publish the package.
 
 ### Phase 4: playground and landing page
 

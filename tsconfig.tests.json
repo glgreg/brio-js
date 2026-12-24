@@ -9,17 +9,10 @@
         "types": [
             "node"
         ],
-        "moduleResolution": "bundler",
-        "paths": {
-            "@brio-js/core": [
-                "./src/index.ts"
-            ]
-        }
+        "moduleResolution": "bundler"
     },
     "include": [
         "src/**/*.ts",
-        "packages/*/src/**/*.ts",
-        "packages/*/tests/**/*.ts",
         "src/**/*.js",
         "tests/**/*.ts",
         "e2e/**/*.ts",
