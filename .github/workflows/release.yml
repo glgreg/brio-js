@@ -21,6 +21,3 @@ jobs:
   release:
     name: Release
     uses: brio-js/.github/.github/workflows/package-release.yml@main
-    secrets:
-      # Until npm has the trusted publisher of this workflow; then delete this line and the secret
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
