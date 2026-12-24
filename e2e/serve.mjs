@@ -31,6 +31,8 @@ const MIME_TYPES = {
     ".bin": "application/octet-stream",
     ".wasm": "application/wasm",
     ".txt": "text/plain; charset=utf-8",
+    ".glsl": "text/plain; charset=utf-8",
+    ".wgsl": "text/plain; charset=utf-8",
 };
 
 const NO_CACHE = { "Cache-Control": "no-store, must-revalidate", Pragma: "no-cache", Expires: "0" };

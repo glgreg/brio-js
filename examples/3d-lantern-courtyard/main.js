@@ -1,6 +1,6 @@
 // Lantern Courtyard: a small night scene that shows the 3D look of BrioJS.
 // Shows: "standard" metallic-roughness materials, point lanterns and a sweeping spot light, a moon that casts
-// shadows, a water pool driven by a custom GLSL shader loaded from water.glsl, exponential fog, tone mapping, an
+// shadows, a water pool driven by a custom shader (water.wgsl on WebGPU, water.glsl on WebGL2), exponential fog, tone mapping, an
 // orbit camera, 3D prefabs spawned with game.instantiate(), and a BrioText HUD over the 3D view ("hybrid" preset).
 import {
     BrioGame,
@@ -20,11 +20,15 @@ const HEIGHT = 540;
 const WATER_LEVEL = 0.12;
 const TONE_MAPPINGS = ["agx", "aces", "neutral", "reinhard", "none"];
 
+// `?backend=webgl2` (or webgpu, canvas2d) starts the cascade at that backend
+const params = new URLSearchParams(location.search);
+
 const game = new BrioGame({
     width: WIDTH,
     height: HEIGHT,
     container: document.getElementById("game"),
     dimension: "hybrid",
+    renderBackend: /** @type {any} */ (params.get("backend")) ?? "auto",
     fixedTimestep: 1 / 60,
     interpolate: true,
     seed: 11,
@@ -42,7 +46,7 @@ game.input
     .bind("fog", "f")
     .bind("lanterns", "l");
 
-// -> ASSETS (procedural meshes; the water shader is a .glsl file loaded by preload())
+// -> ASSETS (procedural meshes; the water shader has one file per shading language, loaded by preload())
 game.preload(() => [
     // Subdivided so the Canvas2D fallback can depth-sort it and the water vertex hook has vertices to move
     BrioMesh.createPlane("mesh_ground", 40, 40, 40),
@@ -51,7 +55,10 @@ game.preload(() => [
     BrioMesh.createSphere("mesh_sphere", 1, 32),
     BrioMesh.createCylinder("mesh_pillar", 0.32, 0.38, 2.4, 20),
     BrioMesh.createCylinder("mesh_cone", 0, 0.6, 1.5, 32),
-    new BrioShader("shd_water", { url: "./water.glsl" }),
+    new BrioShader("shd_water", {
+        glsl: { url: "./water.glsl" },
+        wgsl: { url: "./water.wgsl" },
+    }),
     new BrioMaterial("mat_ground", { shading: "standard", color: "#394150", roughness: 0.92 }),
     new BrioMaterial("mat_stone", { shading: "standard", color: "#8b9099", roughness: 0.7 }),
     new BrioMaterial("mat_crate", { shading: "standard", color: "#9a6a3a", roughness: 0.8 }),
