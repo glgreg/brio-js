@@ -623,8 +623,15 @@ interface ProgramInfo {
     // a draw that would upload the same value skips the call. NaN and -1 mean "never uploaded".
     /** Last `uColor` (linear RGB, alpha times opacity). */
     color: Float32Array;
+    /** Color and opacities `color` was packed from: while they stay the same, no float is read or compared. */
+    colorSource: string;
+    materialOpacity: number;
+    drawOpacity: number;
     /** Last `uEmissive`. */
     emissive: Float32Array;
+    /** Emissive color and intensity `emissive` was packed from. */
+    emissiveSource: string;
+    emissiveIntensity: number;
     /** Last `uAlphaCutoff`. */
     alphaCutoff: number;
     /** Last `uRoughnessMetalness`. */
@@ -1591,9 +1598,16 @@ export class WebGL2Backend implements RenderBackend {
         gl.scissor(this.#px, glY, this.#pw, this.#ph);
 
         // Without an opaque clear color the 2D content under the viewport is erased, like Canvas2DBackend
-        const clear = this.#clearValue;
-        this.#clearOn2D = !this.#colors.clearValue(clear, clearColor, renderTarget !== undefined);
-        gl.clearColor(clear[0], clear[1], clear[2], clear[3]);
+        if (clearColor) {
+            const clear = this.#clearValue;
+            const linear = renderTarget !== undefined;
+            this.#clearOn2D = !this.#colors.clearValue(clear, clearColor, linear);
+            gl.clearColor(clear[0], clear[1], clear[2], clear[3]);
+        } else {
+            // Literals: floats read from the array are boxed until V8 optimizes this method
+            this.#clearOn2D = true;
+            gl.clearColor(0, 0, 0, 0);
+        }
         this.#setDepthMask(true);
         if (offscreen?.drawAll) gl.drawBuffers(offscreen.drawAll);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -2239,17 +2253,12 @@ export class WebGL2Backend implements RenderBackend {
             this.#currentProgram = info.program;
         }
 
-        const rgba = this.#colorScratch;
-        packBaseColor(rgba, 0, material, item.opacity, this.#colors);
-        const lastColor = info.color;
         if (
-            lastColor[0] !== rgba[0] ||
-            lastColor[1] !== rgba[1] ||
-            lastColor[2] !== rgba[2] ||
-            lastColor[3] !== rgba[3]
+            info.colorSource !== material.color ||
+            info.materialOpacity !== material.opacity ||
+            info.drawOpacity !== item.opacity
         ) {
-            lastColor.set(rgba);
-            gl.uniform4fv(info.uColor, rgba);
+            this.#uploadColor(gl, info, material, item.opacity);
         }
 
         const map = (item.features & FEATURE_MAP) !== 0 && material.texture;
@@ -2262,16 +2271,11 @@ export class WebGL2Backend implements RenderBackend {
             gl.uniform1f(info.uAlphaCutoff, material.alphaCutoff);
             info.alphaCutoff = material.alphaCutoff;
         }
-        const emissive = this.#emissiveScratch;
-        packEmissive(emissive, 0, material, this.#colors);
-        const lastEmissive = info.emissive;
         if (
-            lastEmissive[0] !== emissive[0] ||
-            lastEmissive[1] !== emissive[1] ||
-            lastEmissive[2] !== emissive[2]
+            info.emissiveSource !== material.emissive ||
+            info.emissiveIntensity !== material.emissiveIntensity
         ) {
-            lastEmissive.set(emissive);
-            gl.uniform3fv(info.uEmissive, emissive);
+            this.#uploadEmissive(gl, info, material);
         }
         if (
             (features & FEATURE_STANDARD) !== 0 &&
@@ -2296,6 +2300,43 @@ export class WebGL2Backend implements RenderBackend {
 
         this.#setCull(!material.doubleSided && !material.wireframe);
         return info;
+    }
+
+    /** Uploads the base color of `material` when it differs from the one the program holds. */
+    #uploadColor(
+        gl: WebGL2RenderingContext,
+        info: ProgramInfo,
+        material: BrioMaterial,
+        opacity: number,
+    ): void {
+        info.colorSource = material.color;
+        info.materialOpacity = material.opacity;
+        info.drawOpacity = opacity;
+        const rgba = this.#colorScratch;
+        packBaseColor(rgba, 0, material, opacity, this.#colors);
+        const last = info.color;
+        if (
+            last[0] !== rgba[0] ||
+            last[1] !== rgba[1] ||
+            last[2] !== rgba[2] ||
+            last[3] !== rgba[3]
+        ) {
+            last.set(rgba);
+            gl.uniform4fv(info.uColor, rgba);
+        }
+    }
+
+    /** Uploads the emitted light of `material` when it differs from the one the program holds. */
+    #uploadEmissive(gl: WebGL2RenderingContext, info: ProgramInfo, material: BrioMaterial): void {
+        info.emissiveSource = material.emissive;
+        info.emissiveIntensity = material.emissiveIntensity;
+        const emissive = this.#emissiveScratch;
+        packEmissive(emissive, 0, material, this.#colors);
+        const last = info.emissive;
+        if (last[0] !== emissive[0] || last[1] !== emissive[1] || last[2] !== emissive[2]) {
+            last.set(emissive);
+            gl.uniform3fv(info.uEmissive, emissive);
+        }
     }
 
     #geometryFor(gl: WebGL2RenderingContext, mesh: BrioMesh): GpuGeometry {
@@ -2551,7 +2592,12 @@ export class WebGL2Backend implements RenderBackend {
             custom,
             parameters: new Map(),
             color: new Float32Array(4).fill(Number.NaN),
+            colorSource: "",
+            materialOpacity: Number.NaN,
+            drawOpacity: Number.NaN,
             emissive: new Float32Array(3).fill(Number.NaN),
+            emissiveSource: "",
+            emissiveIntensity: Number.NaN,
             alphaCutoff: Number.NaN,
             roughness: Number.NaN,
             metalness: Number.NaN,
