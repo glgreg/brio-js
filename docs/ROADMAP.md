@@ -6,7 +6,7 @@ needed for complete 2D and 3D games (render core, skeletal animation and rigging
 particles, interface in two tiers with a React package, positional audio, physics). Its evidence is in
 [`GAME_LIFECYCLE_STUDY.md`](./architecture/GAME_LIFECYCLE_STUDY.md) and
 [`RENDER_QUALITY_AND_WEBGPU_STUDY.md`](./architecture/RENDER_QUALITY_AND_WEBGPU_STUDY.md), and
-[`MCP_PACKAGE_PLAN.md`](./plans/MCP_PACKAGE_PLAN.md) plans the `@brio-js/mcp` package, and
+[the plan in `brio-js/mcp`](https://github.com/brio-js/mcp/blob/main/docs/PLAN.md) covers the `@brio-js/mcp` package, and
 [`XR_STUDY_PLAN.md`](./plans/XR_STUDY_PLAN.md) plans the study of WebXR as a separate `@brio-js/xr` package. The design of the earlier work
 packages it cites is in [`docs/plans/ENGINE_COMPLETION_PLAN.md`](./plans/ENGINE_COMPLETION_PLAN.md), with its evidence in
 [`ENGINE_COMPLETION_STUDY.md`](./architecture/ENGINE_COMPLETION_STUDY.md). The older
@@ -114,7 +114,7 @@ The details are under `[0.3.0]` in [`CHANGELOG.md`](../CHANGELOG.md).
 - Saves: `game.saves` with slots, migrators, `.briosave` files and restore after a reload.
 - Rendering core: a shared render list with packed sort keys.
 - Quality: `BrioConsole` diagnostics, prefixed public names with deprecated aliases, and a type gate that rejects
-  `any` and checker bypasses in the engine, tests, end-to-end specs and showcase.
+  `any` and checker bypasses in the engine, tests, end-to-end specs and showcase (now `brio-js/playground` and `brio-js/website`).
 
 ## Done in v0.2.0
 

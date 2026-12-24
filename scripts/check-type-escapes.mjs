@@ -1,8 +1,7 @@
 // Fails when TypeScript code escapes the type checker. See the "Types" rule in .keystone/standards.md.
 //
-// Checked in the files of tsconfig.tests.json (src/, tests/, e2e/, showcase/e2e/ and the Vitest and Playwright
-// configs) by default, or of the
-// projects named with `--project <tsconfig>` (for example showcase/tsconfig.json):
+// Checked in the files of tsconfig.tests.json (src/, tests/, e2e/ and the Vitest and Playwright configs) by default, or
+// of the projects named with `--project <tsconfig>`:
 // - the `any` type, written or inferred (a value typed `any`, such as the result of JSON.parse, must be annotated
 //   `unknown` and narrowed);
 // - `@ts-ignore`, `@ts-expect-error` and `@ts-nocheck` comments;
@@ -14,7 +13,7 @@ import { createRequire } from "node:module";
 import { relative, resolve } from "node:path";
 
 const root = process.cwd();
-// The TypeScript of the project being checked (the root one, or showcase/'s own when run from there).
+// The TypeScript of the project being checked.
 const ts = createRequire(resolve(root, "package.json"))("typescript");
 const args = process.argv.slice(2);
 const projects = [];

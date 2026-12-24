@@ -1,7 +1,8 @@
 name: CI
 
-# Benchmarks are not part of this workflow: they run from benchmark.yml (on demand, on labelled pull requests and on
-# pushes to main), since they gate nothing and took most of the CI time.
+# The jobs call the reusable workflows of brio-js/.github. Benchmarks are not part of this workflow: they run from
+# benchmark.yml (on demand, on labelled pull requests and on pushes to main), since they gate nothing and took most of
+# the CI time.
 on:
   push:
     branches: [main, develop]
@@ -9,14 +10,12 @@ on:
     paths-ignore:
       - "**/*.md"
       - "docs/**"
-      - "benchmarks/site/**"
       - ".keystone/**"
       - "LICENSE.txt"
   pull_request:
     paths-ignore:
       - "**/*.md"
       - "docs/**"
-      - "benchmarks/site/**"
       - ".keystone/**"
       - "LICENSE.txt"
 
@@ -28,91 +27,74 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: ${{ matrix.full && 'Type check, tests, build' || 'Tests' }} (Node ${{ matrix.node }})
+  package:
+    name: Package
+    uses: brio-js/.github/.github/workflows/package-check.yml@main
+    with:
+      package-files: README.md LICENSE.txt GLOSSARY.md CHANGELOG.md THIRD_PARTY_NOTICES.md
+
+  browser:
+    name: Browser
+    uses: brio-js/.github/.github/workflows/browser-tests.yml@main
+
+  # Downstream check: the packages and websites of the organization run their own checks against the core of this
+  # commit, before it is released. A change that needs both sides uses the same branch name in both repositories.
+  pack:
+    name: Pack core
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: brio-js/.github/actions/setup@main
+      # "prepack" builds
+      - run: mkdir -p "$RUNNER_TEMP/core" && npm pack --pack-destination "$RUNNER_TEMP/core"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core
+          path: ${{ runner.temp }}/core/*.tgz
+          retention-days: 1
+
+  downstream:
+    name: Downstream (${{ matrix.repository }})
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The packages must keep working with core; the websites only report, since they pin a released version
+    continue-on-error: ${{ !matrix.required }}
     strategy:
       fail-fast: false
       matrix:
-        # The type check, the build and the package contents do not depend on the Node version: Node 22 runs them,
-        # Node 24 runs the tests only
         include:
-          - node: 22
-            full: true
-          - node: 24
-            full: false
+          - { repository: xr, required: true, check: npm run check, browser: true }
+          - { repository: mcp, required: true, check: npm run check, browser: false }
+          - { repository: playground, required: false, check: bun run build, browser: true }
+          - { repository: website, required: false, check: bun run build, browser: true }
+          - { repository: benchmark, required: false, check: bun run build, browser: false }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-        if: matrix.full
-      - run: npm test
-      - run: npm run build
-        if: matrix.full
-      - name: Validate the npm package contents
-        if: matrix.full
+      - name: Choose the branch
+        id: branch
+        env:
+          REPOSITORY: https://github.com/brio-js/${{ matrix.repository }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
-          npm pack --dry-run --json --ignore-scripts > pack.json
-          node -e '
-            const data = JSON.parse(require("fs").readFileSync("pack.json", "utf8"));
-            // npm 10 prints an array, npm 11+ an object keyed by package name
-            const pkg = Array.isArray(data) ? data[0] : Object.values(data)[0];
-            const files = pkg.files.map((f) => f.path);
-            const stray = files.filter((p) => !p.startsWith("dist/") && !["package.json", "README.md", "LICENSE.txt", "GLOSSARY.md", "CHANGELOG.md", "THIRD_PARTY_NOTICES.md"].includes(p));
-            if (!files.includes("dist/index.js") || !files.includes("dist/index.d.ts")) throw new Error("dist entry points missing from the package");
-            if (!files.includes("THIRD_PARTY_NOTICES.md")) throw new Error("THIRD_PARTY_NOTICES.md missing from the package");
-            if (stray.length) throw new Error("unexpected files in the package: " + stray.join(", "));
-            console.log(`${files.length} files, ${pkg.size} bytes packed`);
-          '
-      - name: Validate the @brio-js/xr package contents
-        if: matrix.full
-        working-directory: packages/xr
-        run: |
-          npm pack --dry-run --json --ignore-scripts > "$RUNNER_TEMP/xr-pack.json"
-          node -e '
-            const data = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-            const pkg = Array.isArray(data) ? data[0] : Object.values(data)[0];
-            const files = pkg.files.map((f) => f.path);
-            const stray = files.filter((p) => !p.startsWith("dist/") && !["package.json", "README.md", "LICENSE.txt", "CHANGELOG.md"].includes(p));
-            for (const required of ["dist/index.js", "dist/index.d.ts", "LICENSE.txt"]) {
-              if (!files.includes(required)) throw new Error(required + " missing from @brio-js/xr");
-            }
-            if (stray.length) throw new Error("unexpected files in @brio-js/xr: " + stray.join(", "));
-            // Zero runtime dependencies: the only bare import of the build is the peer @brio-js/core
-            const fs = require("fs");
-            for (const file of files.filter((p) => p.endsWith(".js"))) {
-              const text = fs.readFileSync(file, "utf8");
-              for (const [, specifier] of text.matchAll(/^(?:import|export)[^;]*?from\s*["\x27]([^"\x27]+)["\x27]/gm)) {
-                if (specifier !== "@brio-js/core" && !specifier.startsWith("./")) throw new Error(file + " imports " + specifier);
-              }
-            }
-            console.log(`${files.length} files, ${pkg.size} bytes packed`);
-          ' "$RUNNER_TEMP/xr-pack.json"
-
-  e2e:
-    name: Browser end-to-end tests (Chromium)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
+          if git ls-remote --exit-code --heads "$REPOSITORY" "refs/heads/$BRANCH" > /dev/null; then ref="$BRANCH"; else ref=develop; fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "brio-js/${{ matrix.repository }} at $ref" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
+          repository: brio-js/${{ matrix.repository }}
+          ref: ${{ steps.branch.outputs.ref }}
+          persist-credentials: false
+      - uses: brio-js/.github/actions/setup@main
+      - uses: actions/download-artifact@v4
+        with:
+          name: core
+          path: ${{ runner.temp }}/core
+      - name: Install the core of this commit
+        run: |
+          if [ -f bun.lock ]; then bun add --no-save "$RUNNER_TEMP"/core/*.tgz; else npm install --no-save "$RUNNER_TEMP"/core/*.tgz; fi
+      - run: ${{ matrix.check }}
       - run: npx playwright install --with-deps chromium
+        if: matrix.browser
       - run: npm run test:e2e
-      - name: Upload the Playwright report
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: |
-            playwright-report/
-            test-results/
-          retention-days: 14
+        if: matrix.browser

@@ -21,7 +21,7 @@ targets modern browsers and is designed to run inside Electron and Capacitor she
 - **Users**: students moving from block-based programming to textual code; indie developers; LLM-assisted workflows
   that author games through the API (and, later, through an MCP server, see ADR 0006).
 - **Maintainers**: Gustavo L. Gregorio (`glgreg`, author) and Lucas Bigliardi Vicente.
-- **Review**: pull requests into `develop` and `main` on `github.com/glgreg/brio-js`, gated by CI.
+- **Review**: pull requests into `develop` and `main` on `github.com/brio-js/brio-js`, gated by CI.
 
 ## 4. Lifecycle Stage
 
@@ -42,13 +42,13 @@ package. Which packages make each version is the maintainers' decision. Before 1
 - **Documentation**:
   - `README.md`: installation, quick start, core concepts, status.
   - `GLOSSARY.md`: the ubiquitous language (canonical names and names to avoid).
-  - `docs/adr/`: architecture decision records 0001 to 0008.
+  - `docs/adr/`: architecture decision records 0001 to 0009.
   - `docs/architecture/`: target architecture, codebase audit, rendering study, MCP game authoring study.
   - `docs/plans/GAME_LIFECYCLE_PLAN.md`: **the current plan** (adopted 2026-11-16). Work packages by track for a
     complete 2D and 3D game lifecycle. Evidence in `docs/architecture/GAME_LIFECYCLE_STUDY.md` (state of the engine,
     target capability classes, engine and developer responsibility, decisions DL-01 to DL-11) and
     `docs/architecture/RENDER_QUALITY_AND_WEBGPU_STUDY.md` (WebGPU, upscaling, optimization order).
-    `docs/plans/MCP_PACKAGE_PLAN.md` plans the `@brio-js/mcp` package; `docs/plans/XR_STUDY_PLAN.md` plans the
+    `docs/PLAN.md` of `brio-js/mcp` plans the `@brio-js/mcp` package; `docs/plans/XR_STUDY_PLAN.md` plans the
     study of WebXR as a separate `@brio-js/xr` package (decision DL-11).
   - `docs/plans/ENGINE_COMPLETION_PLAN.md`: design reference for the work packages WP-00 to WP-54, cited by the current plan; its evidence is
     `docs/architecture/ENGINE_COMPLETION_STUDY.md`, which links the local study base in the gitignored `temp/` folder

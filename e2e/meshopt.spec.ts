@@ -9,7 +9,7 @@ import { compressGltf, type CompressOptions } from "../tests/helpers/meshopt";
 // The meshopt plugin in a real browser (R-11): a KayKit tree compressed with meshoptimizer renders like the original.
 // The compressed files are made here with the meshoptimizer encoder (a devDependency) and served through page.route.
 
-const MODELS = "/showcase/public/games/araucaria-run/assets/models";
+const MODELS = "/tests/fixtures/kaykit-forest";
 const NAME = "Tree_1_B_Color1";
 const WIDTH = 480;
 const HEIGHT = 360;

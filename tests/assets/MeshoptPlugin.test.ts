@@ -11,8 +11,8 @@ import { buildGLB } from "../helpers/glb";
 import { canonicalTriangles, compressGltf } from "../helpers/meshopt";
 import { must } from "../helpers/fake";
 
-/** KayKit Forest models (CC0) the showcase ships: real Blender exports, with positions, normals, UVs and indices. */
-const MODELS = resolve(__dirname, "../../showcase/public/games/araucaria-run/assets/models");
+/** KayKit Forest models (CC0): real Blender exports, with positions, normals, UVs and indices. */
+const MODELS = resolve(__dirname, "../fixtures/kaykit-forest");
 const NAMES = readdirSync(MODELS)
     .filter((file) => file.endsWith(".gltf"))
     .map((file) => file.slice(0, -".gltf".length));

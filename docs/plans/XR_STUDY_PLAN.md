@@ -2,6 +2,8 @@
 
 Status: **Proposed** (2026-12-08). A plan for a study, not a plan of work: it lists the questions, the method and the outputs that let the maintainers decide whether and how BrioJS supports virtual and mixed reality through WebXR. Decision DL-11 of [`GAME_LIFECYCLE_STUDY.md`](../architecture/GAME_LIFECYCLE_STUDY.md) is **Open** until the study reports. Track V of [`GAME_LIFECYCLE_PLAN.md`](./GAME_LIFECYCLE_PLAN.md) holds only the study package, V-00, until then; the session rules of that plan apply.
 
+> **Update (2026-12-22)**: the package lives in its own repository, [`brio-js/xr`](https://github.com/brio-js/xr) (ADR 0009). Paths below that start with `packages/xr` are paths of that repository.
+
 ## 1. Requirement
 
 The maintainer's request, restated:
@@ -85,7 +87,7 @@ Each phase lists its questions, method and output. Spike code lives on throwaway
 - Method: one standalone page with no engine, which calls `isSessionSupported`, requests each optional feature in turn, and prints a JSON report. Kept as a tool in `packages/xr/tools/` once the package exists, so the probe can be rerun on later browser versions and on other headsets.
 - Output: the capability table of the study, with device, browser version and date.
 
-Tool (2026-12-17): `showcase/public/xr-check/` (`/xr-check/` on the showcase deployment, HTTPS, so it opens in the headset browser without a local server) reports the device side of this phase (WebXR modes, GPU renderer, multiview and timer extensions) and, after a run, the session side (frame rates, framebuffer size, native scale, features) with frame intervals and the CPU time of the engine step. Its box count, shadow, resolution scale and frame rate settings give a first version of the phase 2 budget table with the engine instead of a raw renderer.
+Tool (2026-12-17; in `brio-js/playground` since 2026-12-22): `public/xr-check/` (`/xr-check/` on the playground, HTTPS, so it opens in the headset browser without a local server) reports the device side of this phase (WebXR modes, GPU renderer, multiview and timer extensions) and, after a run, the session side (frame rates, framebuffer size, native scale, features) with frame intervals and the CPU time of the engine step. Its box count, shadow, resolution scale and frame rate settings give a first version of the phase 2 budget table with the engine instead of a raw renderer.
 
 First results (2026-12-18, Meta Quest 3S, Quest Browser 158 / Chrome 158, Adreno 740, 3 cores). Supported frame rates are 72, 80, 90 and 120 Hz. `immersive-vr` and `immersive-ar` are both offered, `OVR_multiview2` is present, and there is no GPU timer query. Entering VR from the headset's own browser worked first time. The runs, with `@brio-js/xr` and one draw call per box:
 
@@ -149,7 +151,7 @@ Status (2026-12-16): a hand-written emulation (`e2e/tools/fakeXR.ts`, an init sc
 ### Phase 10: write-up
 
 - `docs/architecture/XR_STUDY.md`: findings of phases 0 to 9, with sources.
-- ADR 0009 for the module shape and the core hooks. DL-11 confirmed the separate package on 2026-12-15.
+- An ADR for the core hooks (the layout is in ADR 0009, one repository per deliverable). DL-11 confirmed the separate package on 2026-12-15.
 - Track V in `GAME_LIFECYCLE_PLAN.md` with confirmed packages, replacing the draft of section 6.
 - A stone `xr` in `packages/xr` when code exists; glossary terms (XR Session, View, Reference Space, Input Source, Locomotion).
 
