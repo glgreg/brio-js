@@ -109,7 +109,7 @@ Each phase ends in a working state and can be the last one.
 - [x] Move `release.yml` to trusted publishing and prove it with a `next` version. Done on 2026-12-24: `0.4.1-next.8` was published by the trusted publisher (repository `brio-js/brio-js`, workflow `release.yml`), with no token in the workflow.
 - [x] Delete the `NPM_TOKEN` repository secret and revoke the token on npm (2026-12-24, by a maintainer).
 - [x] Deploy the playground from its own repository (this replaces reconnecting `brio-js-preview` to this one). Lumen Vigil runs with the fallback materials: its licensed `vendor/` sheets are not in git and reach production only through a CLI deployment.
-- [ ] Protect `main` in the seven repositories: pull requests only, CI required. Needs an administrator: cloud sessions cannot change branch protection.
+- [x] Protect `main` in the seven repositories: pull requests only, CI required (2026-12-24, ruleset "Protect main" in each repository). The ruleset names the required checks, so renaming a CI job means updating it, or pull requests into `main` wait for a check that never runs.
 - [x] Replace the remaining `glgreg/brio-js` links.
 - [x] Let `playwright.config.ts` read an optional browser path from an environment variable (`BRIO_E2E_CHROMIUM`), so cloud sessions run `npm run test:e2e` without a second browser.
 
