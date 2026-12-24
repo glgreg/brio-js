@@ -1,6 +1,6 @@
 # Render Quality and WebGPU Study
 
-Status: **Study** (2026-11-15). Decisions DL-01, DL-02 and DL-05 were confirmed by the maintainer on 2026-11-16. Companion of [`GAME_LIFECYCLE_STUDY.md`](./GAME_LIFECYCLE_STUDY.md); read its section 1 for the method and limits, which apply here. Work packages are in [`GAME_LIFECYCLE_PLAN.md`](../plans/GAME_LIFECYCLE_PLAN.md), tracks R (render), G (WebGPU) and Q (quality).
+Status: **Study** (2026-11-15). Decisions DL-01, DL-02 and DL-05 were confirmed by the maintainer on 2026-11-16. Companion of [`GAME_LIFECYCLE_STUDY.md`](./GAME_LIFECYCLE_STUDY.md); read its section 1 for the method and limits, which apply here. Work packages are in [`GAME_LIFECYCLE_PLAN.md`](../plans/GAME_LIFECYCLE_PLAN.md), tracks R (render), G (WebGPU) and Q (quality). For the WebGPU backend, [`WEBGPU_BACKEND_STUDY.md`](./WEBGPU_BACKEND_STUDY.md) (2026-12-24) continues sections 1 to 4 with a tested prototype.
 
 Questions answered here:
 

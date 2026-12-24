@@ -47,7 +47,8 @@ package. Which packages make each version is the maintainers' decision. Before 1
   - `docs/plans/GAME_LIFECYCLE_PLAN.md`: **the current plan** (adopted 2026-11-16). Work packages by track for a
     complete 2D and 3D game lifecycle. Evidence in `docs/architecture/GAME_LIFECYCLE_STUDY.md` (state of the engine,
     target capability classes, engine and developer responsibility, decisions DL-01 to DL-11) and
-    `docs/architecture/RENDER_QUALITY_AND_WEBGPU_STUDY.md` (WebGPU, upscaling, optimization order).
+    `docs/architecture/RENDER_QUALITY_AND_WEBGPU_STUDY.md` (WebGPU, upscaling, optimization order),
+    `docs/architecture/WEBGPU_BACKEND_STUDY.md` (WebGPU backend design and prototype results).
     `docs/PLAN.md` of `brio-js/mcp` plans the `@brio-js/mcp` package; `docs/plans/XR_STUDY_PLAN.md` plans the
     study of WebXR as a separate `@brio-js/xr` package (decision DL-11).
   - `docs/plans/ENGINE_COMPLETION_PLAN.md`: design reference for the work packages WP-00 to WP-54, cited by the current plan; its evidence is

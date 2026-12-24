@@ -6,6 +6,34 @@ While the major version is `0`, minor releases may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- WebGPU backend (G-01 to G-04): the first tier of the cascade `WebGPU -> WebGL2 -> Canvas2D` (ADR 0001). It draws
+  everything WebGL2 draws (materials, lights, shadows, fog, tone mapping, instancing, render targets, 2D sprites) with
+  shaders written by hand in WGSL, and it loads on demand in its own chunk. `init()` draws and reads back one pixel, so
+  a browser that has WebGPU but cannot show its frames continues with WebGL2. Devices of the compatibility level are
+  used too. A lost device is replaced; when there is no new one, the game continues on WebGL2.
+- `BrioShader` variants (part of R-04): `glsl` and `wgsl` options (`BrioShaderVariant`, inline or in a file), `wgsl`,
+  `wgslUrl`, `hasGlsl` and `hasWgsl`. The options `fragment`, `vertex` and `url` keep meaning GLSL. A WGSL hook
+  declares the parameters it reads in `struct BrioParameters { ... }`.
+- `RenderBackend.onDeviceLost` and `RenderBackend.onUnsupportedShader` (optional): how a backend asks the game to move
+  to the next one.
+- `?backend=` in the Lantern Courtyard example, whose water shader now has both variants.
+
+### Changed
+
+- **`renderBackend: "auto"` (the default) picks WebGPU where the browser and the device support it**, for 2D and 3D
+  games. A game with a custom shader that only has GLSL runs on WebGL2, and the console names the shader; give it a
+  `wgsl` variant to run on WebGPU. Code that needs a WebGL2 context (`WebGL2Backend.context`, `@brio-js/xr`) must ask
+  for `renderBackend: "webgl2"`.
+- 2D games follow the same cascade and `renderBackend`: before, they always asked for WebGL2, so
+  `renderBackend: "canvas2d"` had no effect on their sprites. Now it draws them on the 2D canvas.
+
+### Fixed
+
+- `renderStats.triangles3D` on WebGL2 counts the triangles of every object drawn into the shadow map. Objects drawn
+  one by one were missing, while instanced ones were counted.
+
 ## [0.4.0] - 2026-12-21
 
 ### Added

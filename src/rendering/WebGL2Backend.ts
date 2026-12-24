@@ -1,13 +1,11 @@
 import { BrioConsole } from "../debugging/BrioConsole";
 import { BrioMaterial } from "../assets/BrioMaterial";
-import { packStateKey, RenderList, type RenderItem } from "./gpu/RenderList";
 import { BrioMesh } from "../assets/BrioMesh";
 import { BrioTexture } from "../assets/BrioTexture";
 import type { BrioShader } from "../assets/BrioShader";
 import { ViewportRect } from "../core/BrioViewport";
-import { Mat4, Matrix4 } from "../math/index";
+import type { Mat4 } from "../math/index";
 import { BrioLight } from "../objects/BrioLight";
-import { parseCanvasColor, srgbToLinear } from "./color";
 import {
     RenderBackend,
     RenderBackendStats,
@@ -19,11 +17,43 @@ import {
     SHADOW_RECEIVE,
     type SpriteDraw,
 } from "./contracts/RenderBackend";
+import { CanvasComposite, copyCanvasRect } from "./gpu/CanvasComposite";
+import { ColorCache } from "./gpu/ColorCache";
+import { DrawQueue, type DrawItem } from "./gpu/DrawQueue";
+import {
+    LIGHTS_FLOATS,
+    packBaseColor,
+    packEmissive,
+    packLights,
+    packPassParameters,
+    PASS_ENCODE,
+    PASS_FLOATS,
+    PASS_VIEW_PROJ,
+} from "./gpu/FrameBlocks";
+import {
+    computeNormalMatrix,
+    MAX_INSTANCES_PER_DRAW,
+    MIN_AUTO_INSTANCES,
+    packInstances,
+    wireframeIndices,
+} from "./gpu/InstancePacking";
+import {
+    FEATURE_ALPHA_TEST,
+    FEATURE_FLAT,
+    FEATURE_KEY_SPAN,
+    FEATURE_LIT,
+    FEATURE_MAP,
+    FEATURE_PREMULTIPLIED_MAP,
+    FEATURE_SHADOW,
+    FEATURE_STANDARD,
+} from "./gpu/MaterialFeatures";
 import {
     INSTANCE_FLOATS,
     type RenderSubmission,
     type SubmittedInstances,
 } from "./gpu/RenderSubmission";
+import { ShadowBox } from "./gpu/ShadowBox";
+import { SpriteRunRect } from "./gpu/SpritePacking";
 import { isRenderTarget, renderTargetAttachment, type BrioRenderTarget } from "./BrioRenderTarget";
 import { WebGL2SpriteBatcher } from "./WebGL2SpriteBatcher";
 import {
@@ -40,21 +70,6 @@ type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 const LIGHTS_BINDING = 0;
 /** Uniform buffer binding point of the `BrioPass` block (camera position, fog, tone mapping, exposure). */
 const PASS_BINDING = 1;
-/** Offset of the punctual light arrays in `BrioLights` (after ambient, sky, ground, counts and directional lights). */
-const PUNCTUAL_OFFSET = 16 + MAX_DIRECTIONAL_LIGHTS * 8;
-/**
- * `BrioLights` std140 layout: ambient, sky, ground, counts (vec4 each), directional directions and colors (vec4 per
- * light), then punctual positions, colors, directions and cones (vec4 per light).
- */
-const LIGHTS_FLOATS = PUNCTUAL_OFFSET + MAX_PUNCTUAL_LIGHTS * 16;
-/**
- * `BrioPass` std140 layout: camera position + exposure, fog color + mode, fog near / far / density + tone mapping,
- * game time (`TIME`), then the view-projection matrix of the pass (one upload per pass instead of one per program).
- */
-const PASS_FLOATS = 32;
-/** Offset of the view-projection matrix in the `BrioPass` data. */
-const PASS_VIEW_PROJ = 16;
-
 /** Capabilities before `init()` reads the device limits (WebGL2 guarantees 4 color attachments). */
 const WEBGL2_CAPABILITIES: RenderCapabilities = Object.freeze({
     gpu: true,
@@ -91,14 +106,6 @@ interface GpuRenderTarget {
     /** Only the first attachment, enabled while built-in programs draw (they write one output). */
     drawFirst: number[] | undefined;
 }
-/** `uFogParams.w` value of each tone mapping operator. */
-const TONE_MAPPING_CODES: Readonly<Record<RenderPassParameters["toneMapping"], number>> = {
-    none: 0,
-    reinhard: 1,
-    aces: 2,
-    agx: 3,
-    neutral: 4,
-};
 /** `gl.INVALID_INDEX`: returned by `getUniformBlockIndex` when a program does not use the block. */
 const INVALID_INDEX = 0xffffffff;
 /** Upper bound of anisotropic filtering samples requested for textures. */
@@ -123,36 +130,8 @@ const ATTR_INSTANCE_COLOR = 10;
 /** Instance buffer layout (`INSTANCE_FLOATS` per instance): world matrix (16), then normal matrix (9). */
 const INSTANCE_STRIDE = INSTANCE_FLOATS * 4;
 
-/**
- * Most instances one instanced draw holds (R-08); a longer run of one mesh and material is split into several draws,
- * so the instance buffer stays at 200 KB.
- *
- * @internal
- */
-export const MAX_INSTANCES_PER_DRAW = 2048;
-
-/**
- * Shortest run of opaque items sharing mesh, material and program that `autoInstancing` draws with one instanced
- * call; shorter runs keep one draw per item. Decided by benchmark (R-08, rendering stone): pairs gained nothing,
- * runs of three and more did.
- *
- * @internal
- */
-export const MIN_AUTO_INSTANCES = 3;
-
-/** Program variant feature bits (one compiled program per combination in use). */
-const FEATURE_MAP = 1;
-const FEATURE_LIT = 2;
-const FEATURE_FLAT = 4;
-const FEATURE_ALPHA_TEST = 8;
-const FEATURE_STANDARD = 16;
-const FEATURE_SHADOW = 32;
-/** The map is a render target attachment, which holds premultiplied color. */
-const FEATURE_PREMULTIPLIED_MAP = 64;
 /** Instanced draw: the world and normal matrices come from per-instance attributes (vertex shader only). */
 const FEATURE_INSTANCED = 128;
-/** Program cache key span per custom shader: `features + FEATURE_KEY_SPAN * shader.id`. */
-const FEATURE_KEY_SPAN = 256;
 
 /**
  * GLSL sources of the program variant with feature bits `features` (`FEATURE_*`), shared by the program cache and
@@ -253,23 +232,6 @@ void main() {
     fragColor = vec4(1.0, 0.0, 1.0, 1.0);
 }`,
 };
-
-/** Every feature combination the backend can request (for validation tests). @internal */
-export const SHADER_FEATURE_COMBINATIONS: readonly number[] = (() => {
-    const out: number[] = [0];
-    for (let f = 1; f < FEATURE_KEY_SPAN; f++) {
-        // Flat shading, standard shading and shadows only exist on lit programs
-        if (
-            (f & (FEATURE_FLAT | FEATURE_STANDARD | FEATURE_SHADOW)) !== 0 &&
-            (f & FEATURE_LIT) === 0
-        )
-            continue;
-        // A premultiplied map is a kind of map
-        if ((f & FEATURE_PREMULTIPLIED_MAP) !== 0 && (f & FEATURE_MAP) === 0) continue;
-        out.push(f);
-    }
-    return out;
-})();
 
 /** Line replaced by the `BrioShader` vertex hook. */
 const VERTEX_HOOK_MARKER = "// <brio-vertex-hook>";
@@ -661,8 +623,15 @@ interface ProgramInfo {
     // a draw that would upload the same value skips the call. NaN and -1 mean "never uploaded".
     /** Last `uColor` (linear RGB, alpha times opacity). */
     color: Float32Array;
+    /** Color and opacities `color` was packed from: while they stay the same, no float is read or compared. */
+    colorSource: string;
+    materialOpacity: number;
+    drawOpacity: number;
     /** Last `uEmissive`. */
     emissive: Float32Array;
+    /** Emissive color and intensity `emissive` was packed from. */
+    emissiveSource: string;
+    emissiveIntensity: number;
     /** Last `uAlphaCutoff`. */
     alphaCutoff: number;
     /** Last `uRoughnessMetalness`. */
@@ -699,25 +668,6 @@ interface DepthProgramInfo {
     uWorld: WebGLUniformLocation | null;
 }
 
-/** One queued `renderMesh3D()` call, sorted by the render list and drawn by `endFrame()`. */
-interface DrawItem extends RenderItem {
-    mesh: BrioMesh;
-    material: BrioMaterial;
-    world: Float32Array;
-    features: number;
-    materialId: number;
-    /** Object opacity (`transform.opacity`), multiplied with `material.opacity`. */
-    opacity: number;
-    /** Whether the item is drawn into the shadow map. */
-    castsShadow: boolean;
-    /** Whether the item only casts (queued by `renderShadowCaster3D()`): the color passes skip it. */
-    shadowOnly: boolean;
-    /** Custom hooks of the material (loaded `BrioShader`), if any. */
-    shader: BrioShader | undefined;
-    /** Instances of a `BrioInstancedMesh` draw (`SubmittedDraw.instances`); never merged with other items. */
-    instances: SubmittedInstances | undefined;
-}
-
 /** The constants of `EXT_disjoint_timer_query_webgl2` the GPU timer reads (the DOM types do not declare it). */
 interface TimerQueryExtension {
     readonly TIME_ELAPSED_EXT: number;
@@ -751,36 +701,6 @@ function linked(gl: WebGL2RenderingContext, program: WebGLProgram): boolean {
 function compiled(gl: WebGL2RenderingContext, shader: WebGLShader): boolean {
     const status: unknown = gl.getShaderParameter(shader, gl.COMPILE_STATUS);
     return status === true;
-}
-
-/** What a pooled draw item holds before its first use: an empty mesh and a default material, never drawn. */
-let unusedMesh: BrioMesh | undefined;
-let unusedMaterial: BrioMaterial | undefined;
-
-function createDrawItem(): DrawItem {
-    unusedMesh ??= new BrioMesh(
-        "mesh_unused",
-        new Float32Array(0),
-        new Float32Array(0),
-        new Float32Array(0),
-        new Uint16Array(0),
-    );
-    unusedMaterial ??= new BrioMaterial("mat_unused");
-    return {
-        stateKey: 0,
-        meshKey: 0,
-        depth: 0,
-        mesh: unusedMesh,
-        material: unusedMaterial,
-        world: new Float32Array(16),
-        features: 0,
-        materialId: 0,
-        opacity: 1,
-        castsShadow: false,
-        shadowOnly: false,
-        shader: undefined,
-        instances: undefined,
-    };
 }
 
 /**
@@ -874,22 +794,18 @@ export class WebGL2Backend implements RenderBackend {
     /** Destination of the readback in `finish()`. */
     readonly #finishPixel = new Uint8Array(4);
     #programs = new Map<number, ProgramInfo>();
-    #linearColors = new Map<string, Float32Array>();
-    /**
-     * Resolved clear colors (`null` when unresolvable). Resolving goes through the 2D context's `fillStyle` and
-     * allocates the parsed array, so it runs once per color instead of once per pass.
-     */
-    readonly #clearColors = new Map<string, [number, number, number, number] | null>();
-    #materialIds = new WeakMap<BrioMaterial, number>();
-    #nextMaterialId = 1;
-    /** Mesh ids for the render list's mesh grouping (`RenderItem.meshKey`). */
-    #meshIds = new WeakMap<BrioMesh, number>();
-    #nextMeshId = 1;
+    /** Resolved CSS colors, parsed once each through the 2D context. */
+    readonly #colors = new ColorCache();
     /**
      * Whether consecutive opaque items sharing mesh, material and program are drawn with one instanced call (R-08).
      * The image is the same either way; turn it off to compare.
      */
-    public autoInstancing = true;
+    public get autoInstancing(): boolean {
+        return this.#queue.autoInstancing;
+    }
+    public set autoInstancing(enabled: boolean) {
+        this.#queue.autoInstancing = enabled;
+    }
     /** Whether a shader's fragment hook reads the object matrices, by shader source version (`#instanceable()`). */
     #hookReadsMatrices = new WeakMap<BrioShader, { version: number; reads: boolean }>();
     /** Shared per-instance attribute buffer, re-specified for every instanced draw (orphaning). */
@@ -906,13 +822,21 @@ export class WebGL2Backend implements RenderBackend {
         typeof FinalizationRegistry !== "undefined"
             ? new FinalizationRegistry<GpuInstanceSet>((set) => this.#freeInstanceSet(set))
             : undefined;
-    /** Whether the current pass queued items with instance data (cleared from the pool after the pass). */
-    #instanceItems = false;
     /** Shadow map version (`#shadowVersion`) whose light matrix the instanced depth program holds. */
     #depthInstancedVersion = -1;
 
-    /** Draws queued in the current pass (shared, API-free list: `src/rendering/gpu/RenderList.ts`). */
-    readonly #list = new RenderList<DrawItem>(createDrawItem);
+    /** Draws queued in the current pass, with the order and merging shared by the GPU backends. */
+    readonly #queue = new DrawQueue({
+        mapFeatures: (material) => this.#mapFeatures(material),
+        shaderOf: (material) => {
+            const shader = material.shader;
+            return typeof shader === "object" &&
+                shader.isLoaded &&
+                (shader.fragment || shader.vertex)
+                ? shader
+                : undefined;
+        },
+    });
 
     // Pixel rect of the current pass (top-left origin, as on the 2D canvas)
     #px = 0;
@@ -920,16 +844,9 @@ export class WebGL2Backend implements RenderBackend {
     #pw = 0;
     #ph = 0;
     #clearOn2D = false;
-    /**
-     * Union of the pixel rects of the passes ended since the last `present()` (`#presentRight < 0` when none), and
-     * the rects that erase the 2D content under them (passes without an opaque clear color), four numbers each.
-     */
-    #presentLeft = 0;
-    #presentTop = 0;
-    #presentRight = -1;
-    #presentBottom = -1;
-    readonly #eraseRects: number[] = [];
-    #eraseCount = 0;
+    /** Passes ended since the last `present()`, copied onto the 2D canvas in one draw. */
+    readonly #passes = new CanvasComposite();
+    readonly #clearValue = new Float32Array(4);
     /**
      * Whether the internal canvas must be cleared whole before the next pass: after a composite it may still hold
      * the earlier image, and the union composite copies the space between viewports too.
@@ -968,10 +885,8 @@ export class WebGL2Backend implements RenderBackend {
     readonly #emissiveScratch = new Float32Array(3);
 
     // Directional shadow (one map per pass, from the first shadow-casting directional light)
-    #shadowLight = -1;
-    readonly #shadowDirection = new Float32Array(3);
-    /** size, distance, resolution, bias, normal bias, strength */
-    readonly #shadowSettings = new Float32Array(6);
+    readonly #shadow = new ShadowBox();
+    readonly #shadowParameters = new Float32Array(5);
     #shadowTexture: WebGLTexture | null = null;
     #shadowFramebuffer: WebGLFramebuffer | null = null;
     #shadowResolution = 0;
@@ -988,33 +903,20 @@ export class WebGL2Backend implements RenderBackend {
     #shadowMapValid = false;
     /** `reuseShadowMap` of the current pass. */
     #reuseShadowMap = false;
-    readonly #shadowView = Matrix4.create();
-    readonly #shadowProjection = Matrix4.create();
-    readonly #shadowMatrix = Matrix4.create();
-    readonly #shadowEye = { x: 0, y: 0, z: 0 };
-    readonly #shadowCenter = { x: 0, y: 0, z: 0 };
-    readonly #shadowUp = { x: 0, y: 1, z: 0 };
     /** GL (bottom-left) Y of the current pass viewport. */
     #glY = 0;
     #lightsVersion = -1;
     #lightsDirty = true;
 
     readonly #normalMatrix = new Float32Array(9);
+    /** `uColor` of the draw being prepared. */
     readonly #colorScratch = new Float32Array(4);
     #drawCalls = 0;
     /** GPU 2D renderer (T-01): instanced sprites, drawn between `beginSprites()` and `endSprites()`. */
     readonly #sprites = new WebGL2SpriteBatcher();
-    /** Canvas rectangle of the open sprite run (`#spriteRunOpen`), copied onto the 2D canvas by `endSprites()`. */
-    #spriteX = 0;
-    #spriteY = 0;
-    #spriteW = 0;
-    #spriteH = 0;
+    /** Canvas rectangle of the open sprite run and what was drawn in it. */
+    readonly #spriteRect = new SpriteRunRect();
     #spriteRunOpen = false;
-    /** Bounding box of the sprites drawn in the open run (canvas pixels): `endSprites()` copies only that. */
-    #inkLeft = Infinity;
-    #inkTop = Infinity;
-    #inkRight = -Infinity;
-    #inkBottom = -Infinity;
     #trianglesRendered = 0;
     /** Counters of the last ended pass, returned by `stats` (one object, updated in place). */
     readonly #stats = {
@@ -1029,7 +931,7 @@ export class WebGL2Backend implements RenderBackend {
         // Exposure 1 until a pass sets its parameters
         this.#passData[3] = 1;
         // Output encoding flag (uTimeParams.y): the canvas takes sRGB-encoded values
-        this.#passData[13] = 1;
+        this.#passData[PASS_ENCODE] = 1;
         this.setLights(
             buildLightingEnvironment(BrioLight.createDefaultRig(), createLightingEnvironment()),
         );
@@ -1045,29 +947,8 @@ export class WebGL2Backend implements RenderBackend {
         this.#lightsVersion = environment.version;
         // A changed light may move the shadow box: the next pass renders its own map
         this.#shadowMapValid = false;
-        const data = this.#lightData;
-        data.fill(0);
-        data.set(environment.ambient, 0);
-        data.set(environment.sky, 4);
-        data.set(environment.ground, 8);
-        data[12] = environment.directionalCount;
-        data[13] = environment.punctualCount;
-        for (let i = 0; i < environment.directionalCount; i++) {
-            data.set(environment.directions.subarray(i * 3, i * 3 + 3), 16 + i * 4);
-            data.set(
-                environment.colors.subarray(i * 3, i * 3 + 3),
-                16 + MAX_DIRECTIONAL_LIGHTS * 4 + i * 4,
-            );
-        }
-        const count = environment.punctualCount * 4;
-        const stride = MAX_PUNCTUAL_LIGHTS * 4;
-        data.set(environment.punctualPositions.subarray(0, count), PUNCTUAL_OFFSET);
-        data.set(environment.punctualColors.subarray(0, count), PUNCTUAL_OFFSET + stride);
-        data.set(environment.punctualDirections.subarray(0, count), PUNCTUAL_OFFSET + stride * 2);
-        data.set(environment.punctualCones.subarray(0, count), PUNCTUAL_OFFSET + stride * 3);
-        this.#shadowLight = environment.shadowLight;
-        this.#shadowDirection.set(environment.shadowDirection);
-        this.#shadowSettings.set(environment.shadowSettings);
+        packLights(this.#lightData, environment);
+        this.#shadow.configure(environment);
         this.#lightsDirty = true;
     }
 
@@ -1077,27 +958,12 @@ export class WebGL2Backend implements RenderBackend {
      * @param parameters Values of the pass
      */
     public setPassParameters(parameters: Readonly<RenderPassParameters>): void {
-        const data = this.#passData;
-        data[0] = parameters.cameraX;
-        data[1] = parameters.cameraY;
-        data[2] = parameters.cameraZ;
-        data[3] = parameters.exposure;
-        if (parameters.fogMode > 0) {
-            const fog = this.#linearColor(parameters.fogColor);
-            data[4] = fog[0];
-            data[5] = fog[1];
-            data[6] = fog[2];
-        }
-        data[7] = parameters.fogMode;
-        data[8] = parameters.fogNear;
-        data[9] = parameters.fogFar;
-        data[10] = parameters.fogDensity;
-        data[11] = TONE_MAPPING_CODES[parameters.toneMapping] ?? 0;
-        data[12] = parameters.time;
+        packPassParameters(this.#passData, parameters, this.#colors);
         this.#passDirty = true;
-        this.#shadowCenter.x = parameters.targetX;
-        this.#shadowCenter.y = parameters.targetY;
-        this.#shadowCenter.z = parameters.targetZ;
+        const center = this.#shadow.center;
+        center.x = parameters.targetX;
+        center.y = parameters.targetY;
+        center.z = parameters.targetZ;
         this.#reuseShadowMap = parameters.reuseShadowMap === true;
     }
 
@@ -1121,6 +987,7 @@ export class WebGL2Backend implements RenderBackend {
         this.#surface = surface;
         this.#ctx2d = surface.getContext("2d") as Context2D | null;
         if (!this.#ctx2d) return false;
+        this.#colors.context = this.#ctx2d;
 
         let glCanvas: HTMLCanvasElement | OffscreenCanvas;
         if (typeof document !== "undefined") {
@@ -1311,22 +1178,8 @@ export class WebGL2Backend implements RenderBackend {
      * @param submission Draws recorded for this pass; read now, so it can be reset right after
      */
     public submit(submission: RenderSubmission): void {
-        const draws = submission.draws;
-        for (let i = 0; i < submission.count; i++) {
-            const draw = draws[i];
-            if (draw.shadowOnly) {
-                this.#queueShadowCaster(draw.mesh, draw.material, draw.world, draw.instances);
-            } else {
-                this.#queue(
-                    draw.mesh,
-                    draw.material,
-                    draw.world,
-                    draw.opacity,
-                    draw.shadowFlags,
-                    draw.instances,
-                );
-            }
-        }
+        if (!this.#gl || this.#contextLost || this.#skipPass) return;
+        this.#queue.submit(submission, this.#passData, PASS_VIEW_PROJ, this.#shadow.light >= 0);
     }
 
     /**
@@ -1338,7 +1191,7 @@ export class WebGL2Backend implements RenderBackend {
         if (!gl || this.#contextLost) return;
         if (this.#skipPass) {
             this.#skipPass = false;
-            this.#list.reset();
+            this.#queue.reset();
             this.#drawCalls = 0;
             this.#trianglesRendered = 0;
             this.#stats.drawCalls = 0;
@@ -1348,7 +1201,8 @@ export class WebGL2Backend implements RenderBackend {
             return;
         }
         this.#drawPass(gl);
-        if (!this.#target && !this.#passTarget) this.#recordComposite();
+        if (!this.#target && !this.#passTarget)
+            this.#passes.add(this.#px, this.#py, this.#pw, this.#ph, this.#clearOn2D);
     }
 
     /**
@@ -1389,11 +1243,8 @@ export class WebGL2Backend implements RenderBackend {
             glCanvas.width = w;
             glCanvas.height = h;
         }
-        const left = Math.max(0, Math.round(x));
-        const top = Math.max(0, Math.round(y));
-        const right = Math.min(w, Math.round(x + width));
-        const bottom = Math.min(h, Math.round(y + height));
-        if (right <= left || bottom <= top) return false;
+        const rect = this.#spriteRect;
+        if (!rect.open(x, y, width, height, w, h)) return false;
         if (!this.#sprites.begin(gl, w, h, smooth)) {
             this.#forgetBindings();
             return false;
@@ -1403,20 +1254,12 @@ export class WebGL2Backend implements RenderBackend {
         this.#passFramebuffer = null;
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, w, h);
-        gl.scissor(left, h - bottom, right - left, bottom - top);
+        gl.scissor(rect.left, h - rect.bottom, rect.right - rect.left, rect.bottom - rect.top);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.disable(gl.DEPTH_TEST);
         this.#setBlend(true);
         this.#setCull(false);
-        this.#spriteX = left;
-        this.#spriteY = top;
-        this.#spriteW = right - left;
-        this.#spriteH = bottom - top;
-        this.#inkLeft = Infinity;
-        this.#inkTop = Infinity;
-        this.#inkRight = -Infinity;
-        this.#inkBottom = -Infinity;
         this.#spriteRunOpen = true;
         return true;
     }
@@ -1431,18 +1274,7 @@ export class WebGL2Backend implements RenderBackend {
         const gl = this.#gl;
         if (!this.#spriteRunOpen || !gl) return false;
         if (!this.#sprites.add(gl, sprite)) return false;
-        const x0 = sprite.x;
-        const x1 = x0 + sprite.ux;
-        const x2 = x0 + sprite.vx;
-        const x3 = x1 + sprite.vx;
-        const y0 = sprite.y;
-        const y1 = y0 + sprite.uy;
-        const y2 = y0 + sprite.vy;
-        const y3 = y1 + sprite.vy;
-        this.#inkLeft = Math.min(this.#inkLeft, x0, x1, x2, x3);
-        this.#inkRight = Math.max(this.#inkRight, x0, x1, x2, x3);
-        this.#inkTop = Math.min(this.#inkTop, y0, y1, y2, y3);
-        this.#inkBottom = Math.max(this.#inkBottom, y0, y1, y2, y3);
+        this.#spriteRect.include(sprite);
         return true;
     }
 
@@ -1474,19 +1306,9 @@ export class WebGL2Backend implements RenderBackend {
         this.#stats.triangles = 0;
         const ctx = this.#ctx2d;
         if (drawCalls === 0 || !ctx || !this.#glCanvas) return;
-        // Only the pixels the sprites can cover: a sparse run copies a small part of the canvas
-        const x = Math.max(this.#spriteX, Math.floor(this.#inkLeft));
-        const y = Math.max(this.#spriteY, Math.floor(this.#inkTop));
-        const w = Math.min(this.#spriteX + this.#spriteW, Math.ceil(this.#inkRight)) - x;
-        const h = Math.min(this.#spriteY + this.#spriteH, Math.ceil(this.#inkBottom)) - y;
-        if (!(w > 0 && h > 0)) return;
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalAlpha = 1;
-        ctx.globalCompositeOperation = "source-over";
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(this.#glCanvas as CanvasImageSource, x, y, w, h, x, y, w, h);
-        ctx.restore();
+        const rect = this.#spriteRect;
+        if (!rect.close()) return;
+        copyCanvasRect(ctx, this.#glCanvas, rect.x, rect.y, rect.width, rect.height);
     }
 
     /** Drops the cached program, vertex array and texture bindings after another class bound its own. */
@@ -1503,10 +1325,7 @@ export class WebGL2Backend implements RenderBackend {
      * content under the passes that have no opaque clear color. Does nothing with a presentation target.
      */
     public present(): void {
-        if (this.#presentRight >= 0) this.#composite();
-        this.#presentRight = -1;
-        this.#presentBottom = -1;
-        this.#eraseCount = 0;
+        if (this.#passes.present(this.#ctx2d, this.#glCanvas)) this.#canvasStale = true;
     }
 
     /**
@@ -1679,7 +1498,17 @@ export class WebGL2Backend implements RenderBackend {
             this.#passDirty = true;
             this.#viewProjPending = false;
         }
-        this.#queue(mesh, material, worldMatrix, opacity, shadowFlags);
+        if (!this.#gl || this.#contextLost || this.#skipPass) return;
+        this.#queue.add(
+            mesh,
+            material,
+            worldMatrix,
+            opacity,
+            shadowFlags,
+            this.#passData,
+            PASS_VIEW_PROJ,
+            this.#shadow.light >= 0,
+        );
     }
 
     /**
@@ -1691,7 +1520,8 @@ export class WebGL2Backend implements RenderBackend {
      * @deprecated Since 0.3: record the draw with `shadowOnly` in a `RenderSubmission` and call `submit()`.
      */
     public renderShadowCaster3D(mesh: BrioMesh, material: BrioMaterial, worldMatrix: Mat4): void {
-        this.#queueShadowCaster(mesh, material, worldMatrix);
+        if (!this.#gl || this.#contextLost || this.#skipPass || this.#shadow.light < 0) return;
+        this.#queue.addCaster(mesh, material, worldMatrix);
     }
 
     /**
@@ -1710,7 +1540,7 @@ export class WebGL2Backend implements RenderBackend {
         clearColor: string | undefined,
         renderTarget?: BrioRenderTarget,
     ): void {
-        this.#list.reset();
+        this.#queue.reset();
         this.#skipPass = false;
         this.#passTarget = renderTarget;
         const gl = this.#gl;
@@ -1741,8 +1571,8 @@ export class WebGL2Backend implements RenderBackend {
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.#passFramebuffer);
         // Shaders encode sRGB for the canvas and write linear values into render targets
         const encode = renderTarget ? 0 : 1;
-        if (this.#passData[13] !== encode) {
-            this.#passData[13] = encode;
+        if (this.#passData[PASS_ENCODE] !== encode) {
+            this.#passData[PASS_ENCODE] = encode;
             this.#passDirty = true;
         }
 
@@ -1767,24 +1597,15 @@ export class WebGL2Backend implements RenderBackend {
         gl.viewport(this.#px, glY, this.#pw, this.#ph);
         gl.scissor(this.#px, glY, this.#pw, this.#ph);
 
-        const rgba = clearColor ? this.#clearColorOf(clearColor) : undefined;
-        if (rgba && renderTarget) {
-            // A render target holds linear values (its "srgba8" storage encodes them), like the shader output
-            gl.clearColor(
-                srgbToLinear(rgba[0] / 255) * rgba[3],
-                srgbToLinear(rgba[1] / 255) * rgba[3],
-                srgbToLinear(rgba[2] / 255) * rgba[3],
-                rgba[3],
-            );
-        } else if (rgba) {
-            // Clear values are written as-is to the sRGB canvas, premultiplied like the shader output
-            gl.clearColor(
-                (rgba[0] / 255) * rgba[3],
-                (rgba[1] / 255) * rgba[3],
-                (rgba[2] / 255) * rgba[3],
-                rgba[3],
-            );
+        // Without an opaque clear color the 2D content under the viewport is erased, like Canvas2DBackend
+        if (clearColor) {
+            const clear = this.#clearValue;
+            const linear = renderTarget !== undefined;
+            this.#clearOn2D = !this.#colors.clearValue(clear, clearColor, linear);
+            gl.clearColor(clear[0], clear[1], clear[2], clear[3]);
         } else {
+            // Literals: floats read from the array are boxed until V8 optimizes this method
+            this.#clearOn2D = true;
             gl.clearColor(0, 0, 0, 0);
         }
         this.#setDepthMask(true);
@@ -1798,90 +1619,6 @@ export class WebGL2Backend implements RenderBackend {
             }
             gl.drawBuffers(offscreen.drawFirst);
         }
-        // Without an opaque clear color the 2D content under the viewport is erased, like Canvas2DBackend
-        this.#clearOn2D = !rgba || rgba[3] < 1;
-    }
-
-    /** Queues one color draw; its depth for sorting comes from the view-projection of the pass. */
-    #queue(
-        mesh: BrioMesh,
-        material: BrioMaterial,
-        worldMatrix: Mat4,
-        opacity: number,
-        shadowFlags: number,
-        instances?: SubmittedInstances,
-    ): void {
-        if (!this.#gl || this.#contextLost || this.#skipPass) return;
-        if (mesh.indices.length === 0 || opacity <= 0) return;
-        if (instances && instances.count === 0) return;
-
-        const item = this.#list.next();
-        item.mesh = mesh;
-        item.material = material;
-        item.world.set(worldMatrix);
-        item.features = this.#featuresOf(material);
-        item.materialId = this.#materialId(material);
-        // Without instancing the list keeps its former order (state, then front-to-back across meshes). A set of
-        // instances (key 0) sorts ahead of the single items of its state, so it never splits their runs
-        item.meshKey = this.autoInstancing && !instances ? this.#meshId(mesh) : 0;
-        const vp = this.#passData;
-        const x = worldMatrix[12];
-        const y = worldMatrix[13];
-        const z = worldMatrix[14];
-        item.depth =
-            vp[PASS_VIEW_PROJ + 3] * x +
-            vp[PASS_VIEW_PROJ + 7] * y +
-            vp[PASS_VIEW_PROJ + 11] * z +
-            vp[PASS_VIEW_PROJ + 15];
-        item.opacity = opacity;
-        item.castsShadow = (shadowFlags & SHADOW_CAST) !== 0;
-        item.shadowOnly = false;
-        item.instances = instances;
-        if (instances) this.#instanceItems = true;
-        const shader = material.shader;
-        item.shader =
-            typeof shader === "object" && shader.isLoaded && (shader.fragment || shader.vertex)
-                ? shader
-                : undefined;
-        if (
-            this.#shadowLight >= 0 &&
-            (shadowFlags & SHADOW_RECEIVE) !== 0 &&
-            (item.features & FEATURE_LIT) !== 0
-        ) {
-            item.features |= FEATURE_SHADOW;
-        }
-        // Grouped by program (features), then material: the order of the former two-field comparison
-        item.stateKey = packStateKey(item.features, item.materialId);
-
-        this.#list.push(item, material.opacity * opacity < 1);
-    }
-
-    /** Queues one draw for the shadow map only. */
-    #queueShadowCaster(
-        mesh: BrioMesh,
-        material: BrioMaterial,
-        worldMatrix: Mat4,
-        instances?: SubmittedInstances,
-    ): void {
-        if (!this.#gl || this.#contextLost || this.#skipPass || mesh.indices.length === 0) return;
-        if (this.#shadowLight < 0 || material.wireframe) return;
-        if (instances && instances.count === 0) return;
-        const item = this.#list.next();
-        item.mesh = mesh;
-        item.material = material;
-        item.world.set(worldMatrix);
-        item.features = 0;
-        item.materialId = 0;
-        item.meshKey = this.autoInstancing && !instances ? this.#meshId(mesh) : 0;
-        item.depth = 0;
-        item.opacity = 1;
-        item.castsShadow = true;
-        item.shadowOnly = true;
-        item.shader = undefined;
-        item.instances = instances;
-        if (instances) this.#instanceItems = true;
-        item.stateKey = 0;
-        this.#list.push(item, false);
     }
 
     /** Uploads the dirty blocks, then draws the shadow map, the opaque items and the transparent items. */
@@ -1908,10 +1645,11 @@ export class WebGL2Backend implements RenderBackend {
             }
         }
         // Unlike Array.prototype.sort, allocates no work buffer per frame
-        const list = this.#list;
+        const queue = this.#queue;
+        const list = queue.list;
         list.sort();
 
-        if (this.#shadowLight >= 0) {
+        if (this.#shadow.light >= 0) {
             // Another view of the same camera this frame: same light box, same casters, same map
             if (this.#reuseShadowMap && this.#shadowMapValid) this.#shadowReady = true;
             else this.#renderShadowMap(gl);
@@ -1922,7 +1660,6 @@ export class WebGL2Backend implements RenderBackend {
         this.#setDepthMask(true);
         const opaque = list.opaque;
         const opaqueCount = list.opaqueCount;
-        const instancing = this.autoInstancing;
         for (let i = 0; i < opaqueCount; ) {
             const item = opaque[i];
             if (item.shadowOnly) {
@@ -1934,28 +1671,7 @@ export class WebGL2Backend implements RenderBackend {
                 i++;
                 continue;
             }
-            // The list groups items by program, material, then mesh: a run of one mesh is consecutive
-            let end = i + 1;
-            if (instancing && !item.material.wireframe && this.#instanceable(item.shader)) {
-                const limit = Math.min(opaqueCount, i + MAX_INSTANCES_PER_DRAW);
-                while (end < limit) {
-                    const next = opaque[end];
-                    // The state key already implies program and material; the material and opacity are compared
-                    // too, because the first item's values are uploaded for the whole run
-                    if (
-                        next.shadowOnly ||
-                        next.instances ||
-                        next.stateKey !== item.stateKey ||
-                        next.mesh !== item.mesh ||
-                        next.material !== item.material ||
-                        next.opacity !== item.opacity ||
-                        next.shader !== item.shader
-                    ) {
-                        break;
-                    }
-                    end++;
-                }
-            }
+            const end = this.#instanceable(item.shader) ? queue.opaqueRunEnd(i) : i + 1;
             if (end - i >= MIN_AUTO_INSTANCES) this.#drawInstanced(gl, opaque, i, end);
             else for (let k = i; k < end; k++) this.#draw(gl, opaque[k]);
             i = end;
@@ -1973,47 +1689,11 @@ export class WebGL2Backend implements RenderBackend {
             this.#setDepthMask(true);
         }
 
-        // Pooled items must not keep instance data alive (its GPU copy is freed when the object is collected)
-        if (this.#instanceItems) {
-            this.#instanceItems = false;
-            for (let i = 0; i < opaqueCount; i++) opaque[i].instances = undefined;
-            const transparent = list.transparent;
-            for (let i = 0; i < list.transparentCount; i++) transparent[i].instances = undefined;
-        }
-        list.reset();
+        queue.reset();
         this.#stats.drawCalls = this.#drawCalls;
         this.#stats.triangles = this.#trianglesRendered;
         this.#stats.instances = this.#instances;
         this.#stats.instancedDraws = this.#instancedDraws;
-    }
-
-    /** Adds the pass rect to the union copied by `present()`, and to the rects it erases first when needed. */
-    #recordComposite(): void {
-        const x = this.#px;
-        const y = this.#py;
-        const right = x + this.#pw;
-        const bottom = y + this.#ph;
-        if (this.#pw <= 0 || this.#ph <= 0) return;
-        if (this.#presentRight < 0) {
-            this.#presentLeft = x;
-            this.#presentTop = y;
-            this.#presentRight = right;
-            this.#presentBottom = bottom;
-        } else {
-            this.#presentLeft = Math.min(this.#presentLeft, x);
-            this.#presentTop = Math.min(this.#presentTop, y);
-            this.#presentRight = Math.max(this.#presentRight, right);
-            this.#presentBottom = Math.max(this.#presentBottom, bottom);
-        }
-        if (this.#clearOn2D) {
-            const rects = this.#eraseRects;
-            const at = this.#eraseCount * 4;
-            rects[at] = x;
-            rects[at + 1] = y;
-            rects[at + 2] = this.#pw;
-            rects[at + 3] = this.#ph;
-            this.#eraseCount++;
-        }
     }
 
     /**
@@ -2187,24 +1867,15 @@ export class WebGL2Backend implements RenderBackend {
         this.#boundTexture1 = undefined;
     }
 
-    #featuresOf(material: BrioMaterial): number {
-        if (material.wireframe) return 0;
-        let features = 0;
+    /** Map bits of the material: `0` without a texture, or while it cannot be sampled. */
+    #mapFeatures(material: BrioMaterial): number {
         const texture = material.texture;
+        if (!texture || material.wireframe) return 0;
         // A pass never samples the render target it draws into (a feedback loop): the texture is left out
-        const attachment = texture ? renderTargetAttachment(texture) : undefined;
-        if (
-            texture &&
-            (!attachment || attachment.target !== this.#passTarget) &&
-            this.#textureFor(texture)
-        ) {
-            features |= attachment ? FEATURE_MAP | FEATURE_PREMULTIPLIED_MAP : FEATURE_MAP;
-        }
-        if (material.shading !== "unlit") features |= FEATURE_LIT;
-        if (material.shading === "flat") features |= FEATURE_FLAT;
-        if (material.shading === "standard") features |= FEATURE_STANDARD;
-        if (material.alphaCutoff > 0) features |= FEATURE_ALPHA_TEST;
-        return features;
+        const attachment = renderTargetAttachment(texture);
+        if (attachment && attachment.target === this.#passTarget) return 0;
+        if (!this.#textureFor(texture)) return 0;
+        return attachment ? FEATURE_MAP | FEATURE_PREMULTIPLIED_MAP : FEATURE_MAP;
     }
 
     /**
@@ -2220,24 +1891,6 @@ export class WebGL2Backend implements RenderBackend {
         return !reads;
     }
 
-    #meshId(mesh: BrioMesh): number {
-        let id = this.#meshIds.get(mesh);
-        if (id === undefined) {
-            id = this.#nextMeshId++;
-            this.#meshIds.set(mesh, id);
-        }
-        return id;
-    }
-
-    #materialId(material: BrioMaterial): number {
-        let id = this.#materialIds.get(material);
-        if (id === undefined) {
-            id = this.#nextMaterialId++;
-            this.#materialIds.set(material, id);
-        }
-        return id;
-    }
-
     #draw(gl: WebGL2RenderingContext, item: DrawItem): void {
         const material = item.material;
         const geometry = this.#geometryFor(gl, item.mesh);
@@ -2246,7 +1899,7 @@ export class WebGL2Backend implements RenderBackend {
 
         // Per-draw uniforms; the material's were skipped by #prepareDraw() when this program already holds them
         gl.uniformMatrix4fv(info.uWorld, false, item.world);
-        const mirrored = this.#computeNormalMatrix(item.world);
+        const mirrored = computeNormalMatrix(this.#normalMatrix, item.world);
         gl.uniformMatrix3fv(info.uNormalMatrix, false, this.#normalMatrix);
         // A mirroring transform flips the winding, so front faces become clockwise (as in three.js)
         this.#setFrontFaceCW(mirrored);
@@ -2303,18 +1956,9 @@ export class WebGL2Backend implements RenderBackend {
         const data = (this.#instanceData ??= new Float32Array(
             MAX_INSTANCES_PER_DRAW * INSTANCE_FLOATS,
         ));
-        const normal = this.#normalMatrix;
         const triangles = items[start].mesh.triangleCount;
-        let front = 0;
-        let back = 0;
-        for (let i = start; i < end; i++) {
-            const world = items[i].world;
-            const o = this.#computeNormalMatrix(world)
-                ? (MAX_INSTANCES_PER_DRAW - ++back) * INSTANCE_FLOATS
-                : front++ * INSTANCE_FLOATS;
-            data.set(world, o);
-            for (let k = 0; k < 9; k++) data[o + 16 + k] = normal[k];
-        }
+        const front = packInstances(data, 0, MAX_INSTANCES_PER_DRAW, items, start, end);
+        const back = end - start - front;
         if (front > 0) this.#flushInstances(gl, geometry, data, 0, front, false, triangles);
         if (back > 0) {
             this.#flushInstances(
@@ -2609,21 +2253,12 @@ export class WebGL2Backend implements RenderBackend {
             this.#currentProgram = info.program;
         }
 
-        const color = this.#linearColor(material.color);
-        const rgba = this.#colorScratch;
-        rgba[0] = color[0];
-        rgba[1] = color[1];
-        rgba[2] = color[2];
-        rgba[3] = color[3] * material.opacity * item.opacity;
-        const lastColor = info.color;
         if (
-            lastColor[0] !== rgba[0] ||
-            lastColor[1] !== rgba[1] ||
-            lastColor[2] !== rgba[2] ||
-            lastColor[3] !== rgba[3]
+            info.colorSource !== material.color ||
+            info.materialOpacity !== material.opacity ||
+            info.drawOpacity !== item.opacity
         ) {
-            lastColor.set(rgba);
-            gl.uniform4fv(info.uColor, rgba);
+            this.#uploadColor(gl, info, material, item.opacity);
         }
 
         const map = (item.features & FEATURE_MAP) !== 0 && material.texture;
@@ -2636,26 +2271,11 @@ export class WebGL2Backend implements RenderBackend {
             gl.uniform1f(info.uAlphaCutoff, material.alphaCutoff);
             info.alphaCutoff = material.alphaCutoff;
         }
-        const emissive = this.#emissiveScratch;
-        if (material.emissive !== "#000000" && material.emissiveIntensity > 0) {
-            const e = this.#linearColor(material.emissive);
-            const k = material.emissiveIntensity * e[3];
-            emissive[0] = e[0] * k;
-            emissive[1] = e[1] * k;
-            emissive[2] = e[2] * k;
-        } else {
-            emissive[0] = 0;
-            emissive[1] = 0;
-            emissive[2] = 0;
-        }
-        const lastEmissive = info.emissive;
         if (
-            lastEmissive[0] !== emissive[0] ||
-            lastEmissive[1] !== emissive[1] ||
-            lastEmissive[2] !== emissive[2]
+            info.emissiveSource !== material.emissive ||
+            info.emissiveIntensity !== material.emissiveIntensity
         ) {
-            lastEmissive.set(emissive);
-            gl.uniform3fv(info.uEmissive, emissive);
+            this.#uploadEmissive(gl, info, material);
         }
         if (
             (features & FEATURE_STANDARD) !== 0 &&
@@ -2668,16 +2288,11 @@ export class WebGL2Backend implements RenderBackend {
         if ((features & FEATURE_SHADOW) !== 0) {
             this.#bindTexture(gl, 1, this.#shadowTexture);
             if (info.shadowVersion !== this.#shadowVersion) {
-                const settings = this.#shadowSettings;
-                gl.uniformMatrix4fv(info.uShadowMatrix, false, this.#shadowMatrix);
-                gl.uniform4f(
-                    info.uShadowParams,
-                    settings[3],
-                    settings[4],
-                    1 / this.#shadowResolution,
-                    this.#shadowLight,
-                );
-                gl.uniform1f(info.uShadowStrength, settings[5]);
+                const shadow = this.#shadowParameters;
+                this.#shadow.packParameters(shadow, 0);
+                gl.uniformMatrix4fv(info.uShadowMatrix, false, this.#shadow.matrix);
+                gl.uniform4f(info.uShadowParams, shadow[0], shadow[1], shadow[2], shadow[3]);
+                gl.uniform1f(info.uShadowStrength, shadow[4]);
                 info.shadowVersion = this.#shadowVersion;
             }
         }
@@ -2687,38 +2302,41 @@ export class WebGL2Backend implements RenderBackend {
         return info;
     }
 
-    /**
-     * Writes the inverse-transpose of the upper 3x3 of `m` to `#normalMatrix` and returns whether `m` mirrors
-     * (negative determinant, so the front faces wind clockwise). A boolean, not the determinant: a floating-point
-     * return value of a call that is not inlined is boxed, once per draw.
-     */
-    #computeNormalMatrix(m: Float32Array): boolean {
-        const a00 = m[0],
-            a01 = m[1],
-            a02 = m[2];
-        const a10 = m[4],
-            a11 = m[5],
-            a12 = m[6];
-        const a20 = m[8],
-            a21 = m[9],
-            a22 = m[10];
-        const c00 = a11 * a22 - a12 * a21;
-        const c01 = a12 * a20 - a10 * a22;
-        const c02 = a10 * a21 - a11 * a20;
-        const det = a00 * c00 + a01 * c01 + a02 * c02;
-        const inv = det !== 0 ? 1 / det : 0;
-        // Cofactor matrix / det = (M^-1)^T, laid out column-major like `m`
-        const n = this.#normalMatrix;
-        n[0] = c00 * inv;
-        n[1] = c01 * inv;
-        n[2] = c02 * inv;
-        n[3] = (a02 * a21 - a01 * a22) * inv;
-        n[4] = (a00 * a22 - a02 * a20) * inv;
-        n[5] = (a01 * a20 - a00 * a21) * inv;
-        n[6] = (a01 * a12 - a02 * a11) * inv;
-        n[7] = (a02 * a10 - a00 * a12) * inv;
-        n[8] = (a00 * a11 - a01 * a10) * inv;
-        return det < 0;
+    /** Uploads the base color of `material` when it differs from the one the program holds. */
+    #uploadColor(
+        gl: WebGL2RenderingContext,
+        info: ProgramInfo,
+        material: BrioMaterial,
+        opacity: number,
+    ): void {
+        info.colorSource = material.color;
+        info.materialOpacity = material.opacity;
+        info.drawOpacity = opacity;
+        const rgba = this.#colorScratch;
+        packBaseColor(rgba, 0, material, opacity, this.#colors);
+        const last = info.color;
+        if (
+            last[0] !== rgba[0] ||
+            last[1] !== rgba[1] ||
+            last[2] !== rgba[2] ||
+            last[3] !== rgba[3]
+        ) {
+            last.set(rgba);
+            gl.uniform4fv(info.uColor, rgba);
+        }
+    }
+
+    /** Uploads the emitted light of `material` when it differs from the one the program holds. */
+    #uploadEmissive(gl: WebGL2RenderingContext, info: ProgramInfo, material: BrioMaterial): void {
+        info.emissiveSource = material.emissive;
+        info.emissiveIntensity = material.emissiveIntensity;
+        const emissive = this.#emissiveScratch;
+        packEmissive(emissive, 0, material, this.#colors);
+        const last = info.emissive;
+        if (last[0] !== emissive[0] || last[1] !== emissive[1] || last[2] !== emissive[2]) {
+            last.set(emissive);
+            gl.uniform3fv(info.uEmissive, emissive);
+        }
     }
 
     #geometryFor(gl: WebGL2RenderingContext, mesh: BrioMesh): GpuGeometry {
@@ -2811,20 +2429,7 @@ export class WebGL2Backend implements RenderBackend {
         geometry: GpuGeometry,
     ): WebGLVertexArrayObject {
         if (geometry.wireVao) return geometry.wireVao;
-        const tri = mesh.indices;
-        const lines =
-            tri instanceof Uint32Array
-                ? new Uint32Array(tri.length * 2)
-                : new Uint16Array(tri.length * 2);
-        for (let i = 0, o = 0; i + 2 < tri.length; i += 3) {
-            lines[o++] = tri[i];
-            lines[o++] = tri[i + 1];
-            lines[o++] = tri[i + 1];
-            lines[o++] = tri[i + 2];
-            lines[o++] = tri[i + 2];
-            lines[o++] = tri[i];
-        }
-
+        const lines = wireframeIndices(mesh.indices);
         const vao = gl.createVertexArray();
         this.#ownedVaos.push(vao);
         this.#bindVao(gl, vao);
@@ -2987,7 +2592,12 @@ export class WebGL2Backend implements RenderBackend {
             custom,
             parameters: new Map(),
             color: new Float32Array(4).fill(Number.NaN),
+            colorSource: "",
+            materialOpacity: Number.NaN,
+            drawOpacity: Number.NaN,
             emissive: new Float32Array(3).fill(Number.NaN),
+            emissiveSource: "",
+            emissiveIntensity: Number.NaN,
             alphaCutoff: Number.NaN,
             roughness: Number.NaN,
             metalness: Number.NaN,
@@ -3037,7 +2647,7 @@ export class WebGL2Backend implements RenderBackend {
             if (typeof value === "number") {
                 gl.uniform1f(location, value);
             } else if (typeof value === "string") {
-                const c = this.#linearColor(value);
+                const c = this.#colors.linear(value);
                 gl.uniform3f(location, c[0], c[1], c[2]);
             } else if (value.length === 2) {
                 gl.uniform2f(location, value[0], value[1]);
@@ -3056,36 +2666,13 @@ export class WebGL2Backend implements RenderBackend {
      */
     #renderShadowMap(gl: WebGL2RenderingContext): void {
         this.#shadowMapValid = false;
-        let casters = 0;
-        const list = this.#list;
-        for (let i = 0; i < list.opaqueCount; i++) if (list.opaque[i].castsShadow) casters++;
-        if (casters === 0 || this.#shadowsUnsupported || !this.#ensureShadowResources(gl)) return;
+        const queue = this.#queue;
+        const list = queue.list;
+        if (!queue.hasCasters || this.#shadowsUnsupported || !this.#ensureShadowResources(gl))
+            return;
 
-        const settings = this.#shadowSettings;
-        const size = settings[0];
-        const distance = settings[1];
+        this.#shadow.fit(false);
         const resolution = this.#shadowResolution;
-        const d = this.#shadowDirection;
-        const center = this.#shadowCenter;
-        const eye = this.#shadowEye;
-        eye.x = center.x - d[0] * distance * 0.5;
-        eye.y = center.y - d[1] * distance * 0.5;
-        eye.z = center.z - d[2] * distance * 0.5;
-        const up = this.#shadowUp;
-        const vertical = Math.abs(d[1]) > 0.99;
-        up.x = 0;
-        up.y = vertical ? 0 : 1;
-        up.z = vertical ? 1 : 0;
-        const view = this.#shadowView;
-        Matrix4.lookAt(view, eye, center, up);
-        const texel = (size * 2) / resolution;
-        const vx = view[0] * center.x + view[4] * center.y + view[8] * center.z + view[12];
-        const vy = view[1] * center.x + view[5] * center.y + view[9] * center.z + view[13];
-        view[12] -= vx - Math.round(vx / texel) * texel;
-        view[13] -= vy - Math.round(vy / texel) * texel;
-        Matrix4.orthographic(this.#shadowProjection, -size, size, -size, size, 0, distance);
-        Matrix4.multiply(this.#shadowMatrix, this.#shadowProjection, view);
-
         const depth = this.#depthProgram;
         if (!depth) return;
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.#shadowFramebuffer);
@@ -3094,10 +2681,9 @@ export class WebGL2Backend implements RenderBackend {
         this.#setDepthMask(true);
         this.#setBlend(false);
         gl.clear(gl.DEPTH_BUFFER_BIT);
-        const instancing = this.autoInstancing;
         gl.useProgram(depth.program);
         this.#currentProgram = depth.program;
-        gl.uniformMatrix4fv(depth.uLightViewProj, false, this.#shadowMatrix);
+        gl.uniformMatrix4fv(depth.uLightViewProj, false, this.#shadow.matrix);
         this.#shadowVersion++;
         // Slope-scaled depth offset against shadow acne
         gl.enable(gl.POLYGON_OFFSET_FILL);
@@ -3117,24 +2703,7 @@ export class WebGL2Backend implements RenderBackend {
                 i++;
                 continue;
             }
-            // Casters are grouped by mesh within a material (the color order): a run of one mesh casts at once
-            let end = i + 1;
-            if (instancing) {
-                const limit = Math.min(opaqueCount, i + MAX_INSTANCES_PER_DRAW);
-                while (end < limit) {
-                    const next = opaque[end];
-                    if (
-                        !next.castsShadow ||
-                        next.instances ||
-                        next.mesh !== item.mesh ||
-                        next.material.wireframe ||
-                        next.material.doubleSided !== doubleSided
-                    ) {
-                        break;
-                    }
-                    end++;
-                }
-            }
+            const end = queue.casterRunEnd(i);
             const geometry = this.#geometryFor(gl, item.mesh);
             this.#setCull(!doubleSided);
             if (end - i >= MIN_AUTO_INSTANCES && this.#bindDepthInstanced(gl)) {
@@ -3148,10 +2717,11 @@ export class WebGL2Backend implements RenderBackend {
                 this.#bindVao(gl, geometry.vao);
                 for (let k = i; k < end; k++) {
                     const world = opaque[k].world;
-                    this.#setFrontFaceCW(this.#computeNormalMatrix(world));
+                    this.#setFrontFaceCW(computeNormalMatrix(this.#normalMatrix, world));
                     gl.uniformMatrix4fv(depth.uWorld, false, world);
                     gl.drawElements(gl.TRIANGLES, geometry.indexCount, geometry.indexType, 0);
                     this.#drawCalls++;
+                    this.#trianglesRendered += item.mesh.triangleCount;
                 }
             }
             i = end;
@@ -3190,6 +2760,7 @@ export class WebGL2Backend implements RenderBackend {
             gl.uniformMatrix4fv(depth.uWorld, false, data, k * INSTANCE_FLOATS, 16);
             gl.drawElements(gl.TRIANGLES, geometry.indexCount, geometry.indexType, 0);
             this.#drawCalls++;
+            this.#trianglesRendered += item.mesh.triangleCount;
         }
     }
 
@@ -3205,7 +2776,7 @@ export class WebGL2Backend implements RenderBackend {
             this.#currentProgram = instanced.program;
         }
         if (this.#depthInstancedVersion !== this.#shadowVersion) {
-            gl.uniformMatrix4fv(instanced.uLightViewProj, false, this.#shadowMatrix);
+            gl.uniformMatrix4fv(instanced.uLightViewProj, false, this.#shadow.matrix);
             this.#depthInstancedVersion = this.#shadowVersion;
         }
         return true;
@@ -3251,7 +2822,7 @@ export class WebGL2Backend implements RenderBackend {
 
     /** Creates (or resizes) the depth texture, framebuffer and depth program; `false` when unsupported. */
     #ensureShadowResources(gl: WebGL2RenderingContext): boolean {
-        const resolution = this.#shadowSettings[2];
+        const resolution = this.#shadow.resolution;
         if (!this.#depthProgram) {
             try {
                 const vs = this.#compile(gl, gl.VERTEX_SHADER, SHADOW_DEPTH_SHADERS.vertex);
@@ -3276,7 +2847,7 @@ export class WebGL2Backend implements RenderBackend {
                     "BrioJS WebGL2Backend: shadow depth program failed; shadows are off.",
                     err,
                 );
-                this.#shadowLight = -1;
+                this.#shadow.light = -1;
                 return false;
             }
         }
@@ -3309,7 +2880,7 @@ export class WebGL2Backend implements RenderBackend {
                 "error",
                 "BrioJS WebGL2Backend: the shadow framebuffer is incomplete; shadows are off.",
             );
-            this.#shadowLight = -1;
+            this.#shadow.light = -1;
             return false;
         }
         return true;
@@ -3352,70 +2923,6 @@ export class WebGL2Backend implements RenderBackend {
             throw new Error(`WebGL2Backend: shader compilation failed: ${log}`);
         }
         return shader;
-    }
-
-    /** Cached `#resolveColor()` of a clear color; `undefined` when it cannot be resolved. */
-    #clearColorOf(color: string): [number, number, number, number] | undefined {
-        let rgba = this.#clearColors.get(color);
-        if (rgba === undefined) {
-            rgba = this.#resolveColor(color) ?? null;
-            this.#clearColors.set(color, rgba);
-        }
-        return rgba ?? undefined;
-    }
-
-    /** Resolves any CSS color to `[r, g, b, a]` through the 2D context (`r, g, b` in `0..255`). */
-    #resolveColor(color: string): [number, number, number, number] | undefined {
-        const ctx = this.#ctx2d;
-        if (!ctx) return parseCanvasColor(color);
-        const previous = ctx.fillStyle;
-        ctx.fillStyle = "#000000";
-        ctx.fillStyle = color;
-        const normalized = ctx.fillStyle;
-        ctx.fillStyle = previous;
-        return typeof normalized === "string" ? parseCanvasColor(normalized) : undefined;
-    }
-
-    /** Cached linear-light `[r, g, b, a]` of a CSS color (white when it cannot be resolved). */
-    #linearColor(color: string): Float32Array {
-        let linear = this.#linearColors.get(color);
-        if (!linear) {
-            const rgba = this.#resolveColor(color) ?? [255, 255, 255, 1];
-            linear = new Float32Array([
-                srgbToLinear(rgba[0] / 255),
-                srgbToLinear(rgba[1] / 255),
-                srgbToLinear(rgba[2] / 255),
-                rgba[3],
-            ]);
-            this.#linearColors.set(color, linear);
-        }
-        return linear;
-    }
-
-    /**
-     * Copies the union of the passes recorded since the last `present()` from the WebGL2 canvas onto the 2D canvas,
-     * after erasing the 2D content under the passes without an opaque clear color. The space between viewports is
-     * transparent on the WebGL2 canvas, so the single copy leaves the 2D content there as it was.
-     */
-    #composite(): void {
-        this.#canvasStale = true;
-        const ctx = this.#ctx2d;
-        if (!ctx || !this.#glCanvas) return;
-        const x = this.#presentLeft;
-        const y = this.#presentTop;
-        const w = this.#presentRight - x;
-        const h = this.#presentBottom - y;
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalAlpha = 1;
-        ctx.globalCompositeOperation = "source-over";
-        ctx.imageSmoothingEnabled = false;
-        const rects = this.#eraseRects;
-        for (let i = 0; i < this.#eraseCount * 4; i += 4) {
-            ctx.clearRect(rects[i], rects[i + 1], rects[i + 2], rects[i + 3]);
-        }
-        ctx.drawImage(this.#glCanvas as CanvasImageSource, x, y, w, h, x, y, w, h);
-        ctx.restore();
     }
 
     /** Binds `texture` to texture unit `unit` (0 or 1), skipping the unit switch and the bind when already set. */

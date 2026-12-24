@@ -232,7 +232,9 @@ describe("WebGL2Backend render targets", () => {
         expect(usesMap()).toBe(true);
         // The target holds premultiplied color: the program goes back to straight alpha before shading
         expect(
-            gl.callsOf("shaderSource").some((args) => String(args[1]).includes("#define PREMULTIPLIED_MAP")),
+            gl
+                .callsOf("shaderSource")
+                .some((args) => String(args[1]).includes("#define PREMULTIPLIED_MAP")),
         ).toBe(true);
         // The color attachment is bound, and no image is uploaded
         const color = gl.callsOf("framebufferTexture2D")[0][3];

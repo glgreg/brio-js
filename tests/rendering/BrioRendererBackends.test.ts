@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { BrioRenderer } from "../../src/rendering/BrioRenderer";
 import { Canvas2DBackend } from "../../src/rendering/Canvas2DBackend";
 import { WebGL2Backend } from "../../src/rendering/WebGL2Backend";
+import { WebGPUBackend } from "../../src/rendering/WebGPUBackend";
 import { PlatformAdapter, PlatformCapabilities } from "../../src/tools/PlatformAdapter";
 import { BrioMesh } from "../../src/assets/BrioMesh";
 import { BrioMaterial } from "../../src/assets/BrioMaterial";
@@ -26,15 +27,18 @@ describe("BrioRenderer backend selection", () => {
         vi.restoreAllMocks();
     });
 
-    it("never selects a backend that BrioJS does not implement, even when the GPU supports it", async () => {
+    it("selects the first implemented backend that the platform supports", async () => {
         vi.spyOn(PlatformAdapter, "detectCapabilities").mockReturnValue(GPU_CAPS);
 
-        expect(BrioRenderer.implementedBackends()).toEqual(["webgl2", "canvas2d"]);
-        expect(BrioRenderer.selectBestBackendType("auto")).toBe("webgl2");
-        expect(BrioRenderer.selectBestBackendType("webgpu")).toBe("webgl2");
-        expect(BrioRenderer.selectBestBackendType("webgl1")).toBe("webgl2");
+        expect(BrioRenderer.implementedBackends()).toEqual(["webgpu", "webgl2", "canvas2d"]);
+        expect(BrioRenderer.selectBestBackendType("auto")).toBe("webgpu");
+        expect(BrioRenderer.selectBestBackendType("webgpu")).toBe("webgpu");
+        expect(BrioRenderer.selectBestBackendType("webgl2")).toBe("webgl2");
+        // Not implemented: the cascade starts at its first backend
+        expect(BrioRenderer.selectBestBackendType("webgl1")).toBe("webgpu");
         expect(BrioRenderer.selectBestBackendType("canvas2d")).toBe("canvas2d");
-        expect(await BrioRenderer.createBackend("auto")).toBeInstanceOf(WebGL2Backend);
+        expect(await BrioRenderer.createBackend("auto")).toBeInstanceOf(WebGPUBackend);
+        expect(await BrioRenderer.createBackend("webgl2")).toBeInstanceOf(WebGL2Backend);
     });
 
     it("falls back to canvas2d when the runtime has no WebGL2", async () => {

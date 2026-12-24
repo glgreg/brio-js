@@ -1,9 +1,13 @@
 import type { SpriteDraw, SpriteImage } from "./contracts/RenderBackend";
+import {
+    FLOATS_PER_SPRITE,
+    imageHeight,
+    imageWidth,
+    isDynamicImage,
+    packSprite,
+    SPRITE_BATCH_CAPACITY,
+} from "./gpu/SpritePacking";
 
-/** Sprites per instance buffer (Godot's default batch size); a full buffer is drawn and refilled. */
-export const SPRITE_BATCH_CAPACITY = 16384;
-/** Floats per sprite: origin (2), edges (4), UV rectangle (4), opacity (1), padding (1). */
-const FLOATS_PER_SPRITE = 12;
 const STRIDE = FLOATS_PER_SPRITE * 4;
 
 /** Instanced quad: four corners from `gl_VertexID`, placed in canvas pixels, then mapped to clip space. */
@@ -53,21 +57,6 @@ interface SpriteTexture {
     dynamic: boolean;
     /** Run the texture was last uploaded in. */
     run: number;
-}
-
-/** Natural size of `image`, `0` while an image element has not decoded. */
-function imageWidth(image: SpriteImage): number {
-    return "naturalWidth" in image ? (image.complete ? image.naturalWidth : 0) : image.width;
-}
-function imageHeight(image: SpriteImage): number {
-    return "naturalHeight" in image ? (image.complete ? image.naturalHeight : 0) : image.height;
-}
-/** Whether the pixels of `image` can change without a `load` event (canvases; images and bitmaps cannot). */
-function isDynamic(image: SpriteImage): boolean {
-    return (
-        !("naturalWidth" in image) &&
-        !(typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap)
-    );
 }
 
 /** What `#textureOf()` found for an image. */
@@ -172,22 +161,7 @@ export class WebGL2SpriteBatcher {
         }
         if (this.#count === SPRITE_BATCH_CAPACITY) this.flush(gl);
 
-        const width = entry.width;
-        const height = entry.height;
-        const whole = sprite.sw === 0 || sprite.sh === 0;
-        const data = this.#data;
-        const o = this.#count * FLOATS_PER_SPRITE;
-        data[o] = sprite.x;
-        data[o + 1] = sprite.y;
-        data[o + 2] = sprite.ux;
-        data[o + 3] = sprite.uy;
-        data[o + 4] = sprite.vx;
-        data[o + 5] = sprite.vy;
-        data[o + 6] = whole ? 0 : sprite.sx / width;
-        data[o + 7] = whole ? 0 : sprite.sy / height;
-        data[o + 8] = whole ? 1 : (sprite.sx + sprite.sw) / width;
-        data[o + 9] = whole ? 1 : (sprite.sy + sprite.sh) / height;
-        data[o + 10] = sprite.opacity;
+        packSprite(this.#data, this.#count, sprite, entry.width, entry.height);
         this.#count++;
         return true;
     }
@@ -267,7 +241,7 @@ export class WebGL2SpriteBatcher {
                 height,
                 smooth: this.#smooth,
                 stale: false,
-                dynamic: isDynamic(image),
+                dynamic: isDynamicImage(image),
                 run: this.#run,
             };
             this.#textures.set(image, entry);

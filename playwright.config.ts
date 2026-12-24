@@ -6,6 +6,23 @@ import { defineConfig, devices } from "@playwright/test";
 const PORT = Number(process.env.BRIO_E2E_PORT ?? 4173);
 const ALL_BROWSERS = process.env.BRIO_E2E_ALL_BROWSERS === "1";
 const viewport = { width: 1280, height: 900 };
+/** SwiftShader (CPU) WebGL2: identical pixels on any host, no GPU required in CI. */
+const SOFTWARE_GL = [
+    "--use-gl=angle",
+    "--use-angle=swiftshader",
+    "--enable-unsafe-swiftshader",
+    "--ignore-gpu-blocklist",
+];
+/** SwiftShader WebGPU too. Not for the other tests: the Vulkan path changes what Chromium allocates per frame. */
+const SOFTWARE_WEBGPU = [
+    "--enable-unsafe-webgpu",
+    "--enable-features=Vulkan",
+    "--use-vulkan=swiftshader",
+];
+// A browser that is already installed, instead of the one of this Playwright version
+const executablePath = process.env.BRIO_E2E_CHROMIUM || undefined;
+/** Tests of the WebGPU backend, which only run where the browser has a WebGPU adapter. */
+const WEBGPU_TESTS = "**/webgpu/**";
 
 export default defineConfig({
     testDir: "./e2e",
@@ -33,27 +50,29 @@ export default defineConfig({
     projects: [
         {
             name: "chromium",
+            testIgnore: WEBGPU_TESTS,
             use: {
                 ...devices["Desktop Chrome"],
                 viewport,
                 deviceScaleFactor: 1,
-                launchOptions: {
-                    // A browser that is already installed, instead of the one of this Playwright version
-                    executablePath: process.env.BRIO_E2E_CHROMIUM || undefined,
-                    // SwiftShader (CPU) WebGL2: identical pixels on any host, no GPU required in CI
-                    args: [
-                        "--use-gl=angle",
-                        "--use-angle=swiftshader",
-                        "--enable-unsafe-swiftshader",
-                        "--ignore-gpu-blocklist",
-                    ],
-                },
+                launchOptions: { executablePath, args: SOFTWARE_GL },
+            },
+        },
+        {
+            name: "webgpu",
+            testMatch: WEBGPU_TESTS,
+            use: {
+                ...devices["Desktop Chrome"],
+                viewport,
+                deviceScaleFactor: 1,
+                launchOptions: { executablePath, args: [...SOFTWARE_GL, ...SOFTWARE_WEBGPU] },
             },
         },
         ...(ALL_BROWSERS
             ? [
                   {
                       name: "firefox",
+                      testIgnore: WEBGPU_TESTS,
                       use: {
                           ...devices["Desktop Firefox"],
                           viewport,
@@ -63,6 +82,7 @@ export default defineConfig({
                   },
                   {
                       name: "webkit",
+                      testIgnore: WEBGPU_TESTS,
                       use: { ...devices["Desktop Safari"], viewport, deviceScaleFactor: 1 },
                   },
               ]

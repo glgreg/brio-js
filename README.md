@@ -51,7 +51,7 @@ heavyweight engines such as Unity or Unreal.
 | Feature | Details |
 | --- | --- |
 | **2D and 3D in one engine** | Sprites, layers, and split-screen cameras next to meshes, materials, lights, and glTF models. |
-| **GPU rendering with a fallback** | WebGL2 by default, with a Canvas2D software rasterizer when the GPU path is unavailable. |
+| **GPU rendering with a fallback** | WebGPU where the device supports it, then WebGL2, with a Canvas2D software rasterizer when neither is available. |
 | **Batteries included** | Scenes, text, tile maps (Tiled import), collision events, action-based input (keyboard, mouse, touch, gamepad), Web Audio, and storage. |
 | **Save states built in** | Checkpoints and restarts restore the whole game state, and a seeded random generator makes runs reproducible. |
 | **Sharp on every screen** | Renders at the device pixel ratio and can fit the window while game code stays in logical pixels. |
@@ -196,8 +196,8 @@ The [`examples/`](./examples/README.md) folder has five complete, runnable proje
 | **Star Catcher** | 2D | Title and play scenes, a text HUD, collision events, an input map with gamepad support, camera shake, fixed-step simulation, sound, and a saved best score. |
 | **Tile Platformer** | 2D | A Tiled map drawn in chunks, tile colliders, coins spawned from a prefab, checkpoints, and a camera that follows the player, fitted to the window. |
 | **Visual Novel** | 2D | A dialogue script with a choice and flags, text revealed over game time with inline markup, an interface in a DOM root with focus navigation, a backlog, and saving in the middle of a line. |
-| **Orbit Gallery** | 3D | Procedural meshes, lights, an orbit camera, and mouse picking; add `?backend=canvas2d` to see the fallback renderer. |
-| **Lantern Courtyard** | 3D | Physically based materials, point and spot lights, shadows, fog, tone mapping, and a water pool written as a custom GLSL shader. |
+| **Orbit Gallery** | 3D | Procedural meshes, lights, an orbit camera, and mouse picking; add `?backend=webgpu`, `webgl2` or `canvas2d` to choose the renderer. |
+| **Lantern Courtyard** | 3D | Physically based materials, point and spot lights, shadows, fog, tone mapping, and a water pool written as a custom shader in GLSL and WGSL. |
 
 To run them locally:
 
@@ -241,7 +241,7 @@ node e2e/serve.mjs 8080   # zero-dependency static server; then open http://loca
 | --- | --- |
 | **Screen** | `pixelRatio` keeps the game sharp on high-DPI screens; `game.useFullScreen("fit")` scales a fixed logical resolution to the window. |
 | **Layers and cameras** | `BrioLayer` planes (`static` cached, `parallax`, `dynamic` culled, `ui` in screen space); one pass per `BrioCamera2D` / `BrioCamera3D` viewport for split-screen and minimaps. |
-| **Rendering backends** | The cascade picks WebGL2 when available and moves to the next backend if one fails to initialize, ending with the Canvas2D rasterizer. |
+| **Rendering backends** | The cascade picks WebGPU when available, then WebGL2, and moves to the next backend if one fails to initialize, ending with the Canvas2D rasterizer. `renderBackend` chooses where it starts. |
 | **Lights** | `BrioLight` (`directional`, `ambient`, `hemisphere`, `point` and `spot`) per game or scene; without lights a default sky-and-sun rig is used. |
 | **Models** | `BrioModel` loads GLB, glTF, and OBJ/MTL with textures; names are namespaced as `"<model>/<name>"`. |
 
@@ -272,12 +272,12 @@ versions (see the breaking changes in [`CHANGELOG.md`](./CHANGELOG.md)).
 | 2D layers, multi-viewport cameras, sprites, animations, 2D collisions and collision events | Stable |
 | WebGL2 3D renderer and Canvas2D fallback | Stable, with per-object frustum culling and context-loss recovery (tested in browsers); render contract v2 and render targets in v0.4 |
 | Scale | Automatic instancing, `BrioInstancedMesh` with grid culling, and `BrioStaticBatch`, in v0.4; level of detail is planned |
-| 2D on the GPU | Sprites draw as instanced quads on WebGL2 in v0.4; text, tile maps and static layers still draw on the 2D canvas |
+| 2D on the GPU | Sprites draw as instanced quads on WebGPU or WebGL2; text, tile maps and static layers still draw on the 2D canvas |
 | Text, tile maps (Tiled JSON / CSV), input map, high-DPI and fit-to-window | New in v0.2 |
 | Lights | Directional, ambient, hemisphere, point and spot lights, metallic-roughness shading, and directional shadows (since v0.3) |
 | glTF / GLB / OBJ | Static meshes, textures and the scene tree; `KHR_mesh_quantization` and extension decoders (`BrioModel.registerExtension`) since v0.3, meshoptimizer compression (`@brio-js/core/meshopt`) in v0.4; skinning and animation are planned |
 | Web Audio | Buses (custom too), autoplay unlock, positional 2D and 3D sound with directional cones, music crossfades and ducking, a voice budget with virtual voices (since v0.3) |
-| WebGPU backend | Planned, after the shared render layer (see [`docs/ROADMAP.md`](./docs/ROADMAP.md)) |
+| WebGPU backend | Implemented and compared with WebGL2 pixel by pixel in Chromium with a software GPU; still to be measured on hardware and in Firefox and Safari |
 | Tweens and sprite animation | `BrioTween` with easing curves and per-object sprite clips (`BrioSpriteAnimator`), since v0.3 |
 | Tools | Systems with frame phases, a profiler with a stats overlay, frame capture, and input injection, recording and replay (since v0.3) |
 | Storage | `state`, `session`, `local`, and IndexedDB in v0.2; per-game namespaces, OPFS files, file export and import, and quota handling since v0.3 |

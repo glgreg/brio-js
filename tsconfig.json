@@ -2,6 +2,7 @@
 	"compilerOptions": {
 		"target": "ESNext",
 		"module": "ESNext",
+		"types": ["node", "@webgpu/types"],
 		"rootDir": "./src",
 		"outDir": "./dist",
 		"noEmit": false,

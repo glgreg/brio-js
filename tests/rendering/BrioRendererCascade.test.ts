@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { BrioRenderer } from "../../src/rendering/BrioRenderer";
 import { Canvas2DBackend } from "../../src/rendering/Canvas2DBackend";
 import { WebGL2Backend } from "../../src/rendering/WebGL2Backend";
+import { WebGPUBackend } from "../../src/rendering/WebGPUBackend";
 import {
     LegacyRenderBackend,
     RenderBackendType,
@@ -51,7 +52,7 @@ function surface2D(): HTMLCanvasElement {
 describe("BrioRenderer cascade fallback", () => {
     afterEach(() => {
         vi.restoreAllMocks();
-        BrioRenderer.registerBackend("webgpu", undefined);
+        BrioRenderer.registerBackend("webgpu", () => new WebGPUBackend());
         BrioRenderer.registerBackend("webgl1", undefined);
         BrioRenderer.registerBackend("webgl2", () => new WebGL2Backend());
         BrioRenderer.registerBackend("canvas2d", () => new Canvas2DBackend());
@@ -59,9 +60,16 @@ describe("BrioRenderer cascade fallback", () => {
 
     it("lists usable candidates with the preferred backend first and canvas2d last", () => {
         vi.spyOn(PlatformAdapter, "detectCapabilities").mockReturnValue(GPU_CAPS);
-        expect(BrioRenderer.backendCandidates("auto")).toEqual(["webgl2", "canvas2d"]);
-        expect(BrioRenderer.backendCandidates("canvas2d")).toEqual(["canvas2d", "webgl2"]);
-        expect(BrioRenderer.backendCandidates("webgpu")).toEqual(["webgl2", "canvas2d"]);
+        expect(BrioRenderer.implementedBackends()).toEqual(["webgpu", "webgl2", "canvas2d"]);
+        const cascade = ["webgpu", "webgl2", "canvas2d"];
+        expect(BrioRenderer.backendCandidates("auto")).toEqual(cascade);
+        expect(BrioRenderer.backendCandidates("webgpu")).toEqual(cascade);
+        expect(BrioRenderer.backendCandidates("webgl2")).toEqual(["webgl2", "webgpu", "canvas2d"]);
+        expect(BrioRenderer.backendCandidates("canvas2d")).toEqual([
+            "canvas2d",
+            "webgpu",
+            "webgl2",
+        ]);
     });
 
     it("tries the next backend of the cascade instead of jumping straight to canvas2d", async () => {

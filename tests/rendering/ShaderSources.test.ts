@@ -6,9 +6,9 @@ import { join } from "node:path";
 import {
     buildShaderSources,
     ERROR_MATERIAL_SHADERS,
-    SHADER_FEATURE_COMBINATIONS,
     SHADOW_DEPTH_SHADERS,
 } from "../../src/rendering/WebGL2Backend";
+import { SHADER_FEATURE_COMBINATIONS } from "../../src/rendering/gpu/MaterialFeatures";
 
 // The fake WebGL2 context used by the other tests cannot compile GLSL. When the Khronos reference compiler is
 // installed (`glslangValidator`, package `glslang`), every program variant is compiled offline as GLSL ES 3.00,

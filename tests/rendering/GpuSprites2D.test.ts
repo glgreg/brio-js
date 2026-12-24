@@ -9,7 +9,7 @@ import { BrioGame } from "../../src/game/BrioGame";
 import { BrioLayer } from "../../src/core/BrioLayer";
 import { BrioRenderer } from "../../src/rendering/BrioRenderer";
 import { WebGL2Backend } from "../../src/rendering/WebGL2Backend";
-import { SPRITE_BATCH_CAPACITY } from "../../src/rendering/WebGL2SpriteBatcher";
+import { SPRITE_BATCH_CAPACITY } from "../../src/rendering/gpu/SpritePacking";
 import { BrioCompositor, MAX_SPRITE_RUNS_PER_FRAME } from "../../src/rendering/BrioCompositor";
 import type {
     RenderBackend,

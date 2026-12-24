@@ -51,7 +51,7 @@ export interface BrioMaterialOptions {
     emissive?: CSSColor;
     /** Multiplier of `emissive` (defaults to `1`); values above `1` glow brighter with tone mapping. */
     emissiveIntensity?: number;
-    /** Custom GLSL hooks (`BrioShader`, or the name of a preloaded one). WebGL2 only. */
+    /** Custom shader hooks (`BrioShader`, or the name of a preloaded one). Canvas2D ignores them. */
     shader?: BrioShader | string;
     /** Values of the custom shader's uniforms, by uniform name. */
     parameters?: Record<string, ShaderParameterValue>;
@@ -61,7 +61,7 @@ export interface BrioMaterialOptions {
  * Defines the surface appearance (`BrioMaterial`) of a 3D `BrioMesh`, specifying base `color`,
  * `shading` mode (`"unlit"`, `"flat"`, `"lambert"`, `"standard"` with `roughness` and `metalness`), `opacity`,
  * `wireframe`, optional `texture`, face culling (`doubleSided`), alpha testing (`alphaCutoff`), `emissive` light,
- * and optional custom GLSL hooks (`shader` and `parameters`).
+ * and optional custom shader hooks (`shader` and `parameters`).
  *
  * @example
  * ```ts
@@ -109,7 +109,7 @@ export class BrioMaterial {
     /** Multiplier of `emissive`. */
     public emissiveIntensity: number;
     /**
-     * Custom GLSL hooks of this material, or the name of a `BrioShader` that `preload()` resolves (see
+     * Custom shader hooks of this material, or the name of a `BrioShader` that `preload()` resolves (see
      * `BrioShader`). `undefined` uses the built-in shader only.
      */
     public shader?: BrioShader | string;

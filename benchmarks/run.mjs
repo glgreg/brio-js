@@ -11,6 +11,8 @@
 //     --frames n         measured frames per run (default: 600)
 //     --warmup n         frames before measuring, for pools and the JIT (default: 120)
 //     --out file         output path (default: benchmarks/results/<date>-<commit>.json)
+//     --backend b        backend of the scenes: auto (default), webgpu, webgl2 or canvas2d; the run fails when the
+//                        browser gives a scene another one
 //     --gpu              use the machine's GPU instead of SwiftShader (desktop measurements)
 //     --browser-path p   Chromium executable to launch instead of Playwright's own
 //     --no-bundles       skip the bundle size measurement
@@ -25,6 +27,7 @@ import { chromium } from "@playwright/test";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FORMAT_VERSION = 1;
 const PORT = 4191;
+const BACKENDS = ["auto", "webgpu", "webgl2", "canvas2d"];
 
 function parseArgs(argv) {
     const options = {
@@ -33,6 +36,7 @@ function parseArgs(argv) {
         frames: 600,
         warmup: 120,
         out: undefined,
+        backend: "auto",
         gpu: false,
         browserPath: undefined,
         bundles: true,
@@ -49,12 +53,18 @@ function parseArgs(argv) {
         else if (arg === "--frames") options.frames = positive(arg, next());
         else if (arg === "--warmup") options.warmup = positive(arg, next(), true);
         else if (arg === "--out") options.out = next();
+        else if (arg === "--backend") options.backend = oneOf(arg, next(), BACKENDS);
         else if (arg === "--gpu") options.gpu = true;
         else if (arg === "--browser-path") options.browserPath = next();
         else if (arg === "--no-bundles") options.bundles = false;
         else throw new Error(`Unknown option ${arg}`);
     }
     return options;
+}
+
+function oneOf(name, value, allowed) {
+    if (!allowed.includes(value)) throw new Error(`${name} must be ${allowed.join(", ")}`);
+    return value;
 }
 
 function positive(name, text, allowZero = false) {
@@ -142,9 +152,10 @@ async function runScene(browser, id, options) {
     try {
         await page.goto(`http://127.0.0.1:${PORT}/e2e/pages/blank.html`);
         await page.evaluate(
-            async ({ id, warmup }) => {
+            async ({ id, warmup, backend }) => {
                 const B = await import("/dist/index.js");
-                const { SCENES } = await import("/benchmarks/scenes.js");
+                const { SCENES, setBackend } = await import("/benchmarks/scenes.js");
+                setBackend(backend);
                 const scene = SCENES[id];
                 const built = await scene.build(B);
                 const { game, tick } = built;
@@ -154,7 +165,7 @@ async function runScene(browser, id, options) {
                 }
                 window.__bench = built;
             },
-            { id, warmup: options.warmup },
+            { id, warmup: options.warmup, backend: options.backend },
         );
         const cdp = await page.context().newCDPSession(page);
         await cdp.send("HeapProfiler.enable");
@@ -173,11 +184,8 @@ async function runScene(browser, id, options) {
             const stats = game.renderStats;
             return {
                 times: Array.from(times),
-                drawCalls: backend && "drawCalls" in backend ? backend.drawCalls : undefined,
-                triangles:
-                    backend && "trianglesRendered" in backend
-                        ? backend.trianglesRendered
-                        : undefined,
+                drawCalls: backend?.stats.drawCalls,
+                triangles: backend?.stats.triangles,
                 backend: backend ? backend.backendType : "canvas2d (2D compositor)",
                 objectsDrawn: stats.objectsDrawn + stats.objects3DDrawn,
                 objectsCulled: stats.objectsCulled + stats.objects3DCulled,
@@ -187,6 +195,11 @@ async function runScene(browser, id, options) {
         }, options.frames);
         await cdp.send("HeapProfiler.collectGarbage");
         const after = await cdp.send("Runtime.getHeapUsage");
+        // A 2D scene has no backend when its sprites draw on the 2D canvas
+        const expected = options.backend === "auto" ? result.backend : options.backend;
+        if (!result.backend.startsWith(expected) && !id.endsWith("-canvas2d")) {
+            throw new Error(`${id} ran on ${result.backend}, not on ${expected}`);
+        }
         if (errors.length > 0) throw new Error(`page errors in ${id}: ${errors.join("; ")}`);
         return { ...result, heapGrowthBytes: after.usedSize - before.usedSize };
     } finally {
@@ -208,6 +221,10 @@ async function main() {
         const args = options.gpu
             ? ["--ignore-gpu-blocklist", "--enable-gpu-rasterization"]
             : ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+        if (options.backend === "webgpu") {
+            args.push("--enable-unsafe-webgpu", "--enable-features=Vulkan");
+            if (!options.gpu) args.push("--use-vulkan=swiftshader");
+        }
         const browser = await chromium.launch({ args, executablePath: options.browserPath });
         const scenes = [];
         const browserVersion = browser.version();
@@ -280,6 +297,7 @@ async function main() {
                 runs: options.runs,
                 frames: options.frames,
                 warmup: options.warmup,
+                backend: options.backend,
                 rendering: options.gpu ? "gpu" : "swiftshader",
             },
             machine: {

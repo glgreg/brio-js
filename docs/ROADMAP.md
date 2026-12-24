@@ -49,9 +49,8 @@ Last updated: 2026-12-21 (v0.4.0).
 
 ## Planned next
 
-- **WebGPU backend** with hand-written WGSL variants, `createRenderPipelineAsync` pipeline cache, and per-frequency
-  bind groups, sharing a `GpuResourceCache` with WebGL2 (plan in
-  [`RENDERING_STUDY_THREEJS.md`](./architecture/RENDERING_STUDY_THREEJS.md)).
+- **WebGPU on real devices**: the backend is implemented and first in the cascade; measure it on hardware GPUs and run
+  the visual tests in Firefox and Safari, which have only run on a software GPU in Chromium.
 - **UI widgets** on the `"ui"` layer (buttons, panels, bars) with keyboard/gamepad focus, built on `BrioText`.
 - **Unified render stats** across backends (programs and GPU memory; 3D draw calls and triangles are in
   `game.renderStats` on `develop`).

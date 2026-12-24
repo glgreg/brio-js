@@ -85,7 +85,7 @@ This file consolidates every feature, bug fix, architectural refactor and perfor
 
 - [x] Define a formal `RenderBackend` interface guaranteeing deterministic visual parity across all graphics engines
 - [x] Implement an automatic backend selector following the priority cascade: `WebGPU -> WebGL2 -> WebGL1 -> Canvas2D`
-- [ ] Implement `WebGPURenderer` (2D sprite batching pipeline and 3D mesh and basic lighting pipeline) _(today the cascade falls to `webgl2` because only implemented backends are selected; see `docs/architecture/RENDERING_STUDY_THREEJS.md` section 1 and item 8.1)_
+- [x] Implement the WebGPU renderer (2D sprite batching pipeline and 3D mesh and lighting pipeline) _(`WebGPUBackend`, 2026-12-24)_
 - [ ] Implement `WebGL2Renderer` (instanced drawing via VAOs and Uniform Buffer Objects for 2D and 3D) _(partial as of 2026-10-20: `WebGL2Backend` covers 3D meshes with VAOs and textures; instancing, UBOs and the 2D pipeline are missing)_
 - [-] Implement `WebGL1Renderer`: not planned (decision DL-03, ADR 0001 update of 2026-12-15)
 - [x] Refactor `Canvas2DRenderer` (support for `OffscreenCanvasRenderingContext2D`, multi-layer caching and a lightweight **software 3D projector/rasterizer** with the _Painter's Algorithm_ as a fallback for 3D scenes on machines without WebGL)
@@ -193,7 +193,7 @@ This file consolidates every feature, bug fix, architectural refactor and perfor
 - [x] `Canvas2DBackend`: near-plane clipping (Sutherland-Hodgman in clip space, produces 1 or 2 triangles)
 - [ ] `Canvas2DBackend`: texture sampling
 - [ ] `WebGL2Backend`: per-object frustum culling (bounding sphere, like three.js `Frustum.intersectsObject`), configurable lights/IBL, per-texel `alphaMode: "BLEND"`, mutable meshes (buffer versioning) _(per-object frustum culling done in v0.2; the rest is open)_
-- [ ] `WebGPU` and `WebGL1` backends (ADR-0001 cascade) _(detailed in 8.1)_
+- [x] `WebGPU` backend (ADR-0001 cascade) _(detailed in 8.1; no `WebGL1` backend is planned, DL-03)_
 - [x] `BrioModel.instantiate`: child parts registered in the ECS (each part has its own slot, covered by game and scene checkpoints)
 
 ---
@@ -204,9 +204,9 @@ This file consolidates every feature, bug fix, architectural refactor and perfor
 
 ### 8.1. Graphics Pipeline
 
-- [ ] `WebGPUBackend` (hand-written WGSL with per-feature variants, pipeline cache with `createRenderPipelineAsync`, bind groups by update frequency: frame/material/object, mipmaps via render passes, timestamp queries); register it in the cascade
+- [x] `WebGPUBackend` (hand-written WGSL with per-feature variants, pipeline cache, bind groups by update frequency: frame/material/object, mipmaps via render passes, timestamp queries); register it in the cascade
 - [x] Cascade with a real fallback: if `init()` of the chosen backend fails (e.g. `requestAdapter()` returns `null`), try the **next** one in the cascade (`webgpu -> webgl2 -> webgl1 -> canvas2d`), not `canvas2d` directly
-- [ ] Common `GpuResourceCache` layer / render list shared between `WebGL2Backend` and `WebGPUBackend` (equivalent to three.js `src/renderers/common`): sorting, culling and feature keys written once
+- [x] Common layer shared between `WebGL2Backend` and `WebGPUBackend` (`src/rendering/gpu/`): sorting, culling, packing and feature keys written once
 - [-] `WebGL1Backend`, not planned (DL-03) (no native VAO: `OES_vertex_array_object`; Uint32 indices via `OES_element_index_uint`; no native sRGB: `EXT_sRGB` or conversion in the shader)
 - [x] Per-object frustum culling in the 3D passes (`BrioCamera3D` already has sphere culling; a bounding sphere in `BrioMesh` and its use in `BrioCompositor.#render3DPasses` are missing) _(done in v0.2: bounding spheres cached per mesh in `BrioCompositor`)_
 - [ ] 2D pipeline on the GPU: sprite batching (atlas + dynamic quad buffer), so the 2D layers also move off Canvas2D; keep `Canvas2D` as the fallback
