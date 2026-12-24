@@ -24,14 +24,14 @@ Three problems exist today, whatever is decided about the split:
 
 The split reverses recorded decisions: DL-07 and ADR 0006 put `@brio-js/mcp` in this repository, and DL-11 gives `@brio-js/xr` the same layout. The reason recorded was that the bridge protocol and introspection change together with core, and one pull request should change both sides with one CI run. Section 5 replaces that guarantee with a downstream check. ADR 0009 supersedes the "Layout" item of ADR 0006 and the layout part of DL-07 and DL-11.
 
-| Id   | Decision                                   | Recommendation                                                                                                                                     |
-| ---- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| RS-1 | One repository per deliverable             | Yes, with the downstream check of section 5 in place before any code moves                                                                         |
+| Id   | Decision                                   | Recommendation                                                                                                                                                                                 |
+| ---- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RS-1 | One repository per deliverable             | Yes, with the downstream check of section 5 in place before any code moves                                                                                                                     |
 | RS-2 | Name of the core repository                | Rename `brio-js/brio-js` to `brio-js/core` once every module has left it, to match `@brio-js/core` (phase 6). Changed by the maintainer on 2026-12-24; the first decision was to keep the name |
-| RS-3 | Where games, templates and the player live | With the playground: it copies game files from its own origin                                                                                      |
-| RS-4 | Domains                                    | Playground keeps `playground.briojs.gregorium.com`; the landing page gets `briojs.gregorium.com`, which reaches Vercel today but has no deployment |
-| RS-5 | Engine version used by the sites           | A pinned npm version in production, the `next` version in previews                                                                                 |
-| RS-6 | Visibility                                 | Public, like this repository: provenance needs a public source, and the downstream check needs no token                                            |
+| RS-3 | Where games, templates and the player live | With the playground: it copies game files from its own origin                                                                                                                                  |
+| RS-4 | Domains                                    | Playground keeps `playground.briojs.gregorium.com`; the landing page gets `briojs.gregorium.com`, which reaches Vercel today but has no deployment                                             |
+| RS-5 | Engine version used by the sites           | A pinned npm version in production, the `next` version in previews                                                                                                                             |
+| RS-6 | Visibility                                 | Public, like this repository: provenance needs a public source, and the downstream check needs no token                                                                                        |
 
 Alternative considered: keep one repository and give each part its own workflow and Vercel root directory. It is less work and keeps atomic changes, but every part shares one `main`, one release gate and one issue list, which is what this plan is meant to remove.
 
