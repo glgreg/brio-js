@@ -1,4 +1,4 @@
-import type { BrioGame, RenderBackend } from "../../src/index";
+import type { BrioGame, BrioShaderOptions, RenderBackend } from "../../src/index";
 import type { WebGPUBackend } from "../../src/rendering/WebGPUBackend";
 
 /** Result of `compare()` in `e2e/pages/parity.js`. */
@@ -33,6 +33,7 @@ export interface ParityPage {
     useCompatibilityDevice(): void;
     settle(backend: RenderBackend | undefined): Promise<void>;
     start(scene: ParityScene, backend: string): Promise<BrioGame>;
+    startShader(options: BrioShaderOptions | undefined, backend: string): Promise<BrioGame>;
     pixels(game: BrioGame): ImageData;
     compare(a: ImageData, b: ImageData): Comparison;
     compareScene(name: string): Promise<

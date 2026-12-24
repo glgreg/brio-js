@@ -9,7 +9,8 @@ test.describe("3d-lantern-courtyard", () => {
         test.setTimeout(90_000);
         await openExample(page, PAGE);
         // Shader compile or link errors are logged with console.error, which fails the test (fixtures.ts)
-        await page.waitForTimeout(800);
+        // SwiftShader may need seconds for the first frames, so wait for one instead of a fixed time
+        await page.waitForFunction(() => window.__game().time > 0, null, { timeout: 60_000 });
         const info = await page.evaluate(() => {
             const game = window.__game();
             return {

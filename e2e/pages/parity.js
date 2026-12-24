@@ -180,6 +180,27 @@ const instances = {
     },
 };
 
+/** A tile with no normals, no UVs and an odd number of 16-bit indices, beside a complete mesh. */
+const bareMesh = {
+    preload: () => [
+        new B.BrioMesh(
+            "mesh_bare",
+            new Float32Array([-1.5, 0, 0, 1.5, 0, 0, 0, 2.5, 0]),
+            new Float32Array(0),
+            new Float32Array(0),
+            new Uint16Array([0, 1, 2]),
+        ),
+        B.BrioMesh.createBox("mesh_box", 1, 1, 1),
+        new B.BrioMaterial("mat", { color: "#d08040", texture: texture({}), doubleSided: true }),
+    ],
+    load: () => [
+        camera(),
+        ...sunAndFill(false),
+        new B.BrioObject3D("bare", "mesh_bare", "mat"),
+        place(new B.BrioObject3D("box", "mesh_box", "mat"), 2, 0.5, 0, 0.7),
+    ],
+};
+
 const lamps = () => [
     new B.BrioLight("point", "point", {
         color: "#ff8040",
@@ -265,6 +286,7 @@ export const scenes = {
             },
         },
     }),
+    "bare-mesh": bareMesh,
     instances,
     split: split(240),
     "split-odd": split(241),
@@ -284,6 +306,33 @@ for (const toneMapping of ["reinhard", "aces", "agx", "neutral"]) {
 /** Resolves when the shaders of a WebGPU backend have been accepted or replaced. */
 export async function settle(backend) {
     if (backend instanceof WebGPUBackend) await backend.shadersSettled();
+}
+
+/** The standard scene with a `BrioShader` of `options` on its box (none without them), after its shaders settled. */
+export async function startShader(options, backend) {
+    const container = document.createElement("div");
+    const game = new B.BrioGame({
+        width: 240,
+        height: 180,
+        container,
+        dimension: "3d",
+        renderBackend: backend,
+        pixelRatio: 1,
+        pauseWhenHidden: false,
+    });
+    game.preload(() => [
+        ...scenes.standard.preload().filter((asset) => asset.name !== "mat"),
+        new B.BrioMaterial("mat", {
+            color: "#d08040",
+            ...(options ? { shader: new B.BrioShader("shd_test", options) } : {}),
+        }),
+    ]);
+    game.load(scenes.standard.load);
+    await game.ready();
+    game.renderFrame();
+    await settle(game.renderBackend);
+    game.renderFrame();
+    return game;
 }
 
 /** Starts `scene` on `backend` and draws one frame; throws when the cascade ended on another backend. */

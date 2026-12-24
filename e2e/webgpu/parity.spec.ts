@@ -24,6 +24,7 @@ const SCENES = [
     "translucent-clear",
     "no-clear",
     "custom-shader",
+    "bare-mesh",
     "instances",
     "split",
     "split-odd",

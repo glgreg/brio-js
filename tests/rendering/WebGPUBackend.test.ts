@@ -10,7 +10,7 @@ import type {
     RenderBackendStats,
 } from "../../src/rendering/contracts/RenderBackend";
 import { stubCanvasContext } from "../helpers/canvas";
-import { must } from "../helpers/fake";
+import { fake, must } from "../helpers/fake";
 import { createFakeWebGL2 } from "../helpers/fakeWebGL2";
 import { installFakeWebGPU, removeFakeWebGPU, type FakeGPU } from "../helpers/fakeWebGPU";
 import { createRecordingContext } from "../helpers/recordingContext";
@@ -202,8 +202,8 @@ describe("WebGPUBackend drawing", () => {
 describe("WebGPUBackend shaders", () => {
     const hook = "fn surface(s: ptr<function, BrioSurface>) {\n    BROKEN;\n}";
     const pipelines = (): string[] =>
-        must(gpu.devices[0].passes.at(-1)).draws.map((d) =>
-            String(Reflect.get(must(d.pipeline.fragment).module, "code")),
+        must(gpu.devices[0].passes.at(-1)).draws.map(
+            (d) => fake<{ code: string }>(must(d.pipeline.fragment).module).code,
         );
 
     it("replaces a custom shader that fails to compile and names the line of the hook", async () => {

@@ -83,13 +83,16 @@ test.describe("backend cascade", () => {
             "its frames do not reach the 2D canvas",
             () => {
                 const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+                // One signature for the three overloads of drawImage
+                const drawAnything: (image: CanvasImageSource, ...rest: number[]) => void =
+                    drawImage;
                 CanvasRenderingContext2D.prototype.drawImage = function (
                     this: CanvasRenderingContext2D,
                     image: CanvasImageSource,
                     ...rest: number[]
                 ) {
                     const gpu = image instanceof HTMLCanvasElement && image.getContext("webgpu");
-                    if (!gpu) Reflect.apply(drawImage, this, [image, ...rest]);
+                    if (!gpu) drawAnything.call(this, image, ...rest);
                 } as typeof drawImage;
             },
         ],
@@ -124,47 +127,19 @@ test.describe("backend cascade", () => {
 
 test.describe("custom shaders", () => {
     const GLSL = "void surface(inout BrioSurface s) { s.baseColor = vec3(0.0, 1.0, 0.0); }";
-    const SCENE = `async (options, backend) => {
-        const { B, scenes } = window.__parity;
-        const scene = {
-            preload: () => [
-                ...scenes.standard.preload().filter((asset) => asset.name !== "mat"),
-                new B.BrioMaterial("mat", {
-                    color: "#d08040",
-                    ...(options ? { shader: new B.BrioShader("shd_test", options) } : {}),
-                }),
-            ],
-            load: scenes.standard.load,
-        };
-        const container = document.createElement("div");
-        const game = new B.BrioGame({
-            width: 240, height: 180, container, dimension: "3d", renderBackend: backend, pixelRatio: 1,
-            pauseWhenHidden: false,
-        });
-        game.preload(scene.preload);
-        game.load(scene.load);
-        await game.ready();
-        game.renderFrame();
-        await window.__parity.settle(game.renderBackend);
-        game.renderFrame();
-        return game;
-    }`;
 
     test("a GLSL-only shader moves an automatic game to WebGL2 and says why", async ({ page }) => {
         await openParity(page);
-        const result = await page.evaluate(
-            async ({ scene, glsl }) => {
-                const open = (0, eval)(`(${scene})`);
-                const game = await open({ fragment: glsl }, "auto");
-                const reference = await open({ fragment: glsl }, "webgl2");
-                const { compare, pixels } = window.__parity;
-                return {
-                    type: game.renderBackend.backendType,
-                    max: compare(pixels(reference), pixels(game)).max,
-                };
-            },
-            { scene: SCENE, glsl: GLSL },
-        );
+        const result = await page.evaluate(async (glsl) => {
+            const { startShader } = window.__parity;
+            const game = await startShader({ fragment: glsl }, "auto");
+            const reference = await startShader({ fragment: glsl }, "webgl2");
+            const { compare, pixels } = window.__parity;
+            return {
+                type: game.renderBackend?.backendType,
+                max: compare(pixels(reference), pixels(game)).max,
+            };
+        }, GLSL);
         expect(result).toEqual({ type: "webgl2", max: 0 });
         const messages = await reports(page);
         expect(messages).toHaveLength(1);
@@ -175,19 +150,16 @@ test.describe("custom shaders", () => {
         page,
     }) => {
         await openParity(page);
-        const result = await page.evaluate(
-            async ({ scene, glsl }) => {
-                const open = (0, eval)(`(${scene})`);
-                const game = await open({ fragment: glsl }, "webgpu");
-                const reference = await open(undefined, "webgpu");
-                const { compare, pixels } = window.__parity;
-                return {
-                    type: game.renderBackend.backendType,
-                    max: compare(pixels(reference), pixels(game)).max,
-                };
-            },
-            { scene: SCENE, glsl: GLSL },
-        );
+        const result = await page.evaluate(async (glsl) => {
+            const { startShader } = window.__parity;
+            const game = await startShader({ fragment: glsl }, "webgpu");
+            const reference = await startShader(undefined, "webgpu");
+            const { compare, pixels } = window.__parity;
+            return {
+                type: game.renderBackend?.backendType,
+                max: compare(pixels(reference), pixels(game)).max,
+            };
+        }, GLSL);
         expect(result).toEqual({ type: "webgpu", max: 0 });
         const messages = await reports(page);
         expect(messages).toHaveLength(1);
@@ -198,18 +170,18 @@ test.describe("custom shaders", () => {
         page,
     }) => {
         await openParity(page);
-        const result = await page.evaluate(async (scene) => {
-            const open = (0, eval)(`(${scene})`);
+        const result = await page.evaluate(async () => {
+            const { startShader } = window.__parity;
             const broken = [
                 "fn surface(s: ptr<function, BrioSurface>) {",
                 "    (*s).baseColor = vec3f(1.0, nope, 0.0);",
                 "}",
             ].join("\n");
-            const game = await open({ wgsl: { fragment: broken } }, "webgpu");
-            const reference = await open(undefined, "webgpu");
+            const game = await startShader({ wgsl: { fragment: broken } }, "webgpu");
+            const reference = await startShader(undefined, "webgpu");
             const { compare, pixels } = window.__parity;
             return compare(pixels(reference), pixels(game)).max;
-        }, SCENE);
+        });
         expect(result).toBe(0);
         const messages = await reports(page);
         expect(messages).toHaveLength(1);
@@ -293,6 +265,8 @@ test.describe("passes and render targets", () => {
         await openParity(page);
         const result = await page.evaluate(async (body) => {
             const { B, WebGPUBackend } = window.__parity;
+            // The body is source text, because it runs once per backend inside the page
+            const compile: (source: string) => (h: unknown) => Promise<unknown> = window.eval;
             const run = async (backend: import("../../src/index").RenderBackend) => {
                 const canvas = document.createElement("canvas");
                 canvas.width = canvas.height = 64;
@@ -346,7 +320,7 @@ test.describe("passes and render targets", () => {
                         backend.endPass();
                     },
                 };
-                return (0, eval)(`(async (h) => { ${body} })`)(harness);
+                return compile(`(async (h) => { ${body} })`)(harness);
             };
             return {
                 webgl2: await run(new B.WebGL2Backend()),
