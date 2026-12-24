@@ -1,6 +1,6 @@
 # WebGPU Backend Implementation Study
 
-Status: **Study** (2026-12-24). It prepares track G of [`GAME_LIFECYCLE_PLAN.md`](../plans/GAME_LIFECYCLE_PLAN.md) (packages G-01 to G-05) and follows the confirmed decisions DL-01 and DL-02 and [ADR 0001](../adr/0001-zero-dependency-multi-backend-renderer.md). It extends sections 1 to 4 of [`RENDER_QUALITY_AND_WEBGPU_STUDY.md`](./RENDER_QUALITY_AND_WEBGPU_STUDY.md) and does not repeat them. No engine code changed. Section 10 lists the decisions that are still open.
+Status: **Implemented** (2026-12-24) by packages G-01 to G-04. Sections 1 to 5 are the evidence and design from the prototype; sections 6.2, 6.3, 9 and 10 were corrected after the maintainer's review: the backend follows the cascade of ADR 0001 like the others, so the explicit-only phase of the first version is gone. It prepares track G of [`GAME_LIFECYCLE_PLAN.md`](../plans/GAME_LIFECYCLE_PLAN.md) (packages G-01 to G-05) and follows the confirmed decisions DL-01 and DL-02 and [ADR 0001](../adr/0001-zero-dependency-multi-backend-renderer.md). It extends sections 1 to 4 of [`RENDER_QUALITY_AND_WEBGPU_STUDY.md`](./RENDER_QUALITY_AND_WEBGPU_STUDY.md) and does not repeat them. Section 10 records how the open questions were answered.
 
 ## 1. Summary
 
@@ -21,7 +21,7 @@ The main limit of this evidence: everything ran on SwiftShader, a CPU rasterizer
 | Prototype | About 570 lines of backend and 400 of WGSL and its preprocessor, **outside the repository**, against the built `dist/`. It is disposable: it allocates per draw and has no TSDoc or types |
 | Parity | Each scene drawn by both backends through `BrioGame`, compared pixel by pixel on the visible canvas |
 | Control for antialiasing | The same comparison with MSAA off on both sides, to separate sample-pattern differences from shading differences |
-| Baseline | `npm run check` parts and `npm run test:e2e` on `develop`: 943 unit tests passed and 4 skipped, 52 browser tests passed |
+| Baseline | `npm run check` parts and `npm run test:e2e` on `develop`: 943 unit tests passed and 4 skipped, 52 browser tests passed (50 after the XR tests moved to `brio-js/xr`) |
 
 "Inner" differences below are pixels whose 3x3 neighborhood spans at most 16/255, that is, pixels that are not on an edge.
 
@@ -88,7 +88,7 @@ Until these pieces move, WebGPU would duplicate them, which is what DL-01 avoids
 | 16 | `drawImage(glCanvas)` in `present()` and `endSprites()` | The same with a WebGPU canvas, in the same task as the submit | Confirmed |
 | 17 | `finish()` blocks (`readPixels`) | WebGPU only has a promise, `onSubmittedWorkDone()`. Copying one pixel to a 2D canvas and reading it blocks | Confirmed |
 | 18 | `webglcontextlost` and `restored` | `device.lost`. An adapter gives one device, so request a new adapter, recreate the device and upload again from CPU copies | Confirmed |
-| 19 | Timer query extension | `timestamp-query` when the adapter has it, else `capabilities.gpuTimer` is `false` | Not prototyped |
+| 19 | Timer query extension | `timestamp-query` when the adapter has it, else `capabilities.gpuTimer` is `false` | Confirmed in the implementation |
 | 20 | Failed program draws with the error material | An invalid pipeline drops every draw of the submit. Validate user shaders before use (5.4) | Confirmed both ways |
 | 21 | `setPresentationTarget()` for WebXR | None. XR stays on WebGL2 (6.3) | Out of scope |
 
@@ -136,7 +136,7 @@ A frame creates some objects that the API does not let anyone reuse (canvas text
 ### 5.3 Pipelines
 
 - Key: feature key, shader identity and version, mirrored winding, culling, blending, topology, target signature (formats, depth, samples).
-- Built-in pipelines are created synchronously on first use, so `game.step()` and golden frames stay deterministic. `createRenderPipelineAsync` serves warm-up (`game.compileShaders()` of R-04) and custom shaders.
+- Built-in pipelines are created synchronously on first use, so `game.step()` and golden frames stay deterministic. `createRenderPipelineAsync` serves warm-up (`game.compileShaders()` of R-04). Custom shaders are synchronous too (5.4).
 - `stats.programs` reports the number of pipelines, as the contract already allows.
 
 ### 5.4 Shaders
@@ -157,7 +157,7 @@ fn surface(s: ptr<function, BrioSurface>) {
 ```
 
 - **Parameters** are the one real difference. GLSL has loose uniforms; WGSL needs a struct. The author declares `BrioParameters` in each hook that reads parameters, and the engine reads only its field names and types (`f32`, `vec2f`, `vec3f`, `vec4f`) to compute offsets. `material.parameters` does not change. An unknown type is an error that names the field.
-- **A broken WGSL variant must never reach a frame.** With a naive implementation, one unknown identifier in a hook made the whole frame disappear, not only that object. The prototype validates each custom shader with `createRenderPipelineAsync`, draws the built-in material meanwhile, and reports the line number from `getCompilationInfo()`. The error scope must open before `createShaderModule`, or the browser also logs an uncaptured error.
+- **A broken WGSL variant must not keep a frame blank.** With a naive implementation, one unknown identifier in a hook made the whole frame disappear, not only that object, and it stayed so. The prototype validated each custom shader with `createRenderPipelineAsync` and drew the built-in material meanwhile, so a **healthy** shader also started with frames of the wrong material, and frozen tests were not deterministic. The implementation uses every shader at once and listens to the compiler: a rejected one loses the one or two frames before the answer, then its materials use the built-in shader, and the line number of `getCompilationInfo()` is reported once. The error scope must open before `createShaderModule`, or the browser also logs an uncaptured error.
 - The error material of WebGL2 stays the visible result of a failed shader, for the same behavior on both.
 
 ### 5.5 Compatibility mode
@@ -183,30 +183,23 @@ The `RenderBackend` members, `BrioGameConfig.renderBackend`, `registerBackend()`
 
 Additions: the WGSL variant on `BrioShader` (designed in R-04) and the built-in `"webgpu"` factory. No WebGPU type may appear in the published `.d.ts`: TypeScript 5.8.3 has none in `lib.dom`, so a leak would break consumers. Private `#` members are not emitted, and a test should enforce it (8.2).
 
-### 6.2 Enabling it: explicit first, `"auto"` later
+### 6.2 Enabling it: the cascade of ADR 0001
 
-`"webgpu"` is first in the cascade, so the day a factory is registered every `"auto"` game changes backend. That is not neutral:
+The cascade goes from the newest and fastest backend to the oldest: `"auto"` uses WebGPU whenever the device supports it and it really starts, else WebGL2, else Canvas2D. The first version of this study proposed an explicit-only phase; the maintainer rejected it because it contradicts ADR 0001. What that means for games that relied on WebGL2:
 
-- `BrioXR` throws unless the backend is `"webgl2"`, so an XR game that leaves `renderBackend` out would stop entering VR.
-- Games with GLSL shaders would lose them.
-- Code that reads `game.renderBackend.context` or tests `backendType === "webgl2"` would break.
+- `BrioXR` throws unless the backend is `"webgl2"`. Its documentation already asks for `renderBackend: "webgl2"`, and an XR game that leaves it out must add it.
+- Games with GLSL shaders keep them: they run on WebGL2 (below).
+- Code that reads `game.renderBackend.context` or tests `backendType === "webgl2"` must ask for `"webgl2"`.
 
-**DL-02's rule for `"auto"` cannot be applied where the backend is chosen.** The rule keeps a game on WebGL2 when it registers a shader without a WGSL variant. `BrioGame` initializes the backend from its constructor's lifecycle chain, **before** `preload()` runs, so no shader is known then, and one can also arrive later with a scene.
+**DL-02's rule for `"auto"` cannot be applied where the backend is chosen.** The rule keeps a game on WebGL2 when it registers a shader without a WGSL variant. `BrioGame` initializes the backend from its constructor's lifecycle chain, **before** `preload()` runs, so no shader is known then, and one can also arrive later with a scene. So the game starts on WebGPU and moves to WebGL2, on the same canvas, at the end of the `preload()` that brings the first GLSL-only shader, or when one first appears at run time. `game.renderBackend` can therefore change during loading. Resources upload lazily, so little is lost.
 
-| Option | How | Cost |
-| --- | --- | --- |
-| A. Swap when needed (recommended) | Under `"auto"`, start on WebGPU; when the first GLSL-only shader registers, log once and move to WebGL2 on the same canvas | `game.renderBackend` can change during loading. Resources upload lazily, so little is lost |
-| B. Decide after loading | Initialize the backend after `load()` | Changes when `game.renderBackend` exists; later scenes still need A |
-| C. Declare it | The game states that its shaders have WGSL | Honest and simple, but not automatic |
+An explicit `"webgpu"` that cannot start falls to WebGL2, as the cascade does for every backend.
 
-Recommended rollout: **phase 1**, only an explicit `renderBackend: "webgpu"` uses it and `"auto"` behaves as today; **phase 2**, `"auto"` includes it after a release with real use, hardware measurements and option A in place. An explicit `"webgpu"` that cannot start falls to WebGL2, as the cascade does now.
+### 6.3 Things adjusted along the way
 
-### 6.3 Things to adjust along the way
-
-- 2D games ask for `"webgl2"` by name in `BrioGame` and the messages say "needs WebGL2". Keep that in phase 1; the batcher works on both.
-- An explicit `"webgl2"` that fails would try WebGPU next if both are registered. In phase 1 it must not.
-- `@brio-js/xr` stays WebGL2-only. Its error message already says so.
-- `WebGL2Backend` is exported from `src/index.ts`. Do not export `WebGPUBackend` there: it would enter every bundle that cannot drop it.
+- 2D games asked for `"webgl2"` by name in `BrioGame`. They now walk the same cascade and honor `renderBackend`.
+- `@brio-js/xr` stays WebGL2-only.
+- `WebGL2Backend` is exported from `src/index.ts`. `WebGPUBackend` is not: it would enter every bundle that cannot drop it.
 - The plan and the earlier studies say `preferredBackend`; the option is `renderBackend`.
 
 ## 7. Capability matrix of the first version
@@ -268,6 +261,8 @@ Downstream: `xr` and `mcp` block a merge today; `playground`, `website` and `ben
 
 ## 9. Work proposed
 
+G-01.1 to G-04.1 are done, on one branch. Of G-04.2, `"auto"` with the swap of 6.2 is done and the hardware measurements are open. G-05 (compute extras) is open.
+
 Sizes use the scale of the plan: **S** one session, **M** one or two, **L** three or more. Each slice is one pull request and leaves `develop` releasable.
 
 | Slice | Content | Size | Accept |
@@ -277,11 +272,11 @@ Sizes use the scale of the plan: **S** one session, **M** one or two, **L** thre
 | G-01.3 | Move instance runs, sprite packing and composite rectangle | M | Same, and the heap test |
 | R-04 (part) | WGSL variant storage on `BrioShader`, `.wgsl` files, "Shader Variant" in the glossary | S | GLSL-only shaders unchanged |
 | G-02 | WGSL modules, preprocessor, block layouts checked against the GLSL ones | M | Every variant compiles in the browser |
-| G-03.1 | `init()`, self-test, passes, pipelines, unlit and lit materials, `present()`, CI project; explicit `"webgpu"` only | L | Basic scenes at parity |
+| G-03.1 | `init()`, self-test, passes, pipelines, unlit and lit materials, `present()`, CI project | L | Basic scenes at parity |
 | G-03.2 | Textures, mipmaps, shadows, instancing, instanced meshes | M | Their scenes at parity |
 | G-03.3 | Render targets, sprites, loss and recovery, compatibility attempt, `finish()`, timer | M | All 26 scenes, core and compatibility |
 | G-04.1 | Custom shaders, validation, error material, `water.wgsl`, `?backend=` in the examples | M | Courtyard at parity; a broken hook costs one object |
-| G-04.2 | Hardware measurements and `"auto"` with the swap of 6.2 | M | Maintainer decision, numbers from F-03 |
+| G-04.2 | `"auto"` with the swap of 6.2; hardware measurements | M | The rule is covered by tests; numbers from F-03 |
 | G-05 | Compute extras | L | As in the plan |
 
 G-01 is worth doing even if WebGPU waits: it only improves WebGL2. After G-03, every new visual feature costs two shader variants and two device paths, so features under active change (R-03, R-06, R-07) are cheaper to settle first. That is the trade-off behind the plan placing track G late.
@@ -292,26 +287,37 @@ G-01 is worth doing even if WebGPU waits: it only improves WebGL2. After G-03, e
 | --- | --- |
 | The refactor changes WebGL2 | Slice G-01.1 comes first; one concern per pull request |
 | GLSL and WGSL drift apart | Same names and order, one feature key, strict parity mode |
-| Drivers behave differently from SwiftShader | Explicit opt-in phase; hardware run on Windows, macOS, Android and Safari before `"auto"` |
+| Drivers behave differently from SwiftShader | The self-test and the cascade catch a backend that does not start; a wrong picture needs a hardware run on Windows, macOS, Android and Safari, best before the release. A game can ask for `"webgl2"` |
 | The first use of a pipeline stalls a frame | Warm-up through `game.compileShaders()` |
-| A validation error drops a frame | User code validated apart; the browser project asserts zero GPU errors |
+| A validation error drops a frame | A rejected shader is replaced after one or two frames; the browser project asserts zero GPU errors |
 
-## 10. Open decisions
+## 10. Decisions
 
-| # | Question | Recommendation |
+| # | Question | Answer |
 | --- | --- | --- |
-| 1 | Is WebGPU explicit-only at first? | Yes (6.2) |
-| 2 | How does `"auto"` treat GLSL-only shaders, given that they are unknown when the backend starts? | Option A, swap to WebGL2 (6.2) |
+| 1 | Is WebGPU explicit-only at first? | No (maintainer, 2026-12-24): the cascade of ADR 0001 applies |
+| 2 | How does `"auto"` treat GLSL-only shaders, given that they are unknown when the backend starts? | Swap to WebGL2 (6.2), which applies DL-02 |
 | 3 | Shared data and rules instead of a `GpuDevice` interface in G-01? | Yes (5) |
-| 4 | Types: `@webgpu/types` as a development dependency, or a small internal declaration file? | The package, after the license check of ADR 0007; it never ships |
-| 5 | Does track G start now, or after T-01 slice 2, R-09, R-10 and R-12? | G-01 now, because it helps both backends; the maintainers choose when G-03 starts |
-| 6 | Keep the texture orientation of 4.1? | Keep it here; decide a fix on its own |
+| 4 | Types: `@webgpu/types` as a development dependency, or a small internal declaration file? | The package (BSD-3-Clause, never shipped; ADR 0007) |
+| 5 | Does track G start now? | Yes, requested by the maintainer |
+| 6 | Keep the texture orientation of 4.1? | Kept; a fix is a separate decision |
+
+### 10.1 Software WebGPU is slow with instances
+
+On SwiftShader the WebGPU backend takes four to five times the GPU time of WebGL2 in scenes with thousands of instances, while its CPU time per frame is about the same (2 to 6 ms). The cost is not in the backend. Plain WebGPU and WebGL2 pages, without the engine, drawing the same 10,000 quads at 1280 x 720 in Chromium 159:
+
+| Draw | WebGPU | WebGL2 |
+| --- | --- | --- |
+| One instanced draw of 10,000 instances | 185 ms | 13 ms |
+| One draw of the same 60,000 vertices | 6.7 ms | 4.2 ms |
+
+So numbers measured on a software GPU say nothing about which backend is faster for players. That question needs a hardware GPU: `node benchmarks/run.mjs --gpu --backend webgpu`, or the benchmark website, which compares the backends on the visitor's device.
 
 ## 11. Not verified
 
 - Hardware GPUs, Firefox, Safari, Android, and Chromium other than 159 on Linux.
 - WebGPU inside the GitHub runner.
-- The GPU timer, images with color profiles, a mesh without normals or UVs, an odd index count, and allocation per frame of a WebGPU backend.
+- Images with color profiles, and a mesh without normals or UVs or with an odd index count, in a browser.
 - The cause of the small mipmap differences: level generation and anisotropic filtering were not separated.
 - The rules for command buffer errors and canvas texture lifetime were confirmed by behavior in Chromium and in MDN, not read in the specification.
 

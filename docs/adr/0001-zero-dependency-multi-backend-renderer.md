@@ -50,3 +50,20 @@ Confirmed by the maintainer (decision DL-03 of [`GAME_LIFECYCLE_STUDY.md`](../ar
   had a built-in backend; under `"auto"` it is skipped, and a backend registered for it with `registerBackend()` is still
   honored when asked for explicitly.
 - The sections above that list `WebGL1Backend` describe the original target and are kept as history.
+
+## Update (2026-12-24): WebGPU backend implemented
+
+`WebGPUBackend` (`src/rendering/WebGPUBackend.ts`) is the first tier of the cascade, as decided above. Every game uses the
+most capable backend that its device supports and that really starts: WebGPU, then WebGL2, then Canvas2D. No game has to
+ask for WebGPU, and there is no separate rule for 2D games. `renderBackend` only chooses where the cascade starts.
+
+- **A backend that starts but cannot show its frames counts as failed.** `init()` of the WebGPU backend draws and reads
+  back one pixel, because an adapter does not prove that its canvas can be copied to the visible 2D canvas.
+- **When the shader rule of 2026-11-16 applies.** The backend starts before `preload()`, so the shaders are not known
+  yet. Under `"auto"` the game moves from WebGPU to WebGL2 at the end of the `preload()` that brings a GLSL-only shader,
+  before it is drawn, or when such a shader first appears at run time. Resources upload again on first use.
+- **Correction**: a `BrioMaterial` has no `fallback` property. Under an explicit `"webgpu"`, the materials of a GLSL-only
+  shader use the built-in shader, with one warning.
+- **A lost device is not the end of WebGPU.** The backend asks for a new one; only when there is none does the game
+  continue on WebGL2.
+- **WebXR needs WebGL2** (`WebGL2Backend.setPresentationTarget()`), so XR games ask for `renderBackend: "webgl2"`.

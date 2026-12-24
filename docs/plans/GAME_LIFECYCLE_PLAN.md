@@ -48,7 +48,7 @@ What "a complete game lifecycle" means here, and which packages close each stage
 | Scale | Many objects, many sounds, large levels | Frustum culling | R-01, R-08 to R-12, S-02, C-07 |
 | Test | Deterministic replays, golden frames, allocation and frame budgets | `game.step`, seeded random, Playwright goldens, heap test | F-02, F-03, X-01, X-05, M-07 |
 | Ship | Build, compress assets, offline, desktop and mobile shells, versioned saves | npm package only | X-02, X-03, C-05 |
-| Reach | Run on every device class | WebGL2 and Canvas2D | G-01 to G-05 |
+| Reach | Run on every device class | WebGPU, WebGL2 and Canvas2D | G-04, G-05 |
 
 ## 3. Status of the earlier plan
 
@@ -322,7 +322,7 @@ Remaining from the sprint, section S3, plus what this study adds:
 - `light()` hook; custom varyings; custom vertex attributes; `defines`; render state on the material; includes with `<brio/...>`; parameter discovery and annotations; `parameter()` handles; `shader.onCompile`; global parameters; per-object parameters.
 - **New: a clip-space hook** (`void clip(inout vec4 position)`) that runs after projection, and the built-ins `RESOLUTION` (render target size in pixels) and `VIEWPORT`. Needed by vertex snapping (render study section 7).
 - **New: texture access in hooks**: the material texture and its size as built-ins, and texture parameters on `BrioShader`, so a hook can sample with its own filter (three-point filtering, render study section 7).
-- **New: named shader variants.** GLSL and WGSL are separate languages and are never mixed or translated in core (ADR 0001, update of 2026-11-16). Inline: `new BrioShader(name, { glsl: { fragment, vertex }, wgsl: { fragment, vertex } })`; files: a `.wgsl` file next to the `.glsl` one. The existing top-level `fragment` and `vertex` options keep meaning GLSL. The WGSL variant is stored and checked for presence only, until G-04 uses it. Add "Shader Variant" to `GLOSSARY.md`.
+- **New: named shader variants.** GLSL and WGSL are separate languages and are never mixed or translated in core (ADR 0001, update of 2026-11-16). Inline: `new BrioShader(name, { glsl: { fragment, vertex }, wgsl: { fragment, vertex } })`; files: a `.wgsl` file next to the `.glsl` one. The existing top-level `fragment` and `vertex` options keep meaning GLSL. Done on 2026-12-24, with "Shader Variant" in `GLOSSARY.md`.
 - Parallel compile with `KHR_parallel_shader_compile`, deferred status checks, `game.compileShaders()` warm-up with progress, a visible error material, program reference counting.
 
 Accept: as in WP-21, plus a test that a clip hook moves vertices and that a shadow pass honors `vertex()` and `clip()`.
@@ -795,9 +795,9 @@ Accept: a moving-camera golden sequence without ghosting on the test scene; a wr
 
 ### Track G: WebGPU
 
-Decision DL-01 is confirmed (ADR 0001, update of 2026-11-16). Read render study sections 1 to 4 first, then [`WEBGPU_BACKEND_STUDY.md`](../architecture/WEBGPU_BACKEND_STUDY.md), which proposes slices for G-01 to G-05 (section 9) and lists the decisions still open (section 10). Until the maintainers answer them, the packages below stand as written.
+Decision DL-01 is confirmed (ADR 0001, update of 2026-11-16). Read render study sections 1 to 4 first, then [`WEBGPU_BACKEND_STUDY.md`](../architecture/WEBGPU_BACKEND_STUDY.md). G-01 to G-04 were built on 2026-12-24 at the maintainer's request; `"auto"` includes WebGPU, as ADR 0001 says (update of 2026-12-24).
 
-#### G-01 Shared GPU layer `[ ]`
+#### G-01 Shared GPU layer `[x]`
 
 P1, L. Depends on R-01 and on the visual features that exist at that point.
 
@@ -807,7 +807,13 @@ P1, L. Depends on R-01 and on the visual features that exist at that point.
 
 Accept: `WebGL2Backend.ts` contains no sorting, light packing or cascade math; goldens identical.
 
-#### G-02 Built-in shaders in WGSL `[ ]`
+Done: `src/rendering/gpu/` holds feature keys, block packing, color cache, shadow box, instance and sprite packing, draw
+queue and canvas composite as plain data and rules. There is no `GpuDevice` interface: the two APIs disagree on when
+data is uploaded and what a program is (study, section 5). `tests/rendering/WebGL2Trace.test.ts` stores the ordered GL
+calls and a hash of every GLSL source, recorded before the code moved; they and the goldens are identical. The block
+layouts are written in both languages by hand and checked by the pixel comparison, not generated from one table.
+
+#### G-02 Built-in shaders in WGSL `[x]`
 
 P1, L. Depends on G-01. Decision DL-02 (confirmed).
 
@@ -816,7 +822,10 @@ P1, L. Depends on G-01. Decision DL-02 (confirmed).
 
 Accept: every feature combination validates in both languages.
 
-#### G-03 WebGPU device layer `[ ]`
+Done: `src/rendering/webgpu/WebGPUShaders.ts`. The browser compiles every combination in `e2e/webgpu/backend.spec.ts`,
+which replaces the offline validator: nothing to install, and it is the real compiler.
+
+#### G-03 WebGPU device layer `[x]`
 
 P1, L. Depends on G-02.
 
@@ -826,6 +835,12 @@ P1, L. Depends on G-02.
 - Browser tests need a Chromium with WebGPU in CI: a separate Playwright project with the flags of `WEBGPU_BACKEND_STUDY.md` section 8.5, because those flags break the allocation budget of the WebGL2 suite. If the CI image cannot provide it, tell the maintainer; do not skip the tests silently.
 
 Accept: every 3D example renders on WebGPU within tolerance of its WebGL2 golden; forced device loss recovers.
+
+Done: `WebGPUBackend.ts` and `src/rendering/webgpu/`. Pipelines are created synchronously, not with
+`createRenderPipelineAsync`, so `game.step()` stays deterministic; warm-up belongs to R-04. In Chromium 159 on
+SwiftShader: 28 scenes without antialiasing match WebGL2 but for at most 0.11% of the pixels (lines and mipmapped
+textures); with 4x MSAA only edges differ. The examples differ from their WebGL2 goldens on at most 0.34% of the pixels.
+Open: hardware GPUs, Firefox and Safari, and the numbers of F-03 on hardware.
 
 #### G-04 Parity and custom shaders `[ ]`
 
@@ -837,11 +852,15 @@ P1, M. Depends on G-03.
 
 Accept: the shader lab example shows both variants; the rule is covered by a test.
 
+Done: parity with the capability matrix, WGSL variants, the selection rule (`tests/game/BackendCascade.test.ts` and the
+browser tests), `?backend=` in both 3D examples, and `water.wgsl` in the Lantern Courtyard. Open: the shader lab example
+does not exist yet, so the package is not ticked.
+
 #### G-05 Compatibility mode and WebGPU extras `[ ]`
 
 P3, L. Depends on G-04.
 
-- The compatibility mode restrictions are in `WEBGPU_BACKEND_STUDY.md` section 5.5; the prototype already stays within them. Request `featureLevel: "compatibility"` as a second attempt before falling to WebGL2, if the backend can stay within the restrictions.
+- The compatibility mode restrictions are in `WEBGPU_BACKEND_STUDY.md` section 5.5; the backend stays within them and requests `featureLevel: "compatibility"` as a second attempt before falling to WebGL2 (done with G-03, tested in the browser).
 - Extras that use compute, each behind a capability and never required: GPU particle simulation, GPU culling of instances, clustered light assignment.
 
 Accept: each extra has a measured gain in F-03 and a fallback path.

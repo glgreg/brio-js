@@ -99,11 +99,15 @@ A 2D object that draws a string with a font, color, alignment, wrapping, outline
 _Avoid_: Label, TextSprite, Caption (as class names)
 
 **Shader (`BrioShader`)**:
-Custom GLSL hooks attached to a material (`surface()` per pixel, `vertex()` per vertex) that change what the built-in pipeline computes; lighting, shadows, fog and tone mapping still apply.
+Custom hooks attached to a material (`surface()` per pixel, `vertex()` per vertex) that change what the built-in pipeline computes; lighting, shadows, fog and tone mapping still apply. Written in one or two Shader Variants.
 _Avoid_: Program, Effect (for the asset)
 
+**Shader Variant (`BrioShaderVariant`)**:
+The hooks of a `BrioShader` in one language: GLSL for WebGL2 or WGSL for WebGPU. The variants are written separately and never translated into each other.
+_Avoid_: Shader Version, Translation (the feature combinations of the built-in shader are not variants in this sense)
+
 **Error Material**:
-The solid magenta material the WebGL2 backend draws in place of a built-in shader program that failed to compile or link, so a broken variant is visible instead of missing. A failed `BrioShader` falls back to the built-in shader instead.
+The solid magenta material the GPU backends draw in place of a built-in shader program that failed to compile or link, so a broken variant is visible instead of missing. A failed `BrioShader` falls back to the built-in shader instead.
 _Avoid_: Fallback Shader, Missing Material
 
 **Tone Mapping (`camera.toneMapping`)**:
@@ -115,7 +119,7 @@ The number of canvas pixels per logical pixel. Game code, cameras and input alwa
 _Avoid_: Resolution, DPI, Zoom (for this factor)
 
 **Render Backend (`RenderBackend`)**:
-The graphics API implementation that draws the 3D passes (`WebGL2Backend`, the `Canvas2DBackend` software fallback, WebGPU planned), chosen by the backend cascade of `BrioRenderer` and loaded on demand. 2D content is drawn on the canvas 2D context, not by a backend.
+The graphics API implementation that draws the 3D passes and, on the GPU, 2D sprites (`WebGPUBackend`, `WebGL2Backend`, and the `Canvas2DBackend` software fallback), chosen by the backend cascade of `BrioRenderer` and loaded on demand. Other 2D content is drawn on the canvas 2D context, not by a backend.
 _Avoid_: Renderer (for the backend), Driver, Storage Backend (a storage tier is not a backend)
 
 **Compositor (`BrioCompositor`)**:
