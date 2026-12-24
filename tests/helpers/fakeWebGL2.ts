@@ -70,6 +70,14 @@ const CONSTANTS: Record<string, number> = {
     MAX_TEXTURE_SIZE: 0x0d33,
 };
 
+/** A copy of the typed arrays, as the driver makes one: the backend writes new values into the same arrays. */
+function snapshot(arg: unknown): unknown {
+    if (arg instanceof Float32Array) return arg.slice();
+    if (arg instanceof Uint16Array) return arg.slice();
+    if (arg instanceof Uint32Array) return arg.slice();
+    return arg instanceof Uint8Array ? arg.slice() : arg;
+}
+
 /**
  * Creates a fake `WebGL2RenderingContext` that records every call in order. Object-creating calls return
  * unique handles, shader/program status queries succeed, and extensions are unavailable.
@@ -109,7 +117,7 @@ export function createFakeWebGL2(): {
                 let method = methods.get(prop);
                 if (!method) {
                     method = vi.fn((...args: unknown[]) => {
-                        calls.push({ name: prop, args });
+                        calls.push({ name: prop, args: args.map(snapshot) });
                         if (returns[prop]) return returns[prop](...args);
                         if (prop.startsWith("create")) return { handle: nextHandle++, kind: prop };
                         return undefined;
