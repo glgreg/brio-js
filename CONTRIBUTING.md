@@ -7,8 +7,8 @@ conventions the codebase follows. The detailed engineering conventions live in
 ## Setup
 
 ```sh
-git clone https://github.com/brio-js/brio-js.git
-cd brio-js
+git clone https://github.com/brio-js/core.git
+cd core
 npm install
 ```
 

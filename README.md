@@ -12,7 +12,7 @@
 
 <p align="center">
     <a href="https://www.npmjs.com/package/@brio-js/core"><img src="https://img.shields.io/npm/v/@brio-js/core.svg" alt="npm"></a>
-    <a href="https://github.com/brio-js/brio-js/actions/workflows/ci.yml"><img src="https://github.com/brio-js/brio-js/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="https://github.com/brio-js/core/actions/workflows/ci.yml"><img src="https://github.com/brio-js/core/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
     <a href="./LICENSE.txt"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
@@ -182,7 +182,7 @@ The [`examples/`](./examples/README.md) folder has five complete, runnable proje
 To run them locally:
 
 ```bash
-git clone https://github.com/brio-js/brio-js.git && cd brio-js
+git clone https://github.com/brio-js/core.git && cd core
 npm install && npm run build
 node e2e/serve.mjs 8080   # zero-dependency static server; then open http://localhost:8080/examples/2d-star-catcher/
 ```
@@ -306,7 +306,7 @@ npm run test:e2e   # the examples in a real browser (Playwright, Chromium)
 npm run test:watch
 ```
 
-Issues and pull requests are welcome at [github.com/brio-js/brio-js](https://github.com/brio-js/brio-js/issues); see
+Issues and pull requests are welcome at [github.com/brio-js/core](https://github.com/brio-js/core/issues); see
 [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the setup, branch and commit conventions. The detailed engineering
 checklist is [`TODO.md`](./TODO.md).
 

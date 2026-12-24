@@ -8,7 +8,7 @@ Each package and each website of BrioJS lives in its own repository of the [`bri
 
 | Repository | Content | Ships to |
 | --- | --- | --- |
-| [`brio-js`](https://github.com/brio-js/brio-js) | `@brio-js/core`: engine, tests, examples, performance scenes, ADRs and plans | npm |
+| [`core`](https://github.com/brio-js/core) | `@brio-js/core`: engine, tests, examples, performance scenes, ADRs and plans | npm |
 | [`xr`](https://github.com/brio-js/xr) | `@brio-js/xr`, the VR example and the WebXR emulation of its tests | npm |
 | [`mcp`](https://github.com/brio-js/mcp) | `@brio-js/mcp` and its plan | npm |
 | [`playground`](https://github.com/brio-js/playground) | Playground, game player, demo games and the VR check page | playground.briojs.gregorium.com |
@@ -35,4 +35,4 @@ Each package and each website of BrioJS lives in its own repository of the [`bri
 - The websites no longer run the engine of the same commit. They get a core change when their pinned version is updated.
 - The core of a pull request is tested by code that lives in other repositories: a red downstream check can come from their `develop`, not from the change.
 - This repository keeps its history. The other repositories were extracted with theirs.
-- Update (2026-12-24): once every module has left this repository, it is renamed from `brio-js/brio-js` to `brio-js/core`, to match `@brio-js/core`. The steps are phase 6 of the plan.
+- Update (2026-12-24): after every module had left this repository, it was renamed from `brio-js/brio-js` to `brio-js/core`, to match `@brio-js/core` (phase 6 of the plan).
