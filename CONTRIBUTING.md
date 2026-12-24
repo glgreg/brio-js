@@ -106,8 +106,8 @@ the patch number.
 Versions with a prerelease suffix (`0.3.0-beta.1`) are published under the `next` dist-tag. A merge into `develop`
 also publishes: a prerelease `<x.y.z>-next.<run>` of the next patch version, on the `next` dist-tag, without a tag or a
 GitHub release. Both come from the reusable workflow of [`brio-js/.github`](https://github.com/brio-js/.github#releasing-a-package),
-which publishes through npm trusted publishing and falls back to the `NPM_TOKEN` repository secret while
-`@brio-js/core` has no trusted publisher.
+which publishes through npm trusted publishing: npm accepts this repository's `release.yml`, and no npm token is stored.
+Do not rename that file without registering the new name on npm.
 
 ## The other repositories
 

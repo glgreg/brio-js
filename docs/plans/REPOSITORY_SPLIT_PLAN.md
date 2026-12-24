@@ -106,7 +106,8 @@ Each phase ends in a working state and can be the last one.
 
 ### Phase 0: repairs in this repository
 
-- [ ] Move `release.yml` to trusted publishing and prove it with a `next` version. **Before January 2027.** The workflow is ready: it uses the trusted publisher when npm has one and falls back to `NPM_TOKEN`. A maintainer registers the publisher on npm (repository `brio-js/brio-js`, workflow `release.yml`), then deletes `NPM_TOKEN` and the `secrets` block of `release.yml`.
+- [x] Move `release.yml` to trusted publishing and prove it with a `next` version. Done on 2026-12-24: `0.4.1-next.8` was published by the trusted publisher (repository `brio-js/brio-js`, workflow `release.yml`), with no token in the workflow.
+- [ ] Delete the `NPM_TOKEN` repository secret, revoke the token on npm, and set the package to disallow tokens. Needs a maintainer.
 - [x] Deploy the playground from its own repository (this replaces reconnecting `brio-js-preview` to this one). Lumen Vigil runs with the fallback materials: its licensed `vendor/` sheets are not in git and reach production only through a CLI deployment.
 - [ ] Protect `main` in the seven repositories: pull requests only, CI required. Needs an administrator: cloud sessions cannot change branch protection.
 - [x] Replace the remaining `glgreg/brio-js` links.
@@ -122,7 +123,7 @@ Each phase ends in a working state and can be the last one.
 ### Phase 2: benchmark site
 
 - [x] Extract `benchmarks/site` with its history, apply the changes of section 4, deploy the new repository on the existing Vercel project, and compare it with production.
-- [ ] Connect the Vercel project `brio-js-benchmark` to `brio-js/benchmark` (Settings, Git), so that pushes deploy. The Vercel API does not change the repository of an existing project.
+- [x] Connect the Vercel project `brio-js-benchmark` to `brio-js/benchmark`, so that pushes deploy (2026-12-24, with `vercel git connect`).
 - [x] Remove the folder from core.
 
 ### Phase 3: XR
@@ -135,7 +136,7 @@ Each phase ends in a working state and can be the last one.
 
 - [x] Extract `showcase/` into `playground`, on the same Vercel project and domain. A project saved before the switch still opens.
 - [x] Build `website` on a new Vercel project at `briojs.gregorium.com`, then redirect the playground's `/` to it.
-- [ ] Connect the Vercel project `brio-js-preview` to `brio-js/playground`, production branch `main` (Settings, Git).
+- [x] Connect the Vercel project `brio-js-preview` to `brio-js/playground`, production branch `main` (2026-12-24).
 - [x] Remove `showcase/` from core.
 
 ### Phase 5: MCP
