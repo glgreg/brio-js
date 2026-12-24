@@ -8,6 +8,7 @@ Evidence and reasons:
 
 - [`GAME_LIFECYCLE_STUDY.md`](../architecture/GAME_LIFECYCLE_STUDY.md): state of the engine, target capability classes, engine and developer responsibility, decisions DL-01 to DL-11, third-party sources.
 - [`RENDER_QUALITY_AND_WEBGPU_STUDY.md`](../architecture/RENDER_QUALITY_AND_WEBGPU_STUDY.md): WebGPU, shader languages, upscaling, optimization order, low-fidelity rendering.
+- [`WEBGPU_BACKEND_STUDY.md`](../architecture/WEBGPU_BACKEND_STUDY.md): how to implement track G, from a prototype compared with WebGL2 pixel by pixel: equivalences, WGSL shaders, API compatibility, tests, slices and open decisions.
 - [`docs/PLAN.md` of `brio-js/mcp`](https://github.com/brio-js/mcp/blob/main/docs/PLAN.md): the `@brio-js/mcp` package, track M.
 - [`REPOSITORY_SPLIT_PLAN.md`](./REPOSITORY_SPLIT_PLAN.md): one repository per deliverable (ADR 0009), with the steps that are still open.
 - [`XR_STUDY_PLAN.md`](./XR_STUDY_PLAN.md): the study of virtual and mixed reality through WebXR, track V (decision DL-11).
@@ -795,7 +796,7 @@ Accept: a moving-camera golden sequence without ghosting on the test scene; a wr
 
 ### Track G: WebGPU
 
-Decision DL-01 is confirmed (ADR 0001, update of 2026-11-16). Read render study sections 1 to 4 first.
+Decision DL-01 is confirmed (ADR 0001, update of 2026-11-16). Read render study sections 1 to 4 first, then [`WEBGPU_BACKEND_STUDY.md`](../architecture/WEBGPU_BACKEND_STUDY.md), which proposes slices for G-01 to G-05 (section 9) and lists the decisions still open (section 10). Until the maintainers answer them, the packages below stand as written.
 
 #### G-01 Shared GPU layer `[ ]`
 
@@ -820,10 +821,10 @@ Accept: every feature combination validates in both languages.
 
 P1, L. Depends on G-02.
 
-- Spike first, one session: adapter and device, one triangle, composite onto the 2D canvas with `drawImage`, device loss. Record the findings in the rendering stone before continuing.
+- Spike: done on 2026-12-24, outside the repository. The findings are in `WEBGPU_BACKEND_STUDY.md` and in the rendering stone.
 - Then: `WebGPUBackend` registered through `registerBackend("webgpu", ...)` in its own chunk; asynchronous pipeline creation with a cache; bind groups by update frequency; texture upload and mipmap generation; depth convention correction; MSAA resolve; shadow passes; render targets.
 - `init()` resolves `false` when no adapter or device is available, so the cascade continues to WebGL2.
-- Browser tests need a Chromium with WebGPU in CI. If the CI image cannot provide it, tell the maintainer; do not skip the tests silently.
+- Browser tests need a Chromium with WebGPU in CI: a separate Playwright project with the flags of `WEBGPU_BACKEND_STUDY.md` section 8.5, because those flags break the allocation budget of the WebGL2 suite. If the CI image cannot provide it, tell the maintainer; do not skip the tests silently.
 
 Accept: every 3D example renders on WebGPU within tolerance of its WebGL2 golden; forced device loss recovers.
 
@@ -833,7 +834,7 @@ P1, M. Depends on G-03.
 
 - Remaining features to parity with the capability matrix (render study section 8).
 - Custom shaders through the WGSL variant of R-04, with the selection rule of render study section 4: under `"auto"`, a game with a GLSL-only shader stays on WebGL2 and logs once.
-- `preferredBackend` documentation and a `?backend=` switch in the examples.
+- `renderBackend` documentation and a `?backend=` switch in the examples.
 
 Accept: the shader lab example shows both variants; the rule is covered by a test.
 
@@ -841,7 +842,7 @@ Accept: the shader lab example shows both variants; the rule is covered by a tes
 
 P3, L. Depends on G-04.
 
-- Read the compatibility mode restrictions first (render study section 1; not obtained by this study). Request `featureLevel: "compatibility"` as a second attempt before falling to WebGL2, if the backend can stay within the restrictions.
+- The compatibility mode restrictions are in `WEBGPU_BACKEND_STUDY.md` section 5.5; the prototype already stays within them. Request `featureLevel: "compatibility"` as a second attempt before falling to WebGL2, if the backend can stay within the restrictions.
 - Extras that use compute, each behind a capability and never required: GPU particle simulation, GPU culling of instances, clustered light assignment.
 
 Accept: each extra has a measured gain in F-03 and a fallback path.
