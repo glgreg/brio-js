@@ -142,7 +142,7 @@ Each phase ends in a working state and can be the last one.
 ### Phase 5: MCP
 
 - [x] Start M-01 in `brio-js/mcp`. M-02 (the agent surface) stays in core and blocks most of the later packages.
-- [ ] Publish the first version of `@brio-js/mcp`, then configure its trusted publisher.
+- [x] Publish the first version of `@brio-js/mcp`, then configure its trusted publisher. Done on 2026-12-24: a maintainer published `0.1.0-beta.0`, and `0.1.0-next.3` came from the trusted publisher.
 
 ### Phase 6: rename the core repository
 
